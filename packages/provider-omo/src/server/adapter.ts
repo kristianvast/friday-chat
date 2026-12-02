@@ -21,7 +21,7 @@ import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { resolveOmoBinary, withOmoAgentDirectory } from "../binary.ts";
 import { OmoSettings } from "../settings.ts";
 import { OMO_CAPABILITIES, OMO_PROVIDER } from "./capabilities.ts";
-import { connectOmo, record, applySelection, string } from "./rpc.ts";
+import { connectOmo, record, applySelection, string, terminalHoldsSession } from "./rpc.ts";
 
 import { now } from "./turn.ts";
 import { activeTurn } from "./activeTurn.ts";
@@ -83,6 +83,16 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
           Effect.provideService(Path.Path, path),
           Effect.mapError(() => invalid("Could not prepare OmO MCP bridge")),
         );
+        const sessionFile = input.initialNativeThreadId;
+        if (
+          sessionFile &&
+          (yield* Effect.promise(() =>
+            terminalHoldsSession(omoBinary(config, env), env, sessionFile),
+          ))
+        )
+          return yield* unsupported(
+            "This session is open in a terminal. Close it there to continue here.",
+          );
         const cwd = input.runtimePolicy.cwd ?? process.cwd();
         const queue = yield* Queue.unbounded<Adapter.ProviderAdapterV2Event, Cause.Done>();
         const publish = (event: Adapter.ProviderAdapterV2Event) => Queue.offerUnsafe(queue, event);

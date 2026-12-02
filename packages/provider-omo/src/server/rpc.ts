@@ -13,6 +13,37 @@ export function string(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
+export function terminalHoldsSession(
+  binary: string,
+  env: NodeJS.ProcessEnv,
+  sessionFile: string,
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    NodeChildProcess.execFile(
+      binary,
+      ["daemon", "status", "--json"],
+      { env, timeout: 10_000, maxBuffer: 16 * 1024 * 1024 },
+      (error, stdout) => {
+        if (error) return resolve(false);
+        try {
+          const status = record(JSON.parse(stdout.slice(stdout.indexOf("{"))));
+          const endpoints = Array.isArray(status.endpoints) ? status.endpoints.map(record) : [];
+          resolve(
+            endpoints.some(
+              (endpoint) =>
+                endpoint.endpoint_kind === "tui" &&
+                endpoint.alive !== false &&
+                record(record(endpoint.owner).session).path === sessionFile,
+            ),
+          );
+        } catch {
+          resolve(false);
+        }
+      },
+    );
+  });
+}
+
 type Pending = {
   readonly resolve: (value: unknown) => void;
   readonly reject: (error: Error) => void;
