@@ -43,6 +43,7 @@ import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { piHome, resolvePiSessionsDir } from "@t3tools/provider-pi/server/usage";
+import { createFridayPaths } from "../friday/fridayPaths.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import { parseGitfileTarget } from "./worktreeContainer.ts";
@@ -524,6 +525,9 @@ function deriveTitle(source: AgentSessionSource, text: string): string | undefin
   return title.trim() || undefined;
 }
 
+// OmO is built on Pi and writes the same session files.
+const usesPiFormat = (source: AgentSessionSource) => source === "pi" || source === "omo";
+
 // Pi keeps abandoned branches in the file; its active branch runs from the last entry to the root.
 function activePiBranch(
   records: ReadonlyArray<DecodedTranscriptRecord>,
@@ -585,14 +589,13 @@ function parseAgentSessionRecords(
   let providerSessionId =
     input.source === "codex"
       ? ""
-      : input.source === "pi"
+      : usesPiFormat(input.source)
         ? records.find((record) => record.type === "session")?.id?.trim() || input.fallbackSessionId
         : (claudeFields.sessionId ?? input.fallbackSessionId);
   // Pi titles a session by its latest session_info on any branch; an empty name clears it.
-  const title =
-    input.source === "pi"
-      ? records.findLast((record) => record.type === "session_info")?.name?.trim() || null
-      : (claudeFields.title ?? null);
+  const title = usesPiFormat(input.source)
+    ? records.findLast((record) => record.type === "session_info")?.name?.trim() || null
+    : (claudeFields.title ?? null);
   let model = claudeFields.model ?? null;
   let derivedTitle: string | undefined;
   // Names a session whose only request was a bare command, such as `/review`.
@@ -693,9 +696,9 @@ function parseAgentSessionRecords(
   };
 
   let recordIndex = -1;
-  for (const record of input.source === "pi" ? activePiBranch(records) : records) {
+  for (const record of usesPiFormat(input.source) ? activePiBranch(records) : records) {
     recordIndex += 1;
-    if (input.source === "pi") {
+    if (usesPiFormat(input.source)) {
       if (!isPiConversationRecord(record)) continue;
       const text = extractText(record.message.content);
       if (text.length === 0) continue;
@@ -834,7 +837,7 @@ function shouldRetainDecodedRecord(
   record: DecodedTranscriptRecord,
 ): boolean {
   // Any Pi entry can be a link on the active branch.
-  if (source === "pi") return true;
+  if (usesPiFormat(source)) return true;
   if (source === "claudeAgent") {
     if (isHiddenClaudeRecord(record) || (record.type !== "user" && record.type !== "assistant")) {
       return false;
@@ -900,7 +903,7 @@ function extractCwd(parsed: unknown, source: AgentSessionSource): string | null 
   if (typeof parsed !== "object" || parsed === null) return null;
 
   const record = parsed as Record<string, unknown>;
-  if (source === "pi") {
+  if (usesPiFormat(source)) {
     return record.type === "session" && typeof record.cwd === "string"
       ? record.cwd.trim() || null
       : null;
@@ -1311,7 +1314,7 @@ export const make = Effect.gen(function* () {
             const createReader = () =>
               createTranscriptJsonReader(reserveSelected, selectCwdPath, {
                 onTopLevelString: (key, value) => {
-                  if (source !== "pi" && key === "cwd" && value.trim().length > 0) {
+                  if (!usesPiFormat(source) && key === "cwd" && value.trim().length > 0) {
                     topLevelCwd ??= value;
                   }
                 },
@@ -1449,15 +1452,15 @@ export const make = Effect.gen(function* () {
             const finishRecord = () => {
               reader.write(decoder.decode());
               const value = reader.finish();
-              if (source === "pi" && Option.isNone(cwd)) {
+              if (usesPiFormat(source) && Option.isNone(cwd)) {
                 cwd = Option.fromNullOr(extractCwd(value, source) || null);
               }
               const decoded = decodeTranscriptValue(value);
-              if (Option.isNone(decoded) && source === "pi") {
+              if (Option.isNone(decoded) && usesPiFormat(source)) {
                 // Pi accepts messages this schema rejects, such as null content; keep their tree links.
                 records.push(...Option.toArray(decodePiEntryLinks(value)));
               } else if (Option.isSome(decoded)) {
-                if (source !== "pi" && Option.isNone(cwd)) {
+                if (!usesPiFormat(source) && Option.isNone(cwd)) {
                   cwd = Option.fromNullOr(extractDecodedCwd(decoded.value));
                 }
                 if (source === "claudeAgent") {
@@ -1467,7 +1470,7 @@ export const make = Effect.gen(function* () {
                   if (source === "claudeAgent") {
                     historyBytes += recordBytes - claudeHistory.push(decoded.value, recordBytes);
                   } else if (
-                    source === "pi" &&
+                    usesPiFormat(source) &&
                     decoded.value.type === "message" &&
                     !isPiConversationRecord(decoded.value)
                   ) {
@@ -1934,7 +1937,7 @@ export const make = Effect.gen(function* () {
     let truncated = false;
     let metadataTruncated = false;
 
-    for (const source of ["claudeAgent", "codex", "pi"] as const) {
+    for (const source of ["claudeAgent", "codex", "pi", "omo"] as const) {
       const instances: Array<{
         readonly instanceId: ProviderInstanceId;
         readonly config: ProviderInstanceConfig;
@@ -1981,6 +1984,16 @@ export const make = Effect.gen(function* () {
             environment,
             piHome(environment, homeDir, platform),
             path,
+          );
+        } else if (source === "omo") {
+          const environment = yield* mergeProviderInstanceEnvironment(
+            instance.environment,
+            hostEnvironment,
+          ).pipe(Effect.provideService(HostProcess.HomeDirectory, homeDir));
+          const omoHome = piHome(environment, homeDir, platform);
+          homePath = path.join(
+            createFridayPaths({ homeDir: omoHome, env: environment }).omoAgentDir,
+            "sessions",
           );
         } else if (source === "claudeAgent") {
           const config = decodeClaudeSettings(instance.config ?? {});

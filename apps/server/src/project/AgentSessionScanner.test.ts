@@ -74,6 +74,7 @@ interface ScannerTestInput {
   readonly claudeHomePath: string;
   readonly codexHomePath: string;
   readonly piAgentDir?: string;
+  readonly omoAgentDir?: string;
   readonly importedWorkspaceRoots?: ReadonlyArray<string>;
   readonly configBaseDir?: string;
   readonly providerInstances?: ContractServerSettings["providerInstances"];
@@ -134,6 +135,19 @@ const layerScannerTest = (input: ScannerTestInput) =>
                   sensitive: false,
                 },
                 { name: "PI_CODING_AGENT_SESSION_DIR", value: "", sensitive: false },
+              ],
+              config: {},
+            },
+            // Keeps the default OmO instance off the developer's real ~/.omo.
+            [ProviderInstanceId.make("omo")]: {
+              driver: ProviderDriverKind.make("omo"),
+              enabled: true,
+              environment: [
+                {
+                  name: "OMO_AGENT_DIR",
+                  value: input.omoAgentDir ?? `${input.claudeHomePath}/omo-agent`,
+                  sensitive: false,
+                },
               ],
               config: {},
             },
@@ -847,6 +861,8 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         const piFlatWorkspace = yield* makeTempDir("t3code-workspace-pi-flat-");
         const piInstanceHome = yield* makeTempDir("t3code-pi-instance-home-");
         const piHomeWorkspace = yield* makeTempDir("t3code-workspace-pi-home-");
+        const omoAgentDir = yield* makeTempDir("t3code-omo-agent-");
+        const omoWorkspace = yield* makeTempDir("t3code-workspace-omo-");
 
         // Pi nests sessions per cwd by default and keeps a custom session directory flat.
         for (const [filePath, cwd, mtime] of [
@@ -864,6 +880,12 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
             path.join(piInstanceHome, "custom-pi", "sessions", "--slug--", "2026-01-05_pi.jsonl"),
             piHomeWorkspace,
             "2026-01-05T00:00:00.000Z",
+          ],
+          // OmO writes Pi's session format under its own agent directory.
+          [
+            path.join(omoAgentDir, "sessions", "--slug--", "2026-01-06_omo.jsonl"),
+            omoWorkspace,
+            "2026-01-06T00:00:00.000Z",
           ],
         ] as const) {
           yield* writeTranscript({
@@ -893,6 +915,7 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         const result = yield* runScan({
           claudeHomePath,
           codexHomePath,
+          omoAgentDir,
           providerInstances: {
             [ProviderInstanceId.make("claudeAgent")]: {
               driver: ProviderDriverKind.make("claudeAgent"),
@@ -938,6 +961,7 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         });
 
         expect(result.candidates.map((candidate) => [candidate.path, candidate.sources])).toEqual([
+          [omoWorkspace, ["omo"]],
           [piHomeWorkspace, ["pi"]],
           [piFlatWorkspace, ["pi"]],
           [piWorkspace, ["pi"]],
