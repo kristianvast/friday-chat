@@ -175,15 +175,20 @@ export interface RightPanelTabsProps {
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
   onAddDevice: () => void;
+  /** Absent where side chats or agents are not offered. */
+  onAddAgents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
+  /** Shows Diff in the surface launcher when developer tools are enabled (defaults to true). */
+  developerToolsEnabled?: boolean;
   filesAvailable: boolean;
   pullRequestAvailable: boolean;
   pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
+  agentsAvailable?: boolean;
   sideChatAvailable?: boolean;
   /** Overrides the default reason while side chats are available but cannot start. */
   sideChatDisabledReason?: string | null;
@@ -213,7 +218,7 @@ const SURFACE_DISABLED_REASONS = {
   pullRequest: msg("This thread's branch has no pull request yet."),
   pullRequests: msg("This thread has no linked items."),
   device: msg("Devices are only available from a thread."),
-  sideChat: msg("Side chats start after the first message."),
+  agents: msg("Agents are available after the first message."),
 } as const;
 
 // Closed keepMounted popups must stop blocking shortcuts once their exit transition ends.
@@ -239,7 +244,7 @@ const SURFACE_UNAVAILABLE_HINTS = {
   pullRequest: msg("No pull request on this branch yet."),
   pullRequests: msg("No linked items available."),
   device: msg("Available from a thread."),
-  sideChat: msg("Available after the first message."),
+  agents: msg("Available after the first message."),
 } as const;
 
 type TabContextMenuAction =
@@ -355,20 +360,17 @@ function RightPanelEmptyState(props: {
   onAddTerminal: () => void;
   onAddDiff: () => void;
   onAddFiles: () => void;
-  onAddPullRequest: () => void;
-  onAddPullRequests: () => void;
   onAddDevice: () => void;
-  /** Absent where side chats are not offered. */
-  onAddSideChat?: (() => void) | undefined;
+  /** Absent where agents / side chats are not offered. */
+  onAddAgents?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
+  developerToolsEnabled: boolean;
   filesAvailable: boolean;
-  pullRequestAvailable: boolean;
-  pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
-  sideChatAvailable: boolean;
-  sideChatDisabledReason: string | null;
+  agentsAvailable: boolean;
+  agentsDisabledReason: string | null;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -399,50 +401,36 @@ function RightPanelEmptyState(props: {
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.files),
       onClick: props.onAddFiles,
     },
-    {
-      label: msg("Diff"),
-      icon: FileDiff,
-      shortcut: "D",
-      available: props.diffAvailable,
-      disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.diff),
-      onClick: props.onAddDiff,
-    },
-    {
-      label: msg("Pull request"),
-      icon: PullRequestGlyph.pullRequest,
-      shortcut: "P",
-      available: props.pullRequestAvailable,
-      disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.pullRequest),
-      onClick: props.onAddPullRequest,
-    },
-    {
-      label: msg("Linked items"),
-      icon: PullRequestGlyph.link,
-      shortcut: "L",
-      available: props.pullRequestsAvailable,
-      disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.pullRequests),
-      onClick: props.onAddPullRequests,
-    },
+    ...(props.onAddAgents
+      ? [
+          {
+            label: msg("Agents"),
+            icon: Bot,
+            shortcut: "A",
+            available: props.agentsAvailable && !props.agentsDisabledReason,
+            disabledReason:
+              props.agentsDisabledReason ?? messages(SURFACE_UNAVAILABLE_HINTS.agents),
+            onClick: props.onAddAgents,
+          },
+        ]
+      : []),
     {
       label: msg("Device"),
-      description: msg("Watch an iOS Simulator or Android Emulator."),
       icon: Smartphone,
       shortcut: "M",
       available: props.deviceAvailable,
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
       onClick: props.onAddDevice,
     },
-    ...(props.onAddSideChat
+    ...(props.developerToolsEnabled
       ? [
           {
-            label: msg("Side chat"),
-            description: msg("Ask a side question while this thread keeps working."),
-            icon: MessagesSquare,
-            shortcut: "S",
-            available: props.sideChatAvailable && !props.sideChatDisabledReason,
-            disabledReason:
-              props.sideChatDisabledReason ?? messages(SURFACE_UNAVAILABLE_HINTS.sideChat),
-            onClick: props.onAddSideChat,
+            label: msg("Diff"),
+            icon: FileDiff,
+            shortcut: "D",
+            available: props.diffAvailable,
+            disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.diff),
+            onClick: props.onAddDiff,
           },
         ]
       : []),
@@ -1179,7 +1167,7 @@ function RightPanelTab(
       ref={setNodeRef}
       style={{ transform: translation, transition }}
       className={cn(
-        "cursor-pointer group/tab flex h-6 max-w-36 shrink-0 items-center gap-0.5 rounded-md pr-2 pl-1.5 text-xs",
+        "cursor-pointer group/tab flex h-6 max-w-36 shrink-0 items-center gap-0.5 rounded-md pr-2 pl-1.5 text-xs pointer-coarse:h-11",
         props.ownsDesktopTitleBar && "[-webkit-app-region:no-drag]",
         props.active
           ? "bg-accent text-foreground"
@@ -1273,6 +1261,10 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     });
   };
 
+  const onAddAgents = props.onAddAgents ?? props.onAddSideChat;
+  const agentsAvailable = props.agentsAvailable ?? props.sideChatAvailable === true;
+  const developerToolsEnabled = props.developerToolsEnabled ?? true;
+
   const addSurfaceActions = [
     {
       label: msg("Browser"),
@@ -1298,30 +1290,19 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       disabledReason: messages(SURFACE_DISABLED_REASONS.files),
       onClick: props.onAddFiles,
     },
-    {
-      label: msg("Diff"),
-      icon: FileDiff,
-      shortcut: "D",
-      available: props.diffAvailable,
-      disabledReason: messages(SURFACE_DISABLED_REASONS.diff),
-      onClick: props.onAddDiff,
-    },
-    {
-      label: msg("Pull request"),
-      icon: PullRequestGlyph.pullRequest,
-      shortcut: "P",
-      available: props.pullRequestAvailable,
-      disabledReason: messages(SURFACE_DISABLED_REASONS.pullRequest),
-      onClick: props.onAddPullRequest,
-    },
-    {
-      label: msg("Linked items"),
-      icon: PullRequestGlyph.link,
-      shortcut: "L",
-      available: props.pullRequestsAvailable,
-      disabledReason: messages(SURFACE_DISABLED_REASONS.pullRequests),
-      onClick: props.onAddPullRequests,
-    },
+    ...(onAddAgents
+      ? [
+          {
+            label: msg("Agents"),
+            icon: Bot,
+            shortcut: "A",
+            available: agentsAvailable && !props.sideChatDisabledReason,
+            disabledReason:
+              props.sideChatDisabledReason ?? messages(SURFACE_DISABLED_REASONS.agents),
+            onClick: onAddAgents,
+          },
+        ]
+      : []),
     {
       label: msg("Device"),
       icon: Smartphone,
@@ -1330,16 +1311,39 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       disabledReason: messages(SURFACE_DISABLED_REASONS.device),
       onClick: props.onAddDevice,
     },
-    ...(props.onAddSideChat
+    ...(developerToolsEnabled
       ? [
           {
-            label: msg("Side chat"),
-            icon: MessagesSquare,
-            shortcut: "S",
-            available: props.sideChatAvailable === true && !props.sideChatDisabledReason,
-            disabledReason:
-              props.sideChatDisabledReason ?? messages(SURFACE_DISABLED_REASONS.sideChat),
-            onClick: props.onAddSideChat,
+            label: msg("Diff"),
+            icon: FileDiff,
+            shortcut: "D",
+            available: props.diffAvailable,
+            disabledReason: messages(SURFACE_DISABLED_REASONS.diff),
+            onClick: props.onAddDiff,
+          },
+        ]
+      : []),
+    ...(props.pullRequestAvailable
+      ? [
+          {
+            label: msg("Pull request"),
+            icon: PullRequestGlyph.pullRequest,
+            shortcut: "P",
+            available: props.pullRequestAvailable,
+            disabledReason: messages(SURFACE_DISABLED_REASONS.pullRequest),
+            onClick: props.onAddPullRequest,
+          },
+        ]
+      : []),
+    ...(props.pullRequestsAvailable
+      ? [
+          {
+            label: msg("Linked items"),
+            icon: PullRequestGlyph.link,
+            shortcut: "L",
+            available: props.pullRequestsAvailable,
+            disabledReason: messages(SURFACE_DISABLED_REASONS.pullRequests),
+            onClick: props.onAddPullRequests,
           },
         ]
       : []),
@@ -1832,19 +1836,16 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddTerminal={props.onAddTerminal}
             onAddDiff={props.onAddDiff}
             onAddFiles={props.onAddFiles}
-            onAddPullRequest={props.onAddPullRequest}
-            onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
-            onAddSideChat={props.onAddSideChat}
+            onAddAgents={onAddAgents}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}
             diffAvailable={props.diffAvailable}
+            developerToolsEnabled={developerToolsEnabled}
             filesAvailable={props.filesAvailable}
-            pullRequestAvailable={props.pullRequestAvailable}
-            pullRequestsAvailable={props.pullRequestsAvailable}
             deviceAvailable={props.deviceAvailable}
-            sideChatAvailable={props.sideChatAvailable === true}
-            sideChatDisabledReason={props.sideChatDisabledReason ?? null}
+            agentsAvailable={agentsAvailable}
+            agentsDisabledReason={props.sideChatDisabledReason ?? null}
           />
         ) : (
           props.children

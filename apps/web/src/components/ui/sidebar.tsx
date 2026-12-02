@@ -36,10 +36,14 @@ const SIDEBAR_RESIZE_DEFAULT_MIN_WIDTH = 16 * 16;
 const SIDEBAR_COLLAPSE_DRAG_RATIO = 0.75;
 const SIDEBAR_TITLEBAR_CONTROL_SIZE = "max-sm:[--workspace-titlebar-control-size:--spacing(8)]";
 
+type SidebarCollapseMode = "offcanvas" | "icon";
+
 type SidebarContextProps = {
   state: ResponsiveSidebarState;
   open: boolean;
   setOpen: (open: boolean) => void;
+  collapseMode: SidebarCollapseMode;
+  setCollapseMode: (mode: SidebarCollapseMode) => void;
   openMobile: boolean;
   mobileSheetMounted: boolean;
   setMobileSheetMounted: (mounted: boolean) => void;
@@ -83,6 +87,7 @@ type SidebarResolvedResizableOptions = {
 };
 
 type SidebarInstanceContextProps = {
+  collapsible: "offcanvas" | "icon" | "none";
   resizable: SidebarResolvedResizableOptions | null;
   side: "left" | "right";
 };
@@ -204,9 +209,24 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
   };
 }
 
+const SidebarCollapseModeSchema = Schema.Literals(["offcanvas", "icon"]);
+
+function readStoredSidebarCollapseMode(storageKey: string | undefined): SidebarCollapseMode | null {
+  if (!storageKey) return null;
+  try {
+    return getLocalStorageItem(storageKey, SidebarCollapseModeSchema);
+  } catch (error) {
+    console.error("Could not restore persisted sidebar collapse mode.", error);
+    return null;
+  }
+}
+
 function SidebarProvider({
   defaultOpen = true,
   storageKey,
+  defaultCollapseMode = "offcanvas",
+  collapseMode: controlledCollapseMode,
+  collapseModeStorageKey,
   className,
   style,
   children,
@@ -214,9 +234,28 @@ function SidebarProvider({
 }: React.ComponentProps<"div"> & {
   defaultOpen?: boolean;
   storageKey?: string;
+  defaultCollapseMode?: SidebarCollapseMode;
+  collapseMode?: SidebarCollapseMode;
+  collapseModeStorageKey?: string;
 }) {
   const isMobile = useMediaQuery(SIDEBAR_MOBILE_QUERY);
   const [store] = React.useState(() => createSidebarOpenStore(defaultOpen, storageKey));
+  const [uncontrolledCollapseMode, setUncontrolledCollapseMode] =
+    React.useState<SidebarCollapseMode>(
+      () => readStoredSidebarCollapseMode(collapseModeStorageKey) ?? defaultCollapseMode,
+    );
+  const collapseMode = controlledCollapseMode ?? uncontrolledCollapseMode;
+  const setCollapseMode = (mode: SidebarCollapseMode) => {
+    setUncontrolledCollapseMode(mode);
+    if (collapseModeStorageKey) {
+      writeLocalStorageValue(
+        collapseModeStorageKey,
+        mode,
+        defaultCollapseMode,
+        SidebarCollapseModeSchema,
+      );
+    }
+  };
   const { open, openMobile } = React.useSyncExternalStore(
     store.subscribe,
     store.getSnapshot,
@@ -237,6 +276,8 @@ function SidebarProvider({
     isMobile,
     open,
     openMobile,
+    collapseMode,
+    setCollapseMode,
     mobileSheetMounted,
     setMobileSheetMounted,
     setOpen: store.setOpen,
@@ -256,6 +297,7 @@ function SidebarProvider({
             SIDEBAR_TITLEBAR_CONTROL_SIZE,
             className,
           )}
+          data-sidebar-collapse-mode={collapseMode}
           data-sidebar-state={state}
           data-slot="sidebar-wrapper"
           style={
@@ -325,7 +367,11 @@ function Sidebar({
   const offcanvasCollapsed = !isMobile && collapsible === "offcanvas" && state === "collapsed";
 
   const resolvedResizable = resolveSidebarResizable({ collapsible, isMobile, resizable });
-  const instanceContextValue: SidebarInstanceContextProps = { side, resizable: resolvedResizable };
+  const instanceContextValue: SidebarInstanceContextProps = {
+    collapsible,
+    side,
+    resizable: resolvedResizable,
+  };
 
   if (collapsible === "none") {
     return (
@@ -617,7 +663,9 @@ function SidebarRail({
     if (!wrapper || !sidebarRoot || !sidebarContainer) return null;
 
     const side = sidebarInstance?.side ?? "left";
+    const collapsibleMode = sidebarInstance?.collapsible ?? "offcanvas";
     const canCollapse = open && side === "left" && options.collapseOnResize;
+    const isIconCollapse = collapsibleMode === "icon";
     let collapsePending = false;
     if (canCollapse) wrapper.dataset.sidebarDragState = "expanded";
     let width = clampSidebarWidth(sidebarContainer.getBoundingClientRect().width, options);
@@ -628,6 +676,12 @@ function SidebarRail({
       sidebarContainer,
     ].filter((element): element is HTMLElement => element !== null);
     const setTargetWidth = (value: number) => {
+      if (isIconCollapse && collapsePending) {
+        widthTargets.forEach((element) => {
+          element.style.setProperty("width", SIDEBAR_WIDTH_ICON);
+        });
+        return;
+      }
       widthTargets.forEach((element) => {
         element.style.setProperty(
           "width",
@@ -635,7 +689,9 @@ function SidebarRail({
         );
       });
       // Match the offcanvas left offset so releasing a drag cannot restart the slide.
-      if (canCollapse) sidebarContainer.style.left = collapsePending ? `${-value}px` : "0px";
+      if (canCollapse && !isIconCollapse) {
+        sidebarContainer.style.left = collapsePending ? `${-value}px` : "0px";
+      }
     };
     widthTargets.forEach((element) => {
       element.style.setProperty("transition-duration", "0ms");
@@ -808,7 +864,7 @@ function SidebarFooter({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       className={cn(
-        "flex flex-col gap-2 px-[var(--sidebar-content-inset)] pt-1 pb-[var(--sidebar-content-inset)]",
+        "flex flex-col gap-2 border-t border-sidebar-border/60 px-[var(--sidebar-content-inset)] pt-1.5 pb-[var(--sidebar-content-inset)]",
         className,
       )}
       data-sidebar="footer"
@@ -1043,4 +1099,5 @@ export {
   useSidebar,
   useSidebarMobile,
   useSidebarVisibility,
+  type SidebarCollapseMode,
 };

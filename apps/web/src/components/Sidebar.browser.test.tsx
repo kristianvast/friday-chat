@@ -130,15 +130,24 @@ describe("sidebar header new thread", () => {
     vi.mocked(openCommandPalette).mockClear();
     await using screen = await render(
       <SidebarProvider>
-        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        <Sidebar
+          layoutMode={scenario.mode === "normal" ? "cards" : "folders"}
+          routeReveal={{ observedKey: null, pendingKey: null }}
+        />
       </SidebarProvider>,
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "New thread", exact: true }), {
-      modifiers: scenario.shift ? ["Shift"] : [],
-    });
+    if (scenario.mode === "normal") {
+      await userEvent.click(screen.getByRole("button", { name: "New thread", exact: true }), {
+        modifiers: scenario.shift ? ["Shift"] : [],
+      });
+    } else {
+      await userEvent.click(
+        screen.getByRole("button", { name: `New thread in ${projects[0]!.title}`, exact: true }),
+      );
+    }
 
-    if (scenario.picker) {
+    if (scenario.picker && scenario.mode === "normal") {
       expect(openCommandPalette).toHaveBeenCalledExactlyOnceWith({ open: "new-thread-in" });
       expect(startThread).not.toHaveBeenCalled();
     } else {
@@ -317,7 +326,7 @@ describe("sidebar project labels for older records", () => {
 
       await using screen = await render(
         <SidebarProvider>
-          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+          <Sidebar layoutMode="cards" routeReveal={{ observedKey: null, pendingKey: null }} />
         </SidebarProvider>,
       );
       for (const thread of [pinned, unpinned, current]) {
@@ -1126,7 +1135,7 @@ describe("sidebar thread card layout", () => {
       <SidebarProvider>
         {/* The app sidebar's width, so crowded lines have to fit it. */}
         <div className="flex w-64 min-w-0 flex-col overflow-hidden">
-          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+          <Sidebar layoutMode="cards" routeReveal={{ observedKey: null, pendingKey: null }} />
         </div>
       </SidebarProvider>,
     );

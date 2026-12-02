@@ -25,10 +25,22 @@ function shortcutEvent(
 describe("surface shortcuts", () => {
   const actions = [
     { shortcut: "B", available: true, label: "Browser" },
-    { shortcut: "D", available: false, label: "Diff" },
     { shortcut: "T", available: true, label: "Terminal" },
+    { shortcut: "F", available: true, label: "Files" },
+    { shortcut: "A", available: true, label: "Agents" },
     { shortcut: "M", available: true, label: "Device" },
+    { shortcut: "D", available: false, label: "Diff" },
   ] as const;
+
+  it("matches single-letter shortcuts for Agents and Files when available", () => {
+    expect(surfaceShortcutActionForKey(actions, shortcutEvent("a", { code: "KeyA" }))).toBe(
+      actions[3],
+    );
+    expect(surfaceShortcutActionForKey(actions, shortcutEvent("f", { code: "KeyF" }))).toBe(
+      actions[2],
+    );
+    expect(surfaceShortcutActionForKey(actions, shortcutEvent("d", { code: "KeyD" }))).toBeNull();
+  });
 
   it("falls back to the physical key when the layout types a non-Latin letter or mark", () => {
     // Ukrainian layout: the B key types "и".

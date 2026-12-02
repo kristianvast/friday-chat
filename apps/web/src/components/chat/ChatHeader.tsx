@@ -30,8 +30,13 @@ import { readLocalApi } from "~/localApi";
 import { threadEnvironment } from "../../state/threads";
 import { canShareWithGuestAtom } from "./guestShareAvailability";
 import { useAtomValue } from "@effect/atom-react";
+import { useQuietThreadShell } from "../../state/entities";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { hostEnvironmentIdAtom } from "../../state/primaryEnvironment";
+import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/server";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
+import { useRemoteOpenState } from "~/remoteOpen";
 import { ProjectFavicon } from "../ProjectFavicon";
 import {
   WorkspaceBreadcrumb,
@@ -44,6 +49,8 @@ import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
+import { OpenInPicker } from "./OpenInPicker";
+import { shouldShowOpenInPicker } from "./OpenInPicker.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
@@ -92,6 +99,22 @@ export const ChatHeader = memo(function ChatHeader({
   const breadcrumbContainerRef = useRef<HTMLDivElement>(null);
   const [collapseParentTitle, setCollapseParentTitle] = useState(false);
   const activeThreadRef = scopeThreadRef(activeThreadEnvironmentId, activeThreadId);
+  const activeThreadShell = useQuietThreadShell(isServerThread ? activeThreadRef : null);
+  const openInCwd = activeThreadShell?.worktreePath ?? activeProjectCwd;
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const hostEnvironmentId = useAtomValue(hostEnvironmentIdAtom);
+  const remoteOpenState = useRemoteOpenState(activeThreadEnvironmentId);
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const availableEditors =
+    useAtomValue(serverEnvironment.configValueAtom(activeThreadEnvironmentId))?.availableEditors ??
+    [];
+  const showOpenInPicker = shouldShowOpenInPicker({
+    activeProjectName: activeProject?.title,
+    activeThreadEnvironmentId,
+    primaryEnvironmentId,
+    hostEnvironmentId,
+    remoteOpenMode: remoteOpenState.mode,
+  });
   const canOperateThread = useEnvironmentScope(
     activeThreadEnvironmentId,
     AuthOrchestrationOperateScope,
@@ -254,7 +277,7 @@ export const ChatHeader = memo(function ChatHeader({
     <div
       ref={breadcrumbContainerRef}
       className={cn(
-        "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
+        "@container/header-actions flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
         rightPanelOpen ? "pr-10" : "pr-24",
       )}
       onContextMenu={handleHeaderContextMenu}
@@ -410,6 +433,16 @@ export const ChatHeader = memo(function ChatHeader({
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
+      {showOpenInPicker ? (
+        <div className="flex shrink-0 items-center [-webkit-app-region:no-drag]">
+          <OpenInPicker
+            environmentId={activeThreadEnvironmentId}
+            keybindings={keybindings}
+            availableEditors={availableEditors}
+            openInCwd={openInCwd}
+          />
+        </div>
+      ) : null}
     </div>
   );
 });

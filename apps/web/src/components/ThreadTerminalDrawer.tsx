@@ -261,40 +261,40 @@ function hexToGhosttyColor(hex: string): GhosttyColor {
 
 const TERMINAL_PALETTES = {
   light: [
-    "#000000",
-    "#cd3131",
-    "#107c10",
-    "#949800",
-    "#0451a5",
-    "#bc05bc",
-    "#0598bc",
-    "#555555",
-    "#666666",
-    "#cd3131",
-    "#14ce14",
-    "#b5ba00",
-    "#0451a5",
-    "#bc05bc",
-    "#0598bc",
-    "#a5a5a5",
+    "#1f1f21",
+    "#ff2e3f",
+    "#0dbe4e",
+    "#ffca00",
+    "#009fff",
+    "#c635e4",
+    "#08c0ef",
+    "#c6c6c8",
+    "#2e2e30",
+    "#e7062d",
+    "#038735",
+    "#907000",
+    "#0178c3",
+    "#b306d2",
+    "#007fa0",
+    "#737375",
   ].map(hexToGhosttyColor),
   dark: [
-    "#000000",
-    "#cd3131",
-    "#0dbc79",
-    "#e5e510",
-    "#2472c8",
-    "#bc3fbc",
-    "#11a8cd",
-    "#e5e5e5",
-    "#666666",
-    "#f14c4c",
-    "#23d18b",
-    "#f5f543",
-    "#3b8eea",
-    "#d670d6",
-    "#29b8db",
-    "#e5e5e5",
+    "#141415",
+    "#ff2e3f",
+    "#0dbe4e",
+    "#ffca00",
+    "#009fff",
+    "#c635e4",
+    "#08c0ef",
+    "#c6c6c8",
+    "#5e5e5f",
+    "#ff7672",
+    "#40d868",
+    "#ffdf87",
+    "#68b9ff",
+    "#e366ff",
+    "#68d8ff",
+    "#e0e0e2",
   ].map(hexToGhosttyColor),
 };
 
@@ -388,6 +388,12 @@ export function terminalThemeFromApp(mountElement?: HTMLElement | null): Ghostty
     "--terminal-selection-background",
     isDark ? "rgba(180, 203, 255, 0.25)" : "rgba(37, 63, 99, 0.2)",
   );
+  const fallbackPalette = TERMINAL_PALETTES[isDark ? "dark" : "light"];
+  const palette = fallbackPalette.map((fallbackColor, index) => {
+    const token = `--terminal-ansi-${index}`;
+    const value = readThemeColor(themeStyles, token, readThemeColor(rootThemeStyles, token, ""));
+    return value ? parseTerminalColor(value, fallbackColor) : fallbackColor;
+  });
   return {
     background: parseTerminalColor(
       terminalBackground,
@@ -401,7 +407,7 @@ export function terminalThemeFromApp(mountElement?: HTMLElement | null): Ghostty
       terminalCursor,
       isDark ? { r: 180, g: 203, b: 255 } : { r: 38, g: 56, b: 78 },
     ),
-    palette: TERMINAL_PALETTES[isDark ? "dark" : "light"],
+    palette,
     selectionBackground: terminalSelection,
   };
 }

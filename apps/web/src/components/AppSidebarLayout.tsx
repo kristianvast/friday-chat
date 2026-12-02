@@ -33,7 +33,6 @@ import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { cn, isMacPlatform } from "../lib/utils";
 import { primaryServerKeybindingsAtom } from "../state/server";
-import { useEnvironmentIdentificationMode } from "../hooks/useSettings";
 import {
   PanelAnimationSuppressionProvider,
   usePanelAnimationSettings,
@@ -45,7 +44,6 @@ import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
-import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
 import {
   clampThreadSidebarWidth,
   resolveInitialThreadSidebarWidth,
@@ -62,6 +60,7 @@ import {
   useMobileSidebarSheetMounted,
   useSidebar,
   useSidebarVisibility,
+  type SidebarCollapseMode,
 } from "./ui/sidebar";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
@@ -69,6 +68,7 @@ import { resolveThreadRouteRef } from "../threadRoutes";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
+const SIDEBAR_COLLAPSE_MODE_STORAGE_KEY = "chat_thread_sidebar_collapse_mode";
 
 function subscribeToViewportWidth(onChange: () => void): () => void {
   window.addEventListener("resize", onChange);
@@ -319,14 +319,15 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const { toggleSidebar } = useSidebar();
+  const { toggleSidebar, collapseMode, isMobile } = useSidebar();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
-  const environmentIdentificationMode = useEnvironmentIdentificationMode();
-  const stageBackdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);
   const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggle", {
     context: { usagePageOpen },
   });
+  // Desktop shows the toggle right-aligned inside the sidebar header (and inside the collapsed icon rail);
+  // keep the outside trigger mounted but visually hidden so offcanvas collapse can still move focus onto it.
+  const hideOutsideTrigger = !isMobile && (isSidebarVisible || collapseMode === "icon");
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener that toggles the sidebar on its shortcut
   useEffect(() => {
@@ -388,6 +389,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       ref={appShellCommandsRef}
       className={cn(
         "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 ml-px flex h-[var(--workspace-topbar-height)] items-center",
+        hideOutsideTrigger && "opacity-0",
         mobileSidebarSheetMounted && "hidden",
       )}
       data-sidebar-control=""
@@ -396,18 +398,21 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
         <SharedTooltipTrigger
           render={
             <SidebarTrigger
-              variant={isSidebarVisible && stageBackdropVariant ? "media-navigation" : "ghost"}
-              className={cn(
-                "pointer-events-auto",
-                isSidebarVisible && stageBackdropVariant && "relative top-auto translate-y-0",
-              )}
-              aria-label={gt("Toggle main sidebar")}
+              variant="ghost"
+              aria-hidden={hideOutsideTrigger || undefined}
+              tabIndex={hideOutsideTrigger ? -1 : undefined}
+              className={hideOutsideTrigger ? "pointer-events-none" : "pointer-events-auto"}
+              aria-label={isSidebarVisible ? gt("Hide sidebar") : gt("Show sidebar")}
             />
           }
           label={
             shortcutLabel
-              ? gt("Toggle main sidebar ({shortcut})", { shortcut: shortcutLabel })
-              : gt("Toggle main sidebar")
+              ? isSidebarVisible
+                ? gt("Hide sidebar ({shortcut})", { shortcut: shortcutLabel })
+                : gt("Show sidebar ({shortcut})", { shortcut: shortcutLabel })
+              : isSidebarVisible
+                ? gt("Hide sidebar")
+                : gt("Show sidebar")
           }
           side="bottom"
         />
@@ -416,15 +421,60 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   );
 }
 
+function AppSidebarContainer({
+  sidebarRouteReveal,
+  sidebarMaximumWidth,
+  sidebarMinimumWidth,
+  setSidebarWidth,
+  resetSidebarWidth,
+  windowControlsInsetStyle,
+}: {
+  readonly sidebarRouteReveal: SidebarRouteReveal;
+  readonly sidebarMaximumWidth: number;
+  readonly sidebarMinimumWidth: number;
+  readonly setSidebarWidth: (width: number) => void;
+  readonly resetSidebarWidth: () => void;
+  readonly windowControlsInsetStyle: CSSProperties;
+}) {
+  const gt = useGT();
+  const { collapseMode } = useSidebar();
+  const sidebarArea = workspaceAreaProps("sidebar", 0, gt("Threads"));
+
+  return (
+    <Sidebar
+      side="left"
+      collapsible={collapseMode}
+      data-app-sidebar=""
+      {...sidebarArea}
+      role="navigation"
+      aria-label={gt("Threads")}
+      resizable={{
+        collapseOnResize: true,
+        maxWidth: sidebarMaximumWidth,
+        minWidth: sidebarMinimumWidth,
+        shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
+          nextWidth <= currentWidth ||
+          wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
+        storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
+        onResize: setSidebarWidth,
+      }}
+      style={windowControlsInsetStyle}
+    >
+      <ThreadSidebar routeReveal={sidebarRouteReveal} />
+      <SidebarRail onDoubleClick={resetSidebarWidth} />
+    </Sidebar>
+  );
+}
+
 export function AppSidebarLayout({
   children,
   showSidebar = true,
+  collapseMode,
 }: {
   children: ReactNode;
   showSidebar?: boolean;
+  collapseMode?: SidebarCollapseMode;
 }) {
-  const gt = useGT();
-  const sidebarArea = workspaceAreaProps("sidebar", 0, gt("Threads"));
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
     pendingKey: null,
@@ -470,33 +520,21 @@ export function AppSidebarLayout({
         className="h-dvh! min-h-0!"
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         storageKey="chat_thread_sidebar_open"
+        collapseModeStorageKey={SIDEBAR_COLLAPSE_MODE_STORAGE_KEY}
+        {...(collapseMode !== undefined ? { collapseMode } : {})}
         style={sidebarProviderStyle}
       >
         {showSidebar ? (
           <>
             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
-            <Sidebar
-              side="left"
-              collapsible="offcanvas"
-              data-app-sidebar=""
-              {...sidebarArea}
-              role="navigation"
-              aria-label={gt("Threads")}
-              resizable={{
-                collapseOnResize: true,
-                maxWidth: sidebarMaximumWidth,
-                minWidth: sidebarMinimumWidth,
-                shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
-                  nextWidth <= currentWidth ||
-                  wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
-                storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
-                onResize: setSidebarWidth,
-              }}
-              style={windowControlsInsetStyle}
-            >
-              <ThreadSidebar routeReveal={sidebarRouteReveal} />
-              <SidebarRail onDoubleClick={resetSidebarWidth} />
-            </Sidebar>
+            <AppSidebarContainer
+              sidebarRouteReveal={sidebarRouteReveal}
+              sidebarMaximumWidth={sidebarMaximumWidth}
+              sidebarMinimumWidth={sidebarMinimumWidth}
+              setSidebarWidth={setSidebarWidth}
+              resetSidebarWidth={resetSidebarWidth}
+              windowControlsInsetStyle={windowControlsInsetStyle}
+            />
           </>
         ) : null}
         {children}

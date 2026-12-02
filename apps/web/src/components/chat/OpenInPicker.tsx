@@ -292,9 +292,7 @@ export const OpenInPicker = memo(function OpenInPicker({
       ) : null}
       <span
         className={cn(
-          compact
-            ? "sr-only"
-            : "sr-only @3xl/header-actions:not-sr-only @3xl/header-actions:ml-0.5",
+          compact ? "sr-only" : "sr-only @lg/header-actions:not-sr-only @lg/header-actions:ml-0.5",
           isPanel && cn("not-sr-only ml-0 min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS),
         )}
       >
@@ -315,7 +313,7 @@ export const OpenInPicker = memo(function OpenInPicker({
       {isPanel ? (
         <span aria-hidden="true" className={THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS} />
       ) : (
-        <GroupSeparator {...(!compact ? { className: "hidden @3xl/header-actions:block" } : {})} />
+        <GroupSeparator {...(!compact ? { className: "hidden @lg/header-actions:block" } : {})} />
       )}
       <Menu open={menuOpen} onOpenChange={setMenuOpen}>
         <SharedTooltipTrigger
