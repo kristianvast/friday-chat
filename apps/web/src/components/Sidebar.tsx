@@ -361,7 +361,17 @@ const EMPTY_PROVIDER_ENTRIES: ReadonlyMap<string, SidebarProviderEntry> = new Ma
 const EMPTY_THREADS: readonly EnvironmentThreadShell[] = [];
 const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 
-const FOLDER_PREVIEW_COUNT = 10;
+// An open folder lists today's threads; each "show more" widens it to the next window, then to all.
+const FOLDER_WINDOW_DAYS = [0, 2, 4, 7, 30] as const;
+
+function folderWindowStart(step: number, now: number): number | null {
+  const days = FOLDER_WINDOW_DAYS[step];
+  if (days === undefined) return null;
+  if (days > 0) return now - days * 86_400_000;
+  const midnight = new Date(now);
+  midnight.setHours(0, 0, 0, 0);
+  return midnight.getTime();
+}
 const SETTLED_TAIL_INITIAL_COUNT = 10;
 const SETTLED_TAIL_PAGE_COUNT = 25;
 const REVEAL_ROW_CLASS_NAME =
@@ -507,7 +517,7 @@ function useSidebarThreads(input: {
   // Shared with the old per-project sidebar, so folders keep their open state.
   const projectExpandedById = useUiStateStore((store) => store.projectExpandedById);
   const setProjectExpanded = useUiStateStore((store) => store.setProjectExpanded);
-  const [showAllFolderKeys, setShowAllFolderKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const [folderWindows, setFolderWindows] = useState<ReadonlyMap<string, number>>(() => new Map());
   const [settledTail, setSettledTail] = useState({
     scopeKey: projectScopeKey,
     count: SETTLED_TAIL_INITIAL_COUNT,
@@ -572,23 +582,23 @@ function useSidebarThreads(input: {
             projectExpandedById,
             sidebarFolderExpansionKeys(folder.group),
           );
-          const showAll = !collapsed && showAllFolderKeys.has(folder.group.projectKey);
-          // A closed folder previews nothing; either way the open thread stays listed.
-          const previewCount = collapsed ? 0 : FOLDER_PREVIEW_COUNT;
-          const tail = folder.threads.slice(previewCount);
-          const hidden = tail.filter((thread) => threadShellKey(thread) !== routeRowThreadKey);
-          const listsAll = showAll || hidden.length === 0;
+          const step = collapsed ? 0 : (folderWindows.get(folder.group.projectKey) ?? 0);
+          // A closed folder lists nothing; either way the open thread stays listed.
+          const since = collapsed ? Infinity : folderWindowStart(step, Date.parse(nowMinute));
+          const inWindow = (thread: (typeof folder.threads)[number]) =>
+            since === null || Date.parse(thread.updatedAt) >= since;
+          const rest = folder.threads.filter((thread) => !inWindow(thread));
+          const hidden = rest.filter((thread) => threadShellKey(thread) !== routeRowThreadKey);
           return {
             group: folder.group,
             collapsed,
-            threads: listsAll
-              ? folder.threads
-              : [
-                  ...folder.threads.slice(0, previewCount),
-                  ...routeThreadOnly(tail, routeRowThreadKey),
-                ],
-            hiddenThreads: listsAll ? EMPTY_THREADS : hidden,
-            canShowLess: showAll && hidden.length > 0,
+            threads:
+              hidden.length === 0
+                ? folder.threads
+                : [...folder.threads.filter(inWindow), ...routeThreadOnly(rest, routeRowThreadKey)],
+            hiddenThreads: hidden.length === 0 ? EMPTY_THREADS : hidden,
+            nextWindowDays: hidden.length === 0 ? null : (FOLDER_WINDOW_DAYS[step + 1] ?? "all"),
+            canShowLess: step > 0,
           };
         });
   const orderedThreads = [
@@ -641,10 +651,11 @@ function useSidebarThreads(input: {
       const keys = sidebarFolderExpansionKeys(group);
       setProjectExpanded(keys, !resolveProjectExpanded(projectExpandedById, keys));
     },
-    toggleProjectFolderShowAll: (projectKey: string) =>
-      setShowAllFolderKeys((current) => {
-        const next = new Set(current);
-        if (!next.delete(projectKey)) next.add(projectKey);
+    stepProjectFolderWindow: (projectKey: string, wider: boolean) =>
+      setFolderWindows((current) => {
+        const next = new Map(current);
+        if (wider) next.set(projectKey, (current.get(projectKey) ?? 0) + 1);
+        else next.delete(projectKey);
         return next;
       }),
     renderedSettledThreads,
@@ -1411,7 +1422,7 @@ export default function Sidebar({
     toggleWorkingShelf,
     projectFolders,
     toggleProjectFolder,
-    toggleProjectFolderShowAll,
+    stepProjectFolderWindow,
     renderedSettledThreads,
     visibleSnoozedThreads,
     visibleWorkingThreads,
@@ -3835,7 +3846,7 @@ export default function Sidebar({
                                   data-sidebar-row={`${folderRow}:more`}
                                   data-sidebar-parent={folderRow}
                                   onClick={() =>
-                                    toggleProjectFolderShowAll(folder.group.projectKey)
+                                    stepProjectFolderWindow(folder.group.projectKey, showMore)
                                   }
                                   className={cn(REVEAL_ROW_CLASS_NAME, "ps-6")}
                                 >
@@ -3843,12 +3854,17 @@ export default function Sidebar({
                                     aria-hidden
                                     className={cn("size-3.5 shrink-0", !showMore && "rotate-180")}
                                   />
-                                  {showMore
-                                    ? gt(
-                                        "{count, plural, one {Show {count} more} other {Show {count} more}}",
-                                        { count: folder.hiddenThreads.length },
-                                      )
-                                    : gt("Show less")}
+                                  {!showMore
+                                    ? gt("Show less")
+                                    : folder.nextWindowDays === "all"
+                                      ? gt("Show all")
+                                      : folder.nextWindowDays === 7
+                                        ? gt("Show the last week")
+                                        : folder.nextWindowDays === 30
+                                          ? gt("Show the last month")
+                                          : gt("Show the last {count} days", {
+                                              count: folder.nextWindowDays,
+                                            })}
                                 </button>
                               </li>,
                             );

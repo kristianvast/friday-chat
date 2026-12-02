@@ -61,7 +61,10 @@ export const make = Effect.fn("OmoSessionSync.make")(function* (
             onNone: () => Effect.void,
             onSome: (projectId) =>
               importer
-                .importRecentAgentThreads({ projectId, expectedWorkspaceRoot: candidate.path })
+                .importRecentAgentThreads(
+                  { projectId, expectedWorkspaceRoot: candidate.path },
+                  { active: true },
+                )
                 .pipe(Effect.asVoid),
           }),
         ),

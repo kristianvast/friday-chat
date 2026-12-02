@@ -154,8 +154,10 @@ const make = Effect.gen(function* () {
   const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const ceiling = settingsService.managedPolicy?.limits?.maxRuntimeMode;
+  // `active` lists the threads as open work instead of settling them, for sessions kept in sync.
   const importRecentAgentThreads = Effect.fn("importRecentAgentThreadsV2")(function* (
     input: AgentSessionImportInput,
+    options: { readonly active?: boolean } = {},
   ) {
     const project = yield* projects.getById(input.projectId).pipe(
       Effect.mapError((cause) => new AgentSessionScanError({ operation: "read-projects", cause })),
@@ -369,9 +371,9 @@ const make = Effect.gen(function* () {
             createdAt,
             updatedAt,
             archivedAt: null,
-            settledOverride: "settled",
-            settledAt: updatedAt,
-            unsettledAt: null,
+            settledOverride: options.active ? "active" : "settled",
+            settledAt: options.active ? null : updatedAt,
+            unsettledAt: options.active ? updatedAt : null,
             snoozedUntil: null,
             snoozedAt: null,
             pinnedAt: null,

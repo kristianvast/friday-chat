@@ -66,8 +66,9 @@ it.effect(
           }),
         }),
         Layer.mock(AgentSessionImporter.AgentSessionImporter)({
-          importRecentAgentThreads: (input) =>
+          importRecentAgentThreads: (input, options) =>
             Effect.sync(() => {
+              expect(options?.active).toBe(true);
               imported.push(input.projectId);
               return { importedCount: 1, skippedCount: 0 };
             }),
