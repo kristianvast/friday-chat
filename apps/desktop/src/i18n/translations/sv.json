@@ -27,6 +27,7 @@
   "8d8628520de0d9f1": "En annan T3 Code-server (till exempel `t3 serve` eller en som startats över SSH) använder den här T3-hemkatalogen (PID {pid}, port {port}). Om en T3 Code-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna T3 Code igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs.",
   "6574442caf8bfd15": "Konfigurera skärminspelning",
   "a8210440c691b062": "Konfigurera hjälpmedel",
+  "a7dc13bf5aa5fb5f": "Set up Microphone",
   "0cbbbd8abd25f9d4": "Konfigurera Full skivåtkomst",
   "4cd679200c978949": "Stäng behörighetshjälpen",
   "ea4f056c8f6b5c15": "↑ Dra T3 Code till listan ovan",
