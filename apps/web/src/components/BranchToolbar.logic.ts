@@ -98,11 +98,9 @@ export function shouldShowComposerContextStrip(input: {
   isGitRepo: boolean;
   showEnvironmentIndicator: boolean;
 }): boolean {
-  // A new thread always shows the strip, since it names the permissions the first send uses.
   return (
     input.hasActiveProject &&
-    (input.isDraftHeroState ||
-      (input.persistInActiveThreads && (input.isGitRepo || input.showEnvironmentIndicator)))
+    (input.isDraftHeroState || input.isGitRepo || input.showEnvironmentIndicator)
   );
 }
 
@@ -133,9 +131,7 @@ export function resolveCurrentWorkspaceLabel(
   activeWorktreePath: string | null,
   resolve: MessageResolver = m,
 ): string {
-  return activeWorktreePath
-    ? resolve(msg("Current worktree"))
-    : resolveEnvModeLabel("local", resolve);
+  return activeWorktreePath ? resolve(msg("Current worktree")) : resolve(msg("Local checkout"));
 }
 
 export function resolveLockedWorkspaceLabel(

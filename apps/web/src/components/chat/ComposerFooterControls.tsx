@@ -1,6 +1,7 @@
 import type { ModelSelection, ProviderInstanceId, RuntimeMode } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import { T, useGT, useMessages } from "gt-react";
+import { ChevronDownIcon } from "lucide-react";
 import { type ComponentProps, memo, use, useId, useRef, useState } from "react";
 
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
@@ -86,6 +87,13 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
           >
             {runtimeModeOption.label}
           </span>
+          {accessDisplay === "label" ? (
+            <ChevronDownIcon
+              aria-hidden="true"
+              data-composer-control-chevron
+              className="size-3 text-muted-foreground"
+            />
+          ) : null}
         </TooltipTrigger>
         <TooltipPopup side="top">{permissionsTooltip}</TooltipPopup>
       </Tooltip>

@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 import { RegistryContext } from "@effect/atom-react";
 import { T, useGT } from "gt-react";
+import { ChevronDownIcon } from "lucide-react";
 import {
   createContext,
   memo,
@@ -127,6 +128,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    * until Escape or an outside press, and picking a model moves focus to its levels.
    */
   effortColumn?: ReactNode;
+  /** Docks a bottom reasoning effort segmented bar under the 2-column picker. */
+  effortBar?: ReactNode;
   footer?: ReactNode;
 }) {
   const composerFloatingLayerProps = useComposerMenuProps();
@@ -155,7 +158,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   // Touch opens on the popup itself so the on-screen keyboard stays down until the search is tapped.
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
   const size = props.size ?? "sm";
-  const docked = props.effortColumn !== undefined;
+  const docked = props.effortColumn !== undefined || props.effortBar !== undefined;
 
   const activeEntry =
     props.instanceEntries.find((entry) => entry.instanceId === props.activeInstanceId) ?? null;
@@ -448,6 +451,13 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               <T context="badge on a model that cannot be selected">Unavailable</T>
             </Badge>
           ) : null}
+          {props.isComposerOwned ? (
+            <ChevronDownIcon
+              aria-hidden="true"
+              data-composer-control-chevron
+              className="size-3 shrink-0 text-muted-foreground"
+            />
+          ) : null}
         </span>
       </PopoverTrigger>
       <PopoverPopup
@@ -491,6 +501,25 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 >
                   {props.effortColumn}
                 </div>
+              </div>
+              {props.footer}
+            </div>
+          </DockedPickerContext>
+        ) : props.effortBar ? (
+          <DockedPickerContext value={{ modelLabel: triggerTitle }}>
+            <div className="flex max-h-(--available-height) flex-col">
+              <div className="flex h-80 min-h-0">{picker}</div>
+              <div
+                data-model-picker-effort
+                onKeyDown={(event) => {
+                  if (event.key !== "ArrowUp" || event.altKey || event.ctrlKey || event.metaKey)
+                    return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  searchInputRef.current?.focus();
+                }}
+              >
+                {props.effortBar}
               </div>
               {props.footer}
             </div>

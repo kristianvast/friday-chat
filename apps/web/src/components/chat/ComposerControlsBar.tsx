@@ -3,7 +3,7 @@ import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { type AppModelOption } from "../../modelSelection";
 import { useGT, useMessages } from "gt-react";
-import { CircleAlertIcon } from "lucide-react";
+import { ChevronDownIcon, CircleAlertIcon } from "lucide-react";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
 import { ComposerControl } from "./ComposerControl";
 import {
@@ -11,6 +11,8 @@ import {
   ComposerModelPicker,
   type RuntimeModeOption,
 } from "./ComposerFooterControls";
+import { markOpenToEffort } from "./composerEventScope";
+import { EffortGlyph } from "./EffortGlyph";
 import {
   type EnvironmentId,
   type ModelSelection,
@@ -24,11 +26,7 @@ import { cn } from "~/lib/utils";
 import { resolveComposerTraitsInput } from "./composerProviderState";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import {
-  ComposerEffortColumn,
-  ComposerPickerFooter,
-  describeComposerEffort,
-} from "./ComposerModelEffort";
+import { ComposerReasoningBar, describeComposerEffort } from "./ComposerModelEffort";
 import type { useComposerProviderModel } from "./useComposerProviderModel";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
 
@@ -141,7 +139,7 @@ export function ComposerControlsBar(props: {
     overflowShowsPermissions,
     pickerOwnsModeShortcut,
   } = resolveComposerControlsOwnership({
-    matchesDefault: accessMatchesDefault || props.permissionsShownInStrip,
+    matchesDefault: props.permissionsShownInStrip,
     collapsed: composerControlsCollapsed,
     measuredHiddenBlockCount,
   });
@@ -183,6 +181,46 @@ export function ComposerControlsBar(props: {
         },
       ]
     : [];
+  const showSeparateEffortTrigger =
+    !composerControlsCollapsed &&
+    (effort.reasoningLabel !== null || effort.reasoningGlyph !== null);
+  const effortTrigger = showSeparateEffortTrigger ? (
+    <ComposerControl
+      type="button"
+      size={controlSize}
+      disabled={providerCatalogPending || isSendBusy}
+      aria-label={
+        effort.reasoningLabel
+          ? gt("Reasoning effort: {level}", { level: effort.reasoningLabel })
+          : gt("Reasoning effort")
+      }
+      onClick={(event) => {
+        const trigger = event.currentTarget
+          .closest("[data-chat-composer-controls]")
+          ?.querySelector<HTMLElement>("[data-chat-provider-model-picker]");
+        if (trigger) markOpenToEffort(trigger);
+        onModelPickerOpenChange(true);
+      }}
+      className="shrink-0 text-muted-foreground hover:text-foreground"
+    >
+      {effort.reasoningLabel ? (
+        <span data-composer-control-label className="max-w-24 truncate">
+          {effort.reasoningLabel}
+        </span>
+      ) : effort.reasoningGlyph ? (
+        <EffortGlyph
+          count={effort.reasoningGlyph.count}
+          filled={effort.reasoningGlyph.filled}
+          size={controlSize}
+        />
+      ) : null}
+      <ChevronDownIcon
+        aria-hidden="true"
+        data-composer-control-chevron
+        className="size-3 shrink-0 text-muted-foreground"
+      />
+    </ComposerControl>
+  ) : null;
   // Its own element, so typing (which rebuilds the controls around it) leaves it cached.
   const composerModelPicker = (
     <ComposerModelPicker
@@ -219,14 +257,13 @@ export function ComposerControlsBar(props: {
         MODEL_TRIGGER_STATES,
         composerControlsCollapsed ? "min-w-13 shrink text-xs!" : "min-w-13",
       )}
-      triggerSuffix={effort.suffix}
+      triggerSuffix={showSeparateEffortTrigger ? effort.modelExtrasSuffix : effort.suffix}
       triggerDetail={effort.detail}
       triggerShortcuts={
         pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
       }
-      effortColumn={<ComposerEffortColumn traits={traitsInput} />}
-      footer={
-        <ComposerPickerFooter
+      effortBar={
+        <ComposerReasoningBar
           traits={traitsInput}
           runtimeMode={compatibleRuntimeMode}
           runtimeModeOptions={compatibleRuntimeModeOptions}
@@ -265,51 +302,50 @@ export function ComposerControlsBar(props: {
     </ComposerControl>
   ) : (
     <>
+      {restingBlockDefs.map((def, index) => {
+        const hidden = index >= restingBlockDefs.length - restingHiddenBlockCount;
+        return (
+          <div
+            key={def.id}
+            data-resting-block={def.id}
+            data-composer-block-icon-only={
+              index >= restingBlockDefs.length - iconOnlyBlockCount ? "true" : "false"
+            }
+            aria-hidden={hidden || undefined}
+            inert={hidden || undefined}
+            className={cn(
+              "flex w-max min-w-max shrink-0 items-center gap-1",
+              hidden && "pointer-events-none invisible absolute",
+              index >= restingBlockDefs.length - iconOnlyBlockCount &&
+                "[&_[data-composer-control-label]]:pointer-events-none [&_[data-composer-control-label]]:invisible [&_[data-composer-control-label]]:absolute [&_[data-composer-control-label]]:w-max [&_[data-composer-control-label]]:max-w-none [&_[data-composer-control-compact-icon]]:[visibility:inherit] [&_[data-composer-control-compact-icon]]:relative",
+            )}
+          >
+            {def.content}
+          </div>
+        );
+      })}
+      <div
+        data-resting-controls-overflow
+        aria-hidden={hiddenRestingBlockIds.length === 0 || undefined}
+        inert={hiddenRestingBlockIds.length === 0 || undefined}
+        className={cn(
+          "min-w-0 shrink-0",
+          hiddenRestingBlockIds.length === 0 && "pointer-events-none invisible absolute",
+        )}
+      >
+        <CompactComposerControlsMenu
+          runtimeMode={compatibleRuntimeMode}
+          runtimeModeOptions={compatibleRuntimeModeOptions}
+          size={controlSize}
+          hidden={composerControlsHidden || hiddenRestingBlockIds.length === 0}
+          // Permissions join the overflow only when their normal home is in it.
+          showPermissions={overflowShowsPermissions}
+          onRuntimeModeChange={handleRuntimeModeChange}
+        />
+      </div>
+      {!composerControlsCollapsed ? <div className="min-w-0 flex-1" aria-hidden="true" /> : null}
       {composerModelPicker}
-
-      <>
-        {restingBlockDefs.map((def, index) => {
-          const hidden = index >= restingBlockDefs.length - restingHiddenBlockCount;
-          return (
-            <div
-              key={def.id}
-              data-resting-block={def.id}
-              data-composer-block-icon-only={
-                index >= restingBlockDefs.length - iconOnlyBlockCount ? "true" : "false"
-              }
-              aria-hidden={hidden || undefined}
-              inert={hidden || undefined}
-              className={cn(
-                "flex w-max min-w-max shrink-0 items-center gap-1",
-                hidden && "pointer-events-none invisible absolute",
-                index >= restingBlockDefs.length - iconOnlyBlockCount &&
-                  "[&_[data-composer-control-label]]:pointer-events-none [&_[data-composer-control-label]]:invisible [&_[data-composer-control-label]]:absolute [&_[data-composer-control-label]]:w-max [&_[data-composer-control-label]]:max-w-none [&_[data-composer-control-compact-icon]]:[visibility:inherit] [&_[data-composer-control-compact-icon]]:relative",
-              )}
-            >
-              {def.content}
-            </div>
-          );
-        })}
-        <div
-          data-resting-controls-overflow
-          aria-hidden={hiddenRestingBlockIds.length === 0 || undefined}
-          inert={hiddenRestingBlockIds.length === 0 || undefined}
-          className={cn(
-            "min-w-0 shrink-0",
-            hiddenRestingBlockIds.length === 0 && "pointer-events-none invisible absolute",
-          )}
-        >
-          <CompactComposerControlsMenu
-            runtimeMode={compatibleRuntimeMode}
-            runtimeModeOptions={compatibleRuntimeModeOptions}
-            size={controlSize}
-            hidden={composerControlsHidden || hiddenRestingBlockIds.length === 0}
-            // Permissions join the overflow only when their normal home is in it.
-            showPermissions={overflowShowsPermissions}
-            onRuntimeModeChange={handleRuntimeModeChange}
-          />
-        </div>
-      </>
+      {effortTrigger}
     </>
   );
 }

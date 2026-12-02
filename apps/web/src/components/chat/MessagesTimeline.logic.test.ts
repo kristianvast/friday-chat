@@ -1492,7 +1492,7 @@ describe("deriveMessagesTimelineRows", () => {
       expect.objectContaining({
         kind: "turn-fold",
         runId: "turn-1",
-        label: "You stopped after 47s",
+        label: "Stopped after 47s",
         expanded: false,
       }),
     ]);
@@ -3774,7 +3774,7 @@ describe("v2 run and attempt history", () => {
       expect(foldedRunIds).toContain("turn-1");
       expect(rows.some((row) => row.id === "stopped-work-1")).toBe(false);
       expect(rows.find((row) => row.id === "turn-fold:turn-1")).toMatchObject({
-        label: "You stopped after 4s",
+        label: "Stopped after 4s",
       });
     },
   );

@@ -55,7 +55,8 @@ interface MarkdownFileLinkProps {
   onDownload?: (() => void) | undefined;
 }
 
-const MARKDOWN_FILE_LINK_CLASS_NAME = "chat-markdown-file-link";
+const MARKDOWN_FILE_LINK_CLASS_NAME =
+  "chat-markdown-file-link rounded-md border border-border bg-muted/50 px-1.5 py-px transition-colors hover:bg-muted/80";
 
 export const MarkdownFileLink = memo(function MarkdownFileLink({
   environmentId,

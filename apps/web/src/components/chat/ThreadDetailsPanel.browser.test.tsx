@@ -356,10 +356,10 @@ it("offers no git controls in a No project thread, but shows its linked pull req
     .not.toBeInTheDocument();
 });
 
-it("shows Current checkout where no worktree can come from, even when New worktree is the default", async () => {
+it("shows Local checkout where no worktree can come from, even when New worktree is the default", async () => {
   using fixture = setup({ workspaceRoot: SCRATCH_ROOT, folder: SCRATCH_ROOT });
   await using _screen = await render(<Panel fixture={fixture} draftEnvMode="worktree" />);
-  await expect.element(page.getByLabelText("Run context: Current checkout")).toBeVisible();
+  await expect.element(page.getByLabelText("Run context: Local checkout")).toBeVisible();
   await expect.element(page.getByRole("button", { name: /Run context/ })).not.toBeInTheDocument();
 });
 
@@ -368,7 +368,7 @@ it("offers only machines where no worktree can come from and several machines ex
   await using _screen = await render(
     <Panel fixture={fixture} draftEnvMode="worktree" onMachines />,
   );
-  await page.getByRole("button", { name: "Run context: This Mac, Current checkout" }).click();
+  await page.getByRole("button", { name: "Run context: This Mac, Local checkout" }).click();
   await expect.element(page.getByText("Run on")).toBeVisible();
   await expect.element(page.getByText("New worktree")).not.toBeInTheDocument();
 });

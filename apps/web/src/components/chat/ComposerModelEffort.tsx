@@ -88,10 +88,33 @@ export function describeComposerEffort(
   effortDisplay: EffortDisplay,
   size: ComposerControlSize,
   resolve: MessageResolver = m,
-): { suffix: ReactNode; detail: string | null } {
-  if (!traits) return { suffix: null, detail: null };
+): {
+  suffix: ReactNode;
+  detail: string | null;
+  reasoningLabel: string | null;
+  reasoningGlyph: ReturnType<typeof resolveEffortGlyph>;
+  hasReasoning: boolean;
+  modelExtrasSuffix: ReactNode;
+} {
+  if (!traits)
+    return {
+      suffix: null,
+      detail: null,
+      reasoningLabel: null,
+      reasoningGlyph: null,
+      hasReasoning: false,
+      modelExtrasSuffix: null,
+    };
   const visibility = getTraitsSectionVisibility({ ...traits, resolve });
-  if (!visibility.hasAnyControls) return { suffix: null, detail: null };
+  if (!visibility.hasAnyControls)
+    return {
+      suffix: null,
+      detail: null,
+      reasoningLabel: null,
+      reasoningGlyph: null,
+      hasReasoning: false,
+      modelExtrasSuffix: null,
+    };
   const modelSelection =
     traits.instanceId && traits.model
       ? { instanceId: traits.instanceId, model: traits.model, options: traits.modelOptions ?? [] }
@@ -147,9 +170,19 @@ export function describeComposerEffort(
       traits.reportedModelSelection,
     );
   if (!word && !glyph && !fast && !display.ultracode && !contextWindow)
-    return { suffix: null, detail: display.label };
+    return {
+      suffix: null,
+      detail: display.label,
+      reasoningLabel: null,
+      reasoningGlyph: null,
+      hasReasoning: reasoning !== null,
+      modelExtrasSuffix: null,
+    };
   return {
     detail: display.label,
+    reasoningLabel: word,
+    reasoningGlyph: glyph,
+    hasReasoning: reasoning !== null,
     suffix: (
       <span
         className={cn(
@@ -181,6 +214,24 @@ export function describeComposerEffort(
         ) : null}
       </span>
     ),
+    modelExtrasSuffix:
+      fast || display.ultracode || contextWindow ? (
+        <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground group-hover/model-trigger:text-foreground group-data-pressed/model-trigger:text-foreground group-data-popup-open/model-trigger:text-foreground">
+          {fast ? <FastBolt ultra={display.speedLabel === "Ultrafast"} /> : null}
+          {display.ultracode ? (
+            <WorkflowIcon aria-hidden="true" data-composer-control-icon className="size-3" />
+          ) : null}
+          {contextWindow ? (
+            <span
+              data-composer-control-label
+              data-composer-secondary-trait
+              className="max-w-24 truncate text-xs"
+            >
+              {contextWindow}
+            </span>
+          ) : null}
+        </span>
+      ) : null,
   };
 }
 
@@ -752,6 +803,231 @@ export function ComposerPickerFooter(props: {
         options={props.runtimeModeOptions}
         onChange={props.onRuntimeModeChange}
       />
+    </div>
+  );
+}
+
+const EFFORT_SEGMENT_CLASS =
+  "flex h-6 cursor-pointer items-center justify-center rounded-md px-2.5 text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground data-checked:bg-accent data-checked:text-foreground data-checked:shadow-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-50";
+
+function moveBetweenHorizontalSegments(event: KeyboardEvent<HTMLElement>) {
+  const arrow = event.key === "ArrowRight" || event.key === "ArrowLeft";
+  if (
+    !arrow &&
+    (event.key.length !== 1 ||
+      event.key.trim() === "" ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.metaKey ||
+      event.nativeEvent.isComposing)
+  )
+    return;
+  if (!event.currentTarget.contains(event.target as Node)) return;
+  const rows = Array.from(
+    event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-effort-row]:not(:disabled)"),
+  );
+  const index = rows.findIndex((row) => row === document.activeElement);
+  const next = arrow
+    ? rows[Math.min(rows.length - 1, Math.max(0, index + (event.key === "ArrowRight" ? 1 : -1)))]
+    : [...rows.slice(index + 1), ...rows.slice(0, index + 1)].find((row) =>
+        row.dataset.effortLevel?.toLowerCase().startsWith(event.key.toLowerCase()),
+      );
+  if (!next || next === document.activeElement) return;
+  event.preventDefault();
+  event.stopPropagation();
+  next.focus();
+}
+
+function EffortSegmentButton(props: {
+  label: string;
+  description?: string | undefined;
+  selected: boolean;
+  tabStop: boolean;
+  disabled?: boolean;
+  onPick: () => void;
+}) {
+  const buttonProps = {
+    type: "button",
+    role: "radio",
+    "aria-checked": props.selected,
+    "data-checked": props.selected || undefined,
+    "data-effort-row": true,
+    "data-effort-level": props.label,
+    tabIndex: props.tabStop ? 0 : -1,
+    disabled: props.disabled,
+    className: EFFORT_SEGMENT_CLASS,
+    onClick: props.onPick,
+  } as const;
+  if (!props.description) return <button {...buttonProps}>{props.label}</button>;
+  return (
+    <SharedTooltipTrigger
+      render={<button {...buttonProps} />}
+      label={props.description}
+      side="top"
+      className="max-w-56"
+    >
+      {props.label}
+    </SharedTooltipTrigger>
+  );
+}
+
+function ReasoningBarContent(props: { traits: TraitsSelectionInput }) {
+  const gt = useGT();
+  const messages = useMessages();
+  const traits = useTraitsSelection(props.traits);
+  const { effort, others } = columnControls(traits.selectDescriptors, traits.booleanDescriptors);
+  const { speedSelect, fastToggle, ultracodeToggle } = splitSpeed(
+    traits.selectDescriptors,
+    traits.booleanDescriptors,
+  );
+  const hasExtras =
+    !traits.modelIsUnavailable &&
+    (others.length > 0 || speedSelect !== null || fastToggle !== null || ultracodeToggle !== null);
+
+  if (traits.modelIsUnavailable) {
+    const labels = traits.descriptors
+      .map((descriptor) => ({
+        id: descriptor.id,
+        label: descriptor.label,
+        value: traits.currentLabel(descriptor),
+      }))
+      .filter((entry) => entry.value);
+    if (labels.length === 0) return null;
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+        {labels.map((entry) => (
+          <span key={entry.id}>
+            {entry.label}: <span className="text-foreground">{entry.value}</span>
+          </span>
+        ))}
+      </div>
+    );
+  }
+
+  if (!effort && !hasExtras) return null;
+
+  const locked =
+    effort?.descriptor.id === traits.primarySelectDescriptor?.id && traits.ultrathinkInBodyText;
+
+  return (
+    <div className="flex flex-col border-t border-border/70 bg-muted/30">
+      {effort ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+          <div className="flex min-w-0 flex-col">
+            <span className="text-xs font-medium text-muted-foreground">
+              <T>Reasoning effort</T>
+            </span>
+            {locked ? (
+              <span className="text-2xs text-muted-foreground/80">
+                {messages(ULTRATHINK_IN_BODY_NOTE)}
+              </span>
+            ) : null}
+          </div>
+          {effort.kind === "boolean" ? (
+            <div
+              role="radiogroup"
+              aria-label={effort.descriptor.label}
+              onKeyDownCapture={moveBetweenHorizontalSegments}
+              className="flex items-center gap-0.5 rounded-lg bg-input/40 p-0.5"
+            >
+              {([false, true] as const).map((value) => (
+                <EffortSegmentButton
+                  key={String(value)}
+                  label={
+                    value
+                      ? gt("On", { $context: "option state" })
+                      : gt("Off", { $context: "option state" })
+                  }
+                  selected={(effort.descriptor.currentValue === true) === value}
+                  tabStop={(effort.descriptor.currentValue === true) === value}
+                  onPick={() => traits.changeBoolean(effort.descriptor.id, value)}
+                />
+              ))}
+            </div>
+          ) : (
+            (() => {
+              const value = traits.selectValue(effort.descriptor);
+              const choices = selectableProviderOptionChoices(effort.descriptor);
+              const shown = choices.some((option) => option.id === value);
+              return (
+                <div
+                  role="radiogroup"
+                  aria-label={effort.descriptor.label}
+                  onKeyDownCapture={moveBetweenHorizontalSegments}
+                  className="flex flex-wrap items-center gap-0.5 rounded-lg bg-input/40 p-0.5"
+                >
+                  {choices.map((option, index) => (
+                    <EffortSegmentButton
+                      key={option.id}
+                      label={option.label}
+                      description={option.description}
+                      selected={option.id === value}
+                      tabStop={shown ? option.id === value : index === 0}
+                      disabled={locked}
+                      onPick={() => traits.changeSelect(effort.descriptor, option.id)}
+                    />
+                  ))}
+                </div>
+              );
+            })()
+          )}
+        </div>
+      ) : null}
+      {hasExtras ? (
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-2 px-3 py-1.5",
+            effort && "border-t border-border/50",
+          )}
+        >
+          <SpeedControl traits={props.traits} />
+          <UltracodeControl traits={props.traits} />
+          {others.map((control, index) =>
+            control.kind === "boolean" ? (
+              <div key={control.descriptor.id} className="min-w-36 flex-1">
+                <OptionSwitchRow
+                  descriptor={control.descriptor}
+                  traits={traits}
+                  tabStop={!effort && index === 0}
+                />
+              </div>
+            ) : (
+              <div key={control.descriptor.id} className="min-w-36 flex-1">
+                <OptionMenuRow
+                  descriptor={control.descriptor}
+                  traits={traits}
+                  tabStop={!effort && index === 0}
+                />
+              </div>
+            ),
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Bottom segmented reasoning effort bar docked below the 2-column model picker. */
+export function ComposerReasoningBar(props: {
+  traits: TraitsSelectionInput | null;
+  runtimeMode?: RuntimeMode;
+  runtimeModeOptions?: ReadonlyArray<RuntimeModeOption>;
+  onRuntimeModeChange?: (mode: RuntimeMode) => void;
+}) {
+  return (
+    <div className="flex flex-col">
+      {props.traits ? <ReasoningBarContent traits={props.traits} /> : null}
+      {props.runtimeMode !== undefined &&
+      props.runtimeModeOptions !== undefined &&
+      props.onRuntimeModeChange !== undefined ? (
+        <div className="sr-only">
+          <PermissionsMenu
+            runtimeMode={props.runtimeMode}
+            options={props.runtimeModeOptions}
+            onChange={props.onRuntimeModeChange}
+          />
+        </div>
+      ) : null}
     </div>
   );
 }

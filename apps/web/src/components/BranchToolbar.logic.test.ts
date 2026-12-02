@@ -15,11 +15,13 @@ import {
   resolveEffectiveEnvMode,
   resolveBranchToolbarPrBranch,
   resolveConfirmedSelectedRef,
+  resolveCurrentWorkspaceLabel,
   resolveDefaultWorktreeBaseBranch,
   resolveLocalCheckoutBranchMismatch,
   resolveLockedWorkspaceLabel,
   sanitizeNewRefName,
   shouldIncludeBranchPickerItem,
+  shouldShowComposerContextStrip,
   isBranchHoldCurrent,
   offersWorkspaceModes,
   toBranchActionErrorMessage,
@@ -476,5 +478,47 @@ describe("resolveConfirmedSelectedRef", () => {
     expect(resolveConfirmedSelectedRef(listed, refs === null ? null : { refs }).worktreePath).toBe(
       expected,
     );
+  });
+});
+
+describe("shouldShowComposerContextStrip", () => {
+  it("shows the tucked tray on active git threads even when persistInActiveThreads is false", () => {
+    expect(
+      shouldShowComposerContextStrip({
+        isDraftHeroState: false,
+        persistInActiveThreads: false,
+        hasActiveProject: true,
+        isGitRepo: true,
+        showEnvironmentIndicator: false,
+      }),
+    ).toBe(true);
+  });
+
+  it("hides the tray when no project is active or when an active thread has no git or environment indicator", () => {
+    expect(
+      shouldShowComposerContextStrip({
+        isDraftHeroState: true,
+        persistInActiveThreads: true,
+        hasActiveProject: false,
+        isGitRepo: true,
+        showEnvironmentIndicator: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldShowComposerContextStrip({
+        isDraftHeroState: false,
+        persistInActiveThreads: false,
+        hasActiveProject: true,
+        isGitRepo: false,
+        showEnvironmentIndicator: false,
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("resolveCurrentWorkspaceLabel", () => {
+  it("labels a non-worktree checkout as Local checkout", () => {
+    expect(resolveCurrentWorkspaceLabel(null)).toBe("Local checkout");
+    expect(resolveCurrentWorkspaceLabel("/repo/.t3/worktrees/feature")).toBe("Current worktree");
   });
 });
