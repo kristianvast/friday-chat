@@ -6,7 +6,9 @@ import { RotateCcwIcon } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { useSettingsRestore } from "../components/settings/SettingsPanels";
 
-import { AppRouteModal, AppRouteModalClose } from "../components/AppRouteModal";
+import { AppRouteModal } from "../components/AppRouteModal";
+import { isElectron } from "../env";
+import { cn } from "../lib/utils";
 import { SettingsBreadcrumb } from "../components/settings/SettingsBreadcrumb";
 import { SettingsSidebarNav } from "../components/settings/SettingsSidebarNav";
 import {
@@ -121,7 +123,7 @@ function SettingsScopeBoundary({ pathname, children }: { pathname: string; child
       </SettingsScopeNotice>
     );
   }
-  if (SETTINGS_DEVICE_ONLY_PATHS.has(pathname) || pathname === "/settings/projects") {
+  if (SETTINGS_DEVICE_ONLY_PATHS.has(pathname)) {
     return children;
   }
   if (scope.kind === "unavailable")
@@ -151,25 +153,31 @@ function SettingsContentLayout() {
   const pathname = useRenderedSettingsPathname();
   const { search, environment } = useSettingsScope();
   const contentScopeKey =
-    pathname === "/settings/diagnostics" || pathname === "/settings/providers"
+    pathname === "/settings/diagnostics" || pathname === "/settings/models"
       ? environment?.environmentId
       : JSON.stringify(search);
   const [restoreSignal, setRestoreSignal] = useState(0);
 
   return (
-    <AppRouteModal label={gt("Settings")}>
+    <AppRouteModal label={gt("Settings")} variant="full-window">
       <div className="relative flex min-h-0 flex-1">
         <SettingsSidebarNav pathname={navPathname} />
-        <div {...contentArea} className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <header className="flex h-12 shrink-0 items-center gap-3 border-b ps-5 pe-2">
-            <SettingsBreadcrumb pathname={pathname} />
-            <div className="ms-auto flex shrink-0 items-center gap-1">
+        <div {...contentArea} className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+          <header
+            className={cn(
+              "flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-3 border-b ps-5 pe-4",
+              isElectron && "drag-region",
+            )}
+          >
+            <div className="min-w-0 [-webkit-app-region:no-drag]">
+              <SettingsBreadcrumb pathname={pathname} />
+            </div>
+            <div className="ms-auto flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
               {pathname === "/settings/general" ? (
                 <RestoreDeviceDefaultsButton
                   onRestored={() => setRestoreSignal((value) => value + 1)}
                 />
               ) : null}
-              <AppRouteModalClose />
             </div>
           </header>
           <div key={`${contentScopeKey}:${restoreSignal}`} className="min-h-0 flex flex-1 flex-col">
@@ -191,7 +199,7 @@ function SettingsRouteLayout() {
   return (
     <SettingsScopeProvider
       search={rawSearch}
-      singleEnvironment={pathname === "/settings/providers" || pathname === "/settings/secrets"}
+      singleEnvironment={pathname === "/settings/models"}
       deviceOnly={SETTINGS_DEVICE_ONLY_PATHS.has(pathname)}
       onChange={(next) => {
         // Send every axis so retain middleware recognizes "all" as an explicit target.

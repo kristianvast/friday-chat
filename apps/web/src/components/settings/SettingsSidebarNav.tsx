@@ -1,43 +1,48 @@
 import {
-  lazy,
-  Suspense,
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
   type ComponentType,
   type KeyboardEvent,
 } from "react";
 import {
-  ArchiveIcon,
-  FlaskConicalIcon,
+  ActivityIcon,
+  ArrowLeftIcon,
+  BlocksIcon,
   BotIcon,
-  createLucideIcon,
-  CalendarClockIcon,
-  FileDiffIcon,
-  FolderTreeIcon,
-  GitBranchIcon,
+  BrainIcon,
+  CpuIcon,
   GlobeIcon,
+  HardDriveIcon,
   InfoIcon,
-  MessageSquareTextIcon,
-  MessagesSquareIcon,
-  PanelsTopLeftIcon,
   KeyboardIcon,
-  KeyRoundIcon,
-  MicIcon,
+  LayoutGridIcon,
+  Link2Icon,
   PaletteIcon,
+  ScaleIcon,
   SearchIcon,
-  ServerIcon,
   Settings2Icon,
-  ShieldCheckIcon,
-  SmartphoneIcon,
-  WrenchIcon,
   XIcon,
 } from "lucide-react";
 import { resolveEventKeys } from "@t3tools/shared/keybindings";
 import { useLocation, useNavigate } from "@tanstack/react-router";
+import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
 
-import { cn } from "../../lib/utils";
+import { isElectron } from "../../env";
+import { getLocalStorageItem } from "../../hooks/useLocalStorage";
+import { cn, isMacPlatform } from "../../lib/utils";
+import { FridayBrandMark } from "../friday/FridayBrandMark";
+import { useCloseAppModal } from "../sidebar/mainAppLocation";
+import {
+  clampThreadSidebarWidth,
+  resolveInitialThreadSidebarWidth,
+  resolveThreadSidebarMaximumWidth,
+  resolveThreadSidebarMinimumWidth,
+  THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
+} from "../threadSidebarWidth";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import {
@@ -60,68 +65,27 @@ import {
   type SettingsPath,
   type SettingsSearchItem,
 } from "./settingsSearch";
-import {
-  useAvailableSettingsSearchItems,
-  useHasSecretProvidersEnvironment,
-} from "./useAvailableSettingsSearchItems";
+import { useAvailableSettingsSearchItems } from "./useAvailableSettingsSearchItems";
 import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
-
-const SnapShotIcon = createLucideIcon("snap-shot", [
-  [
-    "path",
-    {
-      d: "M8 3H6a3 3 0 0 0-3 3v2M16 3h2a3 3 0 0 1 3 3v2M21 16v2a3 3 0 0 1-3 3h-2M8 21H6a3 3 0 0 1-3-3v-2",
-      key: "capture-frame",
-    },
-  ],
-  ["rect", { width: "10", height: "8", x: "7", y: "8", rx: "2", key: "window" }],
-  ["circle", { cx: "12", cy: "12", r: "1.5", key: "lens" }],
-]);
-
-const T3ConnectSidebarSignIn = lazy(() =>
-  import("../clerk/T3ConnectSidebarSignIn").then((module) => ({
-    default: module.T3ConnectSidebarSignIn,
-  })),
-);
-const T3ConnectSidebarAvatar = lazy(() =>
-  import("../clerk/T3ConnectSidebarSignIn").then((module) => ({
-    default: module.T3ConnectSidebarAvatar,
-  })),
-);
 
 const SETTINGS_SECTION_ICONS: Readonly<
   Record<SettingsPath, ComponentType<{ className?: string }>>
 > = {
   "/settings/general": Settings2Icon,
-  "/settings/diagnostics": WrenchIcon,
-  "/settings/voice": MicIcon,
   "/settings/appearance": PaletteIcon,
-  "/settings/chat": MessageSquareTextIcon,
-  "/settings/diffs": FileDiffIcon,
-  "/settings/projects": PanelsTopLeftIcon,
   "/settings/keybindings": KeyboardIcon,
-  "/settings/snap-shot": SnapShotIcon,
-  "/settings/providers": BotIcon,
-  "/settings/threads": MessagesSquareIcon,
-  "/settings/browser": GlobeIcon,
-  "/settings/devices": SmartphoneIcon,
-  "/settings/scheduled-tasks": CalendarClockIcon,
-  "/settings/source-control": GitBranchIcon,
-  "/settings/worktrees": FolderTreeIcon,
-  "/settings/connections": ServerIcon,
-  "/settings/access": ShieldCheckIcon,
-  "/settings/secrets": KeyRoundIcon,
-  "/settings/maintenance": WrenchIcon,
-  "/settings/labs": FlaskConicalIcon,
+  "/settings/models": BotIcon,
+  "/settings/runtime": CpuIcon,
+  "/settings/tools": BlocksIcon,
+  "/settings/memory": BrainIcon,
+  "/settings/integrations": LayoutGridIcon,
+  "/settings/connections": Link2Icon,
+  "/settings/network": GlobeIcon,
+  "/settings/storage": HardDriveIcon,
   "/settings/about": InfoIcon,
-  "/settings/archived": ArchiveIcon,
-};
-
-// Detail pages without a nav entry highlight the page that links to them.
-const SETTINGS_DETAIL_PAGE_PARENTS: Readonly<Record<string, SettingsPath>> = {
-  "/settings/diagnostics": "/settings/maintenance",
-  "/settings/open-source-licenses": "/settings/about",
+  "/settings/diagnostics": ActivityIcon,
+  "/settings/open-source-licenses": ScaleIcon,
 };
 
 // Attached only to the highlighted result, so it runs whenever the highlight lands on a row.
@@ -134,21 +98,55 @@ function SettingsSectionIcon({ to }: { to: SettingsPath }) {
   return <Icon className="size-4 h-5 shrink-0 text-(--sidebar-icon-color)" />;
 }
 
+function readSettingsSidebarStyle(): CSSProperties {
+  const sidebarWrapper =
+    typeof document !== "undefined"
+      ? document.querySelector<HTMLElement>('[data-slot="sidebar-wrapper"]')
+      : null;
+  const wrapperWidth = sidebarWrapper?.style.getPropertyValue("--sidebar-width").trim();
+  const wrapperControlsLeft = sidebarWrapper?.style
+    .getPropertyValue("--workspace-controls-left")
+    .trim();
+  const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1280;
+  const minimumWidth = resolveThreadSidebarMinimumWidth(0);
+  const maximumWidth = resolveThreadSidebarMaximumWidth(viewportWidth, minimumWidth);
+  const storedWidth = getLocalStorageItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY, Schema.Finite);
+  const fallbackWidth = `${clampThreadSidebarWidth(
+    resolveInitialThreadSidebarWidth(storedWidth),
+    minimumWidth,
+    maximumWidth,
+  )}px`;
+  const macControlsLeft =
+    isElectron && typeof navigator !== "undefined" && isMacPlatform(navigator.platform)
+      ? "var(--desktop-window-controls-inset, 90px)"
+      : undefined;
+
+  return {
+    "--sidebar-width": wrapperWidth || fallbackWidth,
+    ...(wrapperControlsLeft
+      ? { "--workspace-controls-left": wrapperControlsLeft }
+      : macControlsLeft
+        ? { "--workspace-controls-left": macControlsLeft }
+        : {}),
+  } as CSSProperties;
+}
+
 export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const gt = useGT();
   const m = useMessages();
   const navArea = workspaceAreaProps("settings-nav", 0, gt("Settings sections"));
   const navigate = useNavigate();
+  const closeAppModal = useCloseAppModal();
   const preloadSection = useSettingsSectionPrefetch();
   const currentHash = useLocation({ select: (location) => location.hash });
-  const activePath = SETTINGS_DETAIL_PAGE_PARENTS[pathname] ?? pathname;
+  const activePath = pathname;
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   // Below md the nav is an icon rail; searching expands it over the page.
   const [compactSearchOpen, setCompactSearchOpen] = useState(false);
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const searchableItems = useAvailableSettingsSearchItems();
-  const navGroups = settingsNavGroups(useHasSecretProvidersEnvironment());
+  const navGroups = settingsNavGroups();
   const results = searchSettings(query, searchableItems, m);
   const isSearching = query.trim().length > 0;
   const hasResults = results.length > 0;
@@ -266,16 +264,32 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     }
   };
 
+  const navStyle = readSettingsSidebarStyle();
+
   return (
     <nav
       {...navArea}
       role="navigation"
+      style={navStyle}
       className={cn(
-        "flex w-60 shrink-0 flex-col border-e bg-sidebar text-sidebar-foreground max-md:w-14",
+        "flex w-[var(--sidebar-width,16rem)] shrink-0 flex-col border-e border-sidebar-border bg-sidebar surface-grain text-sidebar-foreground max-md:w-14",
         compactSearchOpen &&
           "max-md:absolute max-md:inset-y-0 max-md:start-0 max-md:z-10 max-md:w-full",
       )}
     >
+      <div
+        className={cn(
+          "relative flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-1.5 px-2 max-md:hidden",
+          isElectron && "drag-region",
+        )}
+      >
+        <span className="ml-[var(--workspace-controls-left)] inline-flex min-w-0 items-center gap-1.5 text-foreground">
+          <FridayBrandMark showWordmark size="sm" />
+          <Badge size="sm" variant="outline">
+            <T>BETA</T>
+          </Badge>
+        </span>
+      </div>
       <SidebarContent className="overflow-x-hidden">
         <SidebarGroup>
           <div className="flex flex-col gap-2">
@@ -446,12 +460,16 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter className="max-md:hidden">
-        <Suspense fallback={null}>
-          <T3ConnectSidebarSignIn />
-        </Suspense>
-        <Suspense fallback={null}>
-          <T3ConnectSidebarAvatar />
-        </Suspense>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton onClick={() => void closeAppModal()}>
+              <ArrowLeftIcon />
+              <span className="truncate">
+                <T>Leave Settings</T>
+              </span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
       </SidebarFooter>
     </nav>
   );

@@ -49,15 +49,14 @@ import {
 import { useRenderedSettingsPathname } from "./useRenderedSettingsPathname";
 
 export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
-  "/settings/general",
   "/settings/appearance",
-  "/settings/chat",
-  "/settings/diffs",
-  "/settings/snap-shot",
+  "/settings/tools",
+  "/settings/memory",
   "/settings/connections",
-  // Access picks its environment on the page itself.
-  "/settings/access",
+  // Network picks its environment on the page itself.
+  "/settings/network",
   "/settings/about",
+  "/settings/open-source-licenses",
 ]);
 
 interface SettingsScopeMenuProps {

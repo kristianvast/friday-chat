@@ -41,6 +41,7 @@ import {
 
 const EMPTY_SETTING_KEYS: readonly (keyof ServerSettings)[] = [];
 const EMPTY_MANAGED_PATHS: readonly string[] = [];
+const NestedSettingsPageContext = createContext(false);
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -247,7 +248,7 @@ export function SettingsSection({
           className="flex min-h-7 flex-wrap items-start justify-between gap-x-4 gap-y-1 px-3 sm:px-4"
         >
           <div className="flex min-w-0 items-center gap-1">
-            <h2 className="flex min-h-7 items-center gap-2 text-base font-semibold text-foreground">
+            <h2 className="flex min-h-7 items-center gap-2 text-base font-normal text-muted-foreground">
               {icon}
               {title}
             </h2>
@@ -632,6 +633,7 @@ export function SettingsPageContainer({
   width?: WorkspacePageWidth;
   searchTargetFallbacks?: Readonly<Record<string, string | undefined>>;
 }) {
+  const isNested = useContext(NestedSettingsPageContext);
   const navigate = useNavigate();
   const hash = useLocation({ select: (location) => location.hash });
   const highlightTarget = useLocation({
@@ -648,21 +650,37 @@ export function SettingsPageContainer({
     });
   };
 
+  if (isNested) {
+    const content = <div className={cn("flex flex-col gap-8", className)}>{children}</div>;
+    if (!searchTargetFallbacks) return content;
+    return (
+      <SettingsSearchTargetProvider
+        targetId={targetId === null ? null : (searchTargetFallbacks[targetId] ?? targetId)}
+        highlightTarget={highlightTarget}
+        onTargetHandled={clearTargetHash}
+      >
+        {content}
+      </SettingsSearchTargetProvider>
+    );
+  }
+
   return (
     <SettingsSearchTargetProvider
       targetId={targetId === null ? null : (searchTargetFallbacks?.[targetId] ?? targetId)}
       highlightTarget={highlightTarget}
       onTargetHandled={clearTargetHash}
     >
-      <div
-        className="topbar-scroll-fade scrollbar-gutter-both flex-1 overflow-y-auto"
-        data-settings-page-scroll
-      >
-        <WorkspacePageContainer width={width} className={cn("gap-8", className)}>
-          <SettingsScopeSentence />
-          {children}
-        </WorkspacePageContainer>
-      </div>
+      <NestedSettingsPageContext value={true}>
+        <div
+          className="topbar-scroll-fade scrollbar-gutter-both flex-1 overflow-y-auto"
+          data-settings-page-scroll
+        >
+          <WorkspacePageContainer width={width} className={cn("gap-8", className)}>
+            <SettingsScopeSentence />
+            {children}
+          </WorkspacePageContainer>
+        </div>
+      </NestedSettingsPageContext>
     </SettingsSearchTargetProvider>
   );
 }

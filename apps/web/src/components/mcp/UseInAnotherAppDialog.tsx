@@ -927,7 +927,7 @@ function ManageAccessButton({
       variant="ghost"
       onClick={() => {
         close();
-        void navigate({ to: "/settings/access", search: { machine: environment.environmentId } });
+        void navigate({ to: "/settings/network", search: { machine: environment.environmentId } });
       }}
     >
       {label ?? gt("Manage access")}

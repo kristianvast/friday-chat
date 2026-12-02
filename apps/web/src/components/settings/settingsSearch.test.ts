@@ -34,13 +34,13 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
   {
     id: "network-access",
     title: "Network access",
-    to: "/settings/access",
+    to: "/settings/network",
     searchTerms: ["remote pairing backend"],
   },
   {
     id: "providers",
     title: "Providers",
-    to: "/settings/providers",
+    to: "/settings/models",
     searchTerms: ["claude codex agents"],
   },
   {
@@ -59,27 +59,27 @@ describe("searchSettings", () => {
   it("matches titles, sections, and remembered setting details", () => {
     expect(searchSettings("word", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
     expect(searchSettings("network", ITEMS).map((item) => item.id)).toEqual(["network-access"]);
-    expect(searchSettings("sharing", ITEMS).map((item) => item.id)).toEqual(["network-access"]);
+    expect(searchSettings("models", ITEMS).map((item) => item.id)).toEqual(["providers"]);
     expect(searchSettings("claude", ITEMS).map((item) => item.id)).toEqual(["providers"]);
     expect(searchSettings("long lines", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
     const spanish = (message: string) => (message === "Word wrap" ? "Ajuste de línea" : message);
     expect(searchSettings("ajuste", ITEMS, spanish).map((item) => item.id)).toEqual(["word-wrap"]);
-    const sourceControlItems: ReadonlyArray<SettingsSearchItem> = [
-      { id: "commit-style", title: "Commit style", to: "/settings/source-control" },
+    const integrationItems: ReadonlyArray<SettingsSearchItem> = [
+      { id: "commit-style", title: "Commit style", to: "/settings/integrations" },
     ];
     for (const [section, nav] of [
-      ["Versionshantering och ärenden", "Versioner och ärenden"],
+      ["Integrationer", "Integrationer"],
       ["Page title", "Navigation: localized suffix"],
     ] as const) {
       const translate = (message: string) =>
-        message === SETTINGS_NAV_LABELS["/settings/source-control"]
+        message === SETTINGS_NAV_LABELS["/settings/integrations"]
           ? nav
-          : message === SETTINGS_SECTION_LABELS["/settings/source-control"]
+          : message === SETTINGS_SECTION_LABELS["/settings/integrations"]
             ? section
             : message;
       for (const query of [section, nav]) {
         expect(
-          searchSettings(query, sourceControlItems, translate).map((item) => item.id),
+          searchSettings(query, integrationItems, translate).map((item) => item.id),
           query,
         ).toEqual(["commit-style"]);
       }
@@ -87,7 +87,7 @@ describe("searchSettings", () => {
     for (const query of ["fallback", "fallback agent", "fallback model"]) {
       expect(searchSettings(query)[0]).toMatchObject({
         id: "fallback-model",
-        to: "/settings/threads",
+        to: "/settings/runtime",
         scope: "environment-defaults",
       });
     }
@@ -116,7 +116,7 @@ describe("searchSettings", () => {
     expect(ids("Language")).toEqual(["language", "speech-language", "dictation"]);
   });
 
-  it("shows the Secrets page in nav and search only when an environment enables secret providers", () => {
+  it("shows secret providers in search only when an environment enables secret providers", () => {
     const availability = {
       hasCloudPublicConfig: false,
       hasEnvironment: true,
@@ -125,8 +125,10 @@ describe("searchSettings", () => {
       isWslSettingsRowVisible: false,
       hasThreadAutoSettlement: false,
     };
+    const navGroups = settingsNavGroups(true);
+    expect(navGroups).toHaveLength(4);
+    expect(navGroups.flatMap((group) => group.paths)).toHaveLength(14);
     for (const enabled of [false, true]) {
-      const navPaths = settingsNavGroups(enabled).flatMap((group) => group.paths);
       const searchPaths = searchSettings(
         "1password",
         filterAvailableSettingsSearchItems({
@@ -134,8 +136,7 @@ describe("searchSettings", () => {
           hasSecretProvidersEnvironment: enabled,
         }),
       ).map((item) => item.to);
-      expect(navPaths.includes("/settings/secrets")).toBe(enabled);
-      expect(searchPaths.includes("/settings/secrets")).toBe(enabled);
+      expect(searchPaths.includes("/settings/integrations")).toBe(enabled);
     }
   });
 
@@ -148,7 +149,7 @@ describe("searchSettings", () => {
   it("finds the Scheduled tasks page", () => {
     expect(searchSettings("scheduled tasks")[0]).toMatchObject({
       id: "scheduled-tasks",
-      to: "/settings/scheduled-tasks",
+      to: "/settings/runtime",
     });
   });
 
@@ -166,10 +167,10 @@ describe("searchSettings", () => {
     }
     expect(searchSettings("xyzzy")).toEqual([]);
     const contextualItems: ReadonlyArray<SettingsSearchItem> = [
-      { id: "source", title: "Example", to: "/settings/source-control" },
-      { id: "access", title: "Example", to: "/settings/access" },
+      { id: "source", title: "Example", to: "/settings/integrations" },
+      { id: "access", title: "Example", to: "/settings/network" },
     ];
-    for (const query of ["ci", "md", "min", "io", "eyik"]) {
+    for (const query of ["ci", "md", "min", "eyik"]) {
       expect(searchSettings(query, contextualItems), query).toEqual([]);
     }
   });
@@ -462,25 +463,30 @@ describe("source control host search items", () => {
 describe("movedSettingsPath", () => {
   it("sends old links to the page their row moved to", () => {
     expect(movedSettingsPath("/settings/general", "text-generation-model")).toBe(
-      "/settings/threads",
+      "/settings/runtime",
     );
     expect(movedSettingsPath("/settings/connections", "authorized-clients")).toBe(
-      "/settings/access",
+      "/settings/network",
     );
     expect(movedSettingsPath("/settings/source-control", "worktree-branch-naming")).toBe(
-      "/settings/worktrees",
+      "/settings/storage",
     );
-    expect(movedSettingsPath("/settings/appearance", "diff-color-scheme")).toBe("/settings/diffs");
-    expect(movedSettingsPath("/settings/connections", "network-access")).toBe("/settings/access");
-    expect(movedSettingsPath("/settings/storage", "storage-worktrees")).toBe("/settings/worktrees");
-    expect(movedSettingsPath("/settings/storage", "")).toBe("/settings/maintenance");
-    expect(movedSettingsPath("/settings/integrations", "devices")).toBe("/settings/devices");
-    expect(movedSettingsPath("/settings/beta", "")).toBe("/settings/labs");
+    expect(movedSettingsPath("/settings/appearance", "diff-color-scheme")).toBe(
+      "/settings/general",
+    );
+    expect(movedSettingsPath("/settings/connections", "network-access")).toBe("/settings/network");
+    expect(movedSettingsPath("/settings/storage", "storage-worktrees")).toBeNull();
+    expect(movedSettingsPath("/settings/maintenance", "")).toBe("/settings/storage");
+    expect(movedSettingsPath("/settings/integrations", "devices")).toBe("/settings/connections");
+    expect(movedSettingsPath("/settings/beta", "")).toBe("/settings/runtime");
+    expect(movedSettingsPath("/settings/providers", "")).toBe("/settings/models");
+    expect(movedSettingsPath("/settings/access", "")).toBe("/settings/network");
+    expect(movedSettingsPath("/settings/archived", "")).toBe("/settings/storage");
   });
 
   it("leaves current pages alone", () => {
     expect(movedSettingsPath("/settings/general", "time-format")).toBeNull();
-    expect(movedSettingsPath("/settings/projects", "project-defaults")).toBeNull();
+    expect(movedSettingsPath("/settings/integrations", "project-overview")).toBeNull();
     expect(movedSettingsPath("/settings/connections", "remote-environments")).toBeNull();
     expect(movedSettingsPath("/settings/appearance", "theme")).toBeNull();
   });

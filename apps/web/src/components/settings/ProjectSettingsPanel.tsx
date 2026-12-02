@@ -426,7 +426,7 @@ function ProjectDetail({
 
     if (isWholeGroup && !hasOtherMembers) {
       void navigate({
-        to: "/settings/projects",
+        to: "/settings/integrations",
         search: ({ machine }) => ({ project: undefined, machine, checkout: undefined }),
         replace: true,
       });

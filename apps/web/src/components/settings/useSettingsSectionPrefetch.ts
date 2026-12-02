@@ -21,11 +21,11 @@ export function useSettingsSectionPrefetch() {
   const peerLinkHosts = usePeerLinkHosts();
   return (to: SettingsPath) => {
     void router.preloadRoute({ to });
-    if (to === "/settings/source-control" && environment?.connection.phase === "connected") {
+    if (to === "/settings/integrations" && environment?.connection.phase === "connected") {
       const input = { environmentId: environment.environmentId, input: {} };
       registry.mount(sourceControlEnvironment.discovery(input))();
     }
-    if (to === "/settings/scheduled-tasks") {
+    if (to === "/settings/runtime") {
       for (const entry of scope?.environments ?? []) {
         if (entry.connection.phase !== "connected" || entry.serverConfig === null) continue;
         const input = { environmentId: entry.environmentId, input: {} };

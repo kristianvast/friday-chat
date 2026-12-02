@@ -572,7 +572,7 @@ export function SourceControlWritingSettingsSection() {
                       ? {
                           onOpenProviderSetup: (instanceId: ProviderInstanceId) => {
                             void navigate({
-                              to: "/settings/providers",
+                              to: "/settings/models",
                               search: { environmentId, instanceId },
                             });
                           },

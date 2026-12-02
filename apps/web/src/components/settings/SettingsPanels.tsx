@@ -2254,7 +2254,7 @@ export function ThreadsSettingsPanel() {
                     ? {
                         onOpenProviderSetup: (instanceId: ProviderInstanceId) => {
                           void navigate({
-                            to: "/settings/providers",
+                            to: "/settings/models",
                             search: { environmentId, instanceId },
                           });
                         },
@@ -2590,7 +2590,7 @@ export function AboutSettingsPanel() {
           description={
             telemetryOff === undefined
               ? gt(
-                  "How we handle your data, including the pseudonymous product usage data T3 Code collects.",
+                  "How we handle your data, including the pseudonymous product usage data Friday collects.",
                 )
               : gt("How we handle your data. {telemetryOff}", { telemetryOff })
           }
@@ -2606,7 +2606,7 @@ export function AboutSettingsPanel() {
         />
         <SettingsRow
           {...setting("open-source-licenses")}
-          description={gt("Notices for dependencies, assets, and optional tools used by T3 Code.")}
+          description={gt("Notices for dependencies, assets, and optional tools used by Friday.")}
           control={
             <Button
               render={<Link to="/settings/open-source-licenses" />}

@@ -614,7 +614,7 @@ export function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
 
   const openSourceControlSettings = () => {
     handleOpenChange(false);
-    void navigate({ to: "/settings/source-control" });
+    void navigate({ to: "/settings/integrations" });
   };
 
   return (

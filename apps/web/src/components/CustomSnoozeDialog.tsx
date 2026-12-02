@@ -256,7 +256,7 @@ function CustomSnoozeDialog() {
               onClick={() => {
                 finish(null);
                 void navigate({
-                  to: "/settings/threads",
+                  to: "/settings/runtime",
                   hash: "snooze-options",
                 });
               }}

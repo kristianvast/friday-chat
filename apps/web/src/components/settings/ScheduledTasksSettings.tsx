@@ -441,12 +441,12 @@ export function ScheduledTasksSettings(target: {
     setOpenedLinkTaskId(target.taskId);
     if (editor === null) setEditor({ environmentId: linkedEnvironmentId, task: linkedTask });
   }
-  const navigate = useNavigate({ from: "/settings/scheduled-tasks" });
+  const navigate = useNavigate({ from: "/settings/runtime" });
   const closeEditor = () => {
     setEditor(null);
     if (target.taskId === undefined) return;
     void navigate({
-      to: "/settings/scheduled-tasks",
+      to: "/settings/runtime",
       search: ({ taskId: _closed, ...rest }) => rest,
       replace: true,
     });
@@ -1277,7 +1277,7 @@ function WebhookDeliveryMode({ environmentId }: { readonly environmentId: Enviro
       {cloudLink.data.holdWebhooksWhileOffline
         ? gt("Held for up to 24 hours while this environment is offline. ")
         : gt("Forwarded live. Requests fail while this environment is offline. ")}
-      <Link to="/settings/access" className="underline underline-offset-2">
+      <Link to="/settings/network" className="underline underline-offset-2">
         <T>Change in Sharing & access</T>
       </Link>
     </p>

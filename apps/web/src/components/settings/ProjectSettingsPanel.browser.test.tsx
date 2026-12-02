@@ -280,7 +280,9 @@ async function mountSettings(search: SettingsScopeSearch) {
     component: () => (
       <SettingsScopeProvider
         search={route.useSearch()}
-        onChange={(next) => void router.navigate({ to: "/settings/projects", search: () => next })}
+        onChange={(next) =>
+          void router.navigate({ to: "/settings/integrations", search: () => next })
+        }
       >
         <ProjectsSettings />
       </SettingsScopeProvider>
@@ -289,7 +291,7 @@ async function mountSettings(search: SettingsScopeSearch) {
   const router = createRouter({
     routeTree: route,
     history: createMemoryHistory({
-      initialEntries: [`/settings/projects?${searchParams.toString()}`],
+      initialEntries: [`/settings/integrations?${searchParams.toString()}`],
     }),
   });
   await router.load();
@@ -801,7 +803,7 @@ it("returns to the project overview after removal, clearing the selection but ke
   await userEvent.click(removeProject);
 
   await vi.waitFor(() => {
-    expect(screen.router.state.location.pathname).toBe("/settings/projects");
+    expect(screen.router.state.location.pathname).toBe("/settings/integrations");
     expect(screen.router.state.location.search).toEqual({ machine: remoteId });
   });
 });

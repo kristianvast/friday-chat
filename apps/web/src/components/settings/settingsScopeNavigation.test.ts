@@ -11,7 +11,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { resolveSettingsScope } from "./settingsScope";
 import { retainSettingsScope, validateSettingsRouteSearch } from "./settingsScopeNavigation";
 
-import { Route as ProvidersRoute } from "../../routes/_chat.settings.providers";
+import { Route as ModelsRoute } from "../../routes/_chat.settings.models";
 import { validateScheduledTasksSearch } from "./scheduledTasksSettings.logic";
 
 const checkoutSearch = {
@@ -34,17 +34,16 @@ function createSettingsRouter(initialEntry = "/settings/general") {
     },
   });
   const general = createRoute({ getParentRoute: () => settings, path: "general" });
-  const projects = createRoute({ getParentRoute: () => settings, path: "projects" });
   const integrations = createRoute({ getParentRoute: () => settings, path: "integrations" });
-  const sourceControl = createRoute({ getParentRoute: () => settings, path: "source-control" });
-  const providers = createRoute({
+  const storage = createRoute({ getParentRoute: () => settings, path: "storage" });
+  const models = createRoute({
     getParentRoute: () => settings,
-    path: "providers",
-    validateSearch: ProvidersRoute.options.validateSearch,
+    path: "models",
+    validateSearch: ModelsRoute.options.validateSearch,
   });
-  const scheduledTasks = createRoute({
+  const runtime = createRoute({
     getParentRoute: () => settings,
-    path: "scheduled-tasks",
+    path: "runtime",
     validateSearch: validateScheduledTasksSearch,
   });
   const legacyProject = createRoute({
@@ -52,7 +51,7 @@ function createSettingsRouter(initialEntry = "/settings/general") {
     path: "projects/$projectKey",
     beforeLoad: ({ params }) => {
       throw redirect({
-        to: "/settings/projects",
+        to: "/settings/integrations",
         search: { project: params.projectKey, machine: undefined },
         replace: true,
       });
@@ -60,14 +59,7 @@ function createSettingsRouter(initialEntry = "/settings/general") {
   });
   return createRouter({
     routeTree: root.addChildren([
-      settings.addChildren([
-        general,
-        projects,
-        integrations,
-        sourceControl,
-        providers,
-        scheduledTasks,
-      ]),
+      settings.addChildren([general, integrations, storage, models, runtime]),
       legacyProject,
     ]),
     history: createMemoryHistory({ initialEntries: [initialEntry] }),
@@ -93,14 +85,14 @@ describe("settings scope navigation", () => {
     await router.navigate({ to: "/settings/integrations", hash: "", replace: true });
     expect(router.state.location.search).toEqual(checkoutSearch);
     expect(router.state.location.hash).toBe("");
-    await router.navigate({ to: "/settings/source-control", hash: "source-control-writing-style" });
+    await router.navigate({ to: "/settings/integrations", hash: "source-control-writing-style" });
     expect(router.state.location.search).toEqual(checkoutSearch);
     expect(router.state.location.hash).toBe("source-control-writing-style");
-    await router.navigate({ to: "/settings/projects", hash: "project-defaults" });
+    await router.navigate({ to: "/settings/storage", hash: "project-defaults" });
     expect(router.state.location.search).toEqual(checkoutSearch);
   });
 
-  it.each(["/settings/projects", "/settings/scheduled-tasks"] as const)(
+  it.each(["/settings/integrations", "/settings/runtime"] as const)(
     "keeps %s when regrouping or selecting a target from the shared settings layout",
     async (to) => {
       const router = createSettingsRouter();
@@ -150,7 +142,7 @@ describe("settings scope navigation", () => {
     const router = createSettingsRouter();
     await router.navigate({ to: "/settings/general", search: checkoutSearch });
     await router.navigate({
-      to: "/settings/providers",
+      to: "/settings/models",
       search: {
         environmentId: EnvironmentId.make("provider-server"),
         instanceId: ProviderInstanceId.make("codex-work"),
@@ -167,7 +159,7 @@ describe("settings scope navigation", () => {
 
   it("preserves the environment from an initially loaded legacy provider URL", async () => {
     const router = createSettingsRouter(
-      "/settings/providers?environmentId=provider-server&instanceId=codex-work",
+      "/settings/models?environmentId=provider-server&instanceId=codex-work",
     );
     await router.load();
     await router.navigate({ to: "/settings/general" });
@@ -179,7 +171,7 @@ describe("settings scope navigation", () => {
     async (instanceId) => {
       const router = createSettingsRouter();
       await router.navigate({
-        href: `/settings/providers?environmentId=provider-server&instanceId=${instanceId}`,
+        href: `/settings/models?environmentId=provider-server&instanceId=${instanceId}`,
       });
       const match = router.state.matches.at(-1);
       expect(match).toMatchObject({ status: "success", error: undefined });
@@ -232,7 +224,7 @@ describe("settings scope navigation", () => {
     });
     expect(router.state.redirect).not.toBeUndefined();
     await router.navigate(router.state.redirect!.options);
-    expect(router.state.location.pathname).toBe("/settings/projects");
+    expect(router.state.location.pathname).toBe("/settings/integrations");
     expect(router.state.location.search).toEqual({ project: "legacy-project" });
   });
 
@@ -252,14 +244,14 @@ describe("settings scope navigation", () => {
       ["/settings/integrations?project=%20&machine=%20&checkout=%20", {}],
       ["/settings/integrations?project=t3code&checkout=true", { project: "t3code" }],
       [
-        "/settings/providers?environmentId=provider-server&machine=123",
+        "/settings/models?environmentId=provider-server&machine=123",
         { machine: "provider-server" },
       ],
       [
-        "/settings/providers?environmentId=provider-server&project=%20",
+        "/settings/models?environmentId=provider-server&project=%20",
         { machine: "provider-server" },
       ],
-      ["/settings/providers?environmentId=%20", {}],
+      ["/settings/models?environmentId=%20", {}],
     ] as const) {
       const router = createSettingsRouter(url);
       const matched = router.matchRoutes(router.latestLocation).at(-1)?.search;
@@ -268,7 +260,7 @@ describe("settings scope navigation", () => {
       expect(matched?.machine).toBe("machine" in expected ? expected.machine : undefined);
       expect(matched?.checkout).toBeUndefined();
       // Navigate straight from the uncleaned URL to exercise retainSettingsScope on client navigation.
-      await router.navigate({ to: "/settings/source-control" });
+      await router.navigate({ to: "/settings/storage" });
       expect(router.state.location.search).toEqual(expected);
     }
   });
@@ -278,7 +270,7 @@ describe("scheduled task scope navigation", () => {
   it("opens a task link on its owning environment, then clears the task when changing filters", async () => {
     const router = createSettingsRouter();
     await router.navigate({
-      to: "/settings/scheduled-tasks",
+      to: "/settings/runtime",
       search: {
         environmentId: EnvironmentId.make("remote-server"),
         taskId: ScheduledTaskId.make("task-1"),
@@ -299,10 +291,10 @@ describe("scheduled task scope navigation", () => {
 
   it("keeps the scope when leaving scheduled tasks with its search", async () => {
     const router = createSettingsRouter("/settings/general?machine=remote-server");
-    await router.navigate({ to: "/settings/scheduled-tasks" });
+    await router.navigate({ to: "/settings/runtime" });
     await router.navigate({
       from: "/settings",
-      to: "/settings/source-control",
+      to: "/settings/integrations",
       search: (prev) => prev,
     });
     expect(router.state.location.search).toEqual({ machine: "remote-server" });
@@ -310,15 +302,15 @@ describe("scheduled task scope navigation", () => {
 
   it("drops numeric, boolean, and blank taskId and environmentId params instead of leaking raw search values", async () => {
     for (const [url, expectedMatched, expectedNavigated] of [
-      ["/settings/scheduled-tasks?taskId=123", {}, {}],
-      ["/settings/scheduled-tasks?taskId=%20", {}, {}],
-      ["/settings/scheduled-tasks?environmentId=123&taskId=true", {}, {}],
+      ["/settings/runtime?taskId=123", {}, {}],
+      ["/settings/runtime?taskId=%20", {}, {}],
+      ["/settings/runtime?environmentId=123&taskId=true", {}, {}],
       [
-        "/settings/scheduled-tasks?environmentId=remote-server&taskId=123",
+        "/settings/runtime?environmentId=remote-server&taskId=123",
         { machine: "remote-server", environmentId: "remote-server" },
         { machine: "remote-server" },
       ],
-      ["/settings/scheduled-tasks?environmentId=%20&taskId=task-1", { taskId: "task-1" }, {}],
+      ["/settings/runtime?environmentId=%20&taskId=task-1", { taskId: "task-1" }, {}],
     ] as const) {
       const router = createSettingsRouter(url);
       const matched = router.matchRoutes(router.latestLocation).at(-1)?.search;
@@ -332,7 +324,7 @@ describe("scheduled task scope navigation", () => {
       expect(matched?.taskId).toBe(
         "taskId" in expectedMatched ? expectedMatched.taskId : undefined,
       );
-      await router.navigate({ to: "/settings/source-control" });
+      await router.navigate({ to: "/settings/integrations" });
       expect(router.state.location.search).toEqual(expectedNavigated);
     }
   });

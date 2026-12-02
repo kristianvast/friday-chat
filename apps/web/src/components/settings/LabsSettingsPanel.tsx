@@ -157,7 +157,7 @@ function GuestLinksRow() {
         <T>
           Share a thread with a guest who watches it live in a browser and sends messages you
           approve. Needs T3 Connect: sign in and link this machine in{" "}
-          <Link to="/settings/access" className="underline underline-offset-2">
+          <Link to="/settings/network" className="underline underline-offset-2">
             Sharing & access
           </Link>
           . Turning it off stops every guest link.
@@ -338,7 +338,7 @@ function SimlockHostsRow() {
             Simlock
           </a>{" "}
           pool, added in{" "}
-          <Link to="/settings/devices" className="underline underline-offset-2">
+          <Link to="/settings/connections" className="underline underline-offset-2">
             Devices
           </Link>
           . An alpha that may change or break. T3 Code never installs Simlock.
