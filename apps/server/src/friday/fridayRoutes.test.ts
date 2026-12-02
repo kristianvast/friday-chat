@@ -1,0 +1,321 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeFSP from "node:fs/promises";
+import * as NodeHttp from "node:http";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { AuthProvidersManageScope, AuthSessionId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import { HttpRouter } from "effect/http";
+import { describe, expect, it } from "vite-plus/test";
+
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import { createFridayComputerUseService } from "./fridayComputerUseService.ts";
+import { createFridayPaths } from "./fridayPaths.ts";
+import { makeFridayRoutes } from "./fridayRoutes.ts";
+
+async function fixture(
+  run: (
+    paths: ReturnType<typeof createFridayPaths>,
+    fetch: (path: string, method?: string, value?: unknown) => Promise<Response>,
+  ) => Promise<void>,
+  allowWithoutAuth = true,
+) {
+  const homeDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "friday-routes-"));
+  const paths = createFridayPaths({ homeDir, repoRoot: homeDir, env: {} });
+  const router = HttpRouter.toWebHandler(makeFridayRoutes(paths, { allowWithoutAuth }), {
+    disableLogger: true,
+  });
+  try {
+    await run(paths, (path, method = "GET", value) =>
+      router.handler(
+        new Request(`http://localhost/api/friday${path}`, {
+          method,
+          ...(value === undefined
+            ? {}
+            : { headers: { "content-type": "application/json" }, body: JSON.stringify(value) }),
+        }),
+      ),
+    );
+  } finally {
+    await router.dispose();
+    await NodeFSP.rm(homeDir, { recursive: true, force: true });
+  }
+}
+
+describe("Friday HTTP routes", () => {
+  it("fails closed when EnvironmentAuth is missing", async () => {
+    await fixture(async (_paths, fetch) => {
+      expect((await fetch("/auth/providers")).status).toBe(401);
+    }, false);
+  });
+
+  it("uses the supplied EnvironmentAuth session and requires the route scope", async () => {
+    const homeDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "friday-auth-route-"));
+    const paths = createFridayPaths({ homeDir, repoRoot: homeDir, env: {} });
+    const authenticate = Layer.mock(EnvironmentAuth.EnvironmentAuth, {
+      authenticateHttpRequest: (request) =>
+        Effect.succeed({
+          sessionId: AuthSessionId.make("fixture-session"),
+          subject: "fixture-user",
+          method: "bearer-access-token",
+          scopes:
+            request.headers["authorization"] === "Bearer fixture-owner"
+              ? [AuthProvidersManageScope]
+              : [],
+        }),
+    });
+    const router = HttpRouter.toWebHandler(
+      makeFridayRoutes(paths).pipe(Layer.provide(authenticate)),
+      { disableLogger: true },
+    );
+    try {
+      const url = "http://localhost/api/friday/auth/providers";
+      expect((await router.handler(new Request(url))).status).toBe(403);
+      const response = await router.handler(
+        new Request(url, { headers: { authorization: "Bearer fixture-owner" } }),
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toContainEqual(expect.objectContaining({ id: "openai" }));
+    } finally {
+      await router.dispose();
+      await NodeFSP.rm(homeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("atomically stores API keys privately, masks every API response, and deletes credentials", async () => {
+    await fixture(async (paths, fetch) => {
+      const key = "test-a-credential-z91x";
+      const created = await fetch("/auth/api-key", "POST", { providerId: "openai", apiKey: key });
+      expect(created.status).toBe(200);
+      expect(await created.json()).toMatchObject({ maskedKey: "test...z91x" });
+      expect((await NodeFSP.stat(paths.authJsonPath)).mode & 0o777).toBe(0o600);
+      expect(JSON.parse(await NodeFSP.readFile(paths.authJsonPath, "utf8"))).toEqual({
+        openai: { type: "api_key", key },
+      });
+      const listed = await fetch("/auth/providers");
+      const raw = await listed.text();
+      expect(raw).not.toContain(key);
+      expect(JSON.parse(raw)).toContainEqual(
+        expect.objectContaining({
+          id: "openai",
+          authType: "api_key",
+          connected: true,
+          maskedKey: "test...z91x",
+        }),
+      );
+      expect((await fetch("/auth/provider/openai", "DELETE")).status).toBe(200);
+      expect(JSON.parse(await NodeFSP.readFile(paths.authJsonPath, "utf8"))).toEqual({});
+      expect((await fetch("/auth/provider/openai", "DELETE")).status).toBe(404);
+      expect(
+        (await fetch("/auth/api-key", "POST", { providerId: "openai", apiKey: "" })).status,
+      ).toBe(400);
+    });
+  });
+
+  it("verifies custom credentials against a model list without forwarding them through redirects", async () => {
+    let redirected = false;
+    const upstream = NodeHttp.createServer((request, response) => {
+      if (request.url === "/redirect/models") {
+        response.writeHead(302, { location: "/target" }).end();
+      } else if (request.url === "/target") {
+        redirected = true;
+        response.end();
+      } else if (
+        request.url === "/v1/models" &&
+        request.headers.authorization === "Bearer test-secret"
+      ) {
+        response
+          .writeHead(200, { "content-type": "application/json" })
+          .end(JSON.stringify({ data: [{ id: "local-model" }] }));
+      } else {
+        response.writeHead(401).end();
+      }
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+    try {
+      const address = upstream.address();
+      if (!address || typeof address === "string")
+        throw new Error("Missing scratch HTTP listener.");
+      const origin = `http://127.0.0.1:${address.port}`;
+      await fixture(async (_paths, fetch) => {
+        const request = { providerId: "scratch-provider", apiKey: "test-secret" };
+        const verify = await fetch("/auth/verify", "POST", { ...request, baseUrl: `${origin}/v1` });
+        expect(await verify.json()).toMatchObject({ ok: true, status: 200, modelsCount: 1 });
+        const redirect = await fetch("/auth/verify", "POST", {
+          ...request,
+          baseUrl: `${origin}/redirect`,
+        });
+        expect(await redirect.json()).toMatchObject({ ok: false });
+        expect(redirected).toBe(false);
+      });
+    } finally {
+      upstream.closeAllConnections();
+      await new Promise<void>((resolve, reject) =>
+        upstream.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
+  });
+
+  it("preserves unrelated configuration and reads a live JSONL catalog through the model route", async () => {
+    await fixture(async (paths, fetch) => {
+      await NodeFSP.mkdir(NodePath.dirname(paths.omoConfigPath), { recursive: true });
+      await NodeFSP.writeFile(
+        paths.omoConfigPath,
+        JSON.stringify({ unknownFutureKey: { enabled: true }, categories: { old: "one" } }),
+      );
+      const bin = NodePath.join(paths.repoRoot, ".friday-runtime", "omo", "bin", "friday-omo");
+      await NodeFSP.mkdir(NodePath.dirname(bin), { recursive: true });
+      await NodeFSP.writeFile(
+        bin,
+        `#!/bin/sh
+IFS= read -r line
+id=\${line#*\\"id\\":\\"}
+id=\${id%%\\"*}
+printf '{"type":"response","id":"%s","success":true,"data":{"models":[{"id":"model","provider":"fixture","name":"Fixture","reasoning":true}]}}\\n' "$id"
+`,
+        { mode: 0o700 },
+      );
+      const patch = {
+        defaultModel: "fixture/model",
+        categories: { code: { model: "fixture/model" } },
+      };
+      expect((await fetch("/models/routing", "PUT", patch)).status).toBe(200);
+      expect(JSON.parse(await NodeFSP.readFile(paths.omoConfigPath, "utf8"))).toEqual({
+        unknownFutureKey: { enabled: true },
+        ...patch,
+      });
+      const read = await fetch("/models/routing?forceRefresh=true");
+      expect(await read.json()).toEqual({
+        ...patch,
+        models: [{ id: "model", provider: "fixture", name: "Fixture", reasoning: true }],
+      });
+    });
+  });
+
+  it("edits project MCP independently of global MCP and masks environment values", async () => {
+    await fixture(async (paths, fetch) => {
+      const projectCwd = NodePath.join(paths.homeDir, "project");
+      await NodeFSP.mkdir(projectCwd);
+      const request = {
+        name: "test",
+        scope: "project",
+        projectCwd,
+        config: { command: "program", env: { TOKEN: "secret-value" } },
+      };
+      expect((await fetch("/tools/mcp", "POST", request)).status).toBe(200);
+      const overview = await (
+        await fetch(`/tools/overview?${new URLSearchParams({ projectCwd })}`)
+      ).json();
+      expect(overview).toMatchObject({
+        mcpServers: [{ name: "test", scope: "project", config: { env: { TOKEN: "••••" } } }],
+      });
+      expect(
+        JSON.parse(await NodeFSP.readFile(NodePath.join(projectCwd, ".mcp.json"), "utf8")),
+      ).toMatchObject({
+        mcpServers: { test: { env: { TOKEN: "secret-value" } } },
+      });
+      const { config: _config, ...target } = request;
+      expect((await fetch("/tools/mcp", "DELETE", target)).status).toBe(200);
+      expect(
+        await (await fetch(`/tools/overview?${new URLSearchParams({ projectCwd })}`)).json(),
+      ).toMatchObject({ mcpServers: [] });
+    });
+  });
+
+  it("reads, edits and searches Markdown without permitting traversal or symlink paths", async () => {
+    await fixture(async (paths, fetch) => {
+      const root = paths.memoryStores.friday;
+      await NodeFSP.mkdir(root, { recursive: true });
+      const outside = NodePath.join(paths.homeDir, "outside.md");
+      await NodeFSP.writeFile(outside, "private");
+      await NodeFSP.symlink(outside, NodePath.join(root, "linked.md"));
+      for (const path of ["../outside.md", "linked.md"]) {
+        expect(
+          (await fetch(`/memory/file?${new URLSearchParams({ storeId: "friday", path })}`)).status,
+        ).toBe(400);
+        expect(
+          (await fetch("/memory/file", "PUT", { storeId: "friday", path, content: "blocked" }))
+            .status,
+        ).toBe(400);
+      }
+      expect(await NodeFSP.readFile(outside, "utf8")).toBe("private");
+      const file = { storeId: "friday", path: "note.md" };
+      expect(
+        (await fetch("/memory/file", "PUT", { ...file, content: "Header\nAlpha Beta" })).status,
+      ).toBe(200);
+      expect(await (await fetch(`/memory/file?${new URLSearchParams(file)}`)).json()).toEqual({
+        path: "note.md",
+        content: "Header\nAlpha Beta",
+      });
+      expect(await (await fetch("/memory/search?storeId=friday&query=BETA")).json()).toEqual([
+        { path: "note.md", line: 2, snippet: "Alpha Beta" },
+      ]);
+      expect(await (await fetch("/memory/tree?storeId=friday")).json()).toEqual([
+        { path: "note.md", type: "file" },
+      ]);
+    });
+  });
+
+  it("toggles gates and requires explicit actions to approve or capture a session", async () => {
+    let captures = 0;
+    const computer = createFridayComputerUseService({
+      permissions: async () => ({
+        screenRecording: "granted",
+        accessibility: "unsupported",
+        microphone: "unsupported",
+      }),
+      capture: async () => {
+        captures++;
+        return "data:image/png;base64,fixture";
+      },
+      secureInput: async () => false,
+    });
+    expect(await computer.updateSafetyGates({ confirmPayment: false })).toMatchObject({
+      safetyGates: { confirmPayment: false, confirm2FA: true, confirmDestructive: true },
+    });
+    await expect(computer.controlSession({ action: "approve" })).rejects.toMatchObject({
+      status: 409,
+    });
+    await computer.controlSession({ action: "start" });
+    expect(computer.requestApproval("confirmPayment", "Confirm payment")).toBe(false);
+    expect(computer.requestApproval("confirm2FA", "Confirm identity")).toBe(true);
+    expect((await computer.getComputerUseStatus()).session.state).toBe("waiting_approval");
+    expect((await computer.controlSession({ action: "deny" })).session.state).toBe("paused");
+    expect((await computer.controlSession({ action: "resume" })).session.state).toBe("running");
+    expect(captures).toBe(0);
+    expect((await computer.controlSession({ action: "capture" })).screenshotDataUrl).toBe(
+      "data:image/png;base64,fixture",
+    );
+    expect(captures).toBe(1);
+    expect(await computer.controlSession({ action: "stop" })).toMatchObject({
+      session: { state: "idle" },
+      screenshotDataUrl: null,
+    });
+  });
+
+  it("pauses instead of capturing when secure input is enabled", async () => {
+    let captured = false;
+    const computer = createFridayComputerUseService({
+      permissions: async () => ({
+        screenRecording: "granted",
+        accessibility: "unsupported",
+        microphone: "unsupported",
+      }),
+      secureInput: async () => true,
+      capture: async () => {
+        captured = true;
+        return "data:image/png;base64,fixture";
+      },
+    });
+    await computer.controlSession({ action: "start" });
+    await expect(computer.controlSession({ action: "capture" })).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(await computer.getComputerUseStatus()).toMatchObject({
+      session: { state: "paused" },
+      screenshotDataUrl: null,
+    });
+    expect(captured).toBe(false);
+  });
+});

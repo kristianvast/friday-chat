@@ -9,6 +9,7 @@ import { CursorDriver, type CursorDriverEnv } from "@t3tools/provider-cursor/ser
 import { FxDriver, type FxDriverEnv } from "@t3tools/provider-fx/server";
 import { OpenCodeDriver, type OpenCodeDriverEnv } from "@t3tools/provider-opencode/server";
 import { MuseDriver, type MuseDriverEnv } from "@t3tools/provider-muse/server";
+import { OmoDriver, type OmoDriverEnv } from "@t3tools/provider-omo/server";
 import { PiDriver, type PiDriverEnv } from "@t3tools/provider-pi/server";
 import type {
   AnyProviderDriver,
@@ -25,10 +26,12 @@ export type BuiltInDriversEnv =
   | FxDriverEnv
   | KiroDriverEnv
   | OpenCodeDriverEnv
+  | OmoDriverEnv
   | PiDriverEnv
   | MuseDriverEnv;
 
 export const BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv>> = [
+  OmoDriver,
   CodexDriver,
   ClaudeDriver,
   CursorDriver,

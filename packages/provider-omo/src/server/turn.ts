@@ -1,0 +1,294 @@
+import {
+  MessageId,
+  NodeId,
+  TurnItemId,
+  type OrchestrationV2ProviderTurn,
+  type OrchestrationV2TurnItem,
+} from "@t3tools/contracts";
+import type * as Adapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import { OMO_PROVIDER as driver } from "./capabilities.ts";
+import { record, string } from "./rpc.ts";
+
+export const now = () => Effect.runSync(DateTime.now);
+export const ref = (nativeId: string) => ({ driver, nativeId, strength: "strong" as const });
+export const contentText = (v: unknown, kind = "text") =>
+  typeof v === "string"
+    ? v
+    : Array.isArray(v)
+      ? v
+          .map(record)
+          .filter((p) => p.type === kind)
+          .map((p) => string(p[kind]) ?? "")
+          .join("")
+      : "";
+
+export type Publish = (e: Adapter.ProviderAdapterV2Event) => void;
+
+export function turnContext(
+  input: Adapter.ProviderAdapterV2TurnInput,
+  turn: OrchestrationV2ProviderTurn,
+  publish: Publish,
+) {
+  const items = new Map<string, { ordinal: number; startedAt: DateTime.Utc }>();
+  const base = (id: string) => {
+    const stamp = now();
+    const saved = items.get(id) ?? { ordinal: items.size + 1, startedAt: stamp };
+    items.set(id, saved);
+    return {
+      ...saved,
+      id: TurnItemId.make(`${turn.id}:${id}`),
+      threadId: input.threadId,
+      runId: input.runId,
+      nodeId: input.rootNodeId,
+      providerThreadId: input.providerThread.id,
+      providerTurnId: turn.id,
+      nativeItemRef: ref(id),
+      parentItemId: null,
+      updatedAt: stamp,
+      completedAt: null,
+    };
+  };
+  const item = (turnItem: OrchestrationV2TurnItem) =>
+    publish({ type: "turn_item.updated", driver, turnItem });
+  return { input, turn, publish, base, item };
+}
+
+export type TurnContext = ReturnType<typeof turnContext>;
+
+export function turnStream(ctx: TurnContext) {
+  const { input, base, item, publish } = ctx;
+  let sequence = 0;
+  let text = "";
+  let thought = "";
+  let ended = false;
+  function flush(kind: "text" | "thinking", streaming: boolean) {
+    const body = kind === "text" ? text : thought;
+    if (!body) return;
+    const row = base(`${kind}:${sequence}`);
+    const fields = {
+      ...row,
+      streaming,
+      title: null,
+      status: streaming ? ("running" as const) : ("completed" as const),
+      text: body,
+      completedAt: streaming ? null : row.updatedAt,
+    };
+    if (kind === "thinking") {
+      item({ ...fields, type: "reasoning" });
+    } else {
+      const id = MessageId.make(row.id);
+      item({ ...fields, type: "assistant_message", messageId: id });
+      publish({
+        type: "message.updated",
+        driver,
+        message: {
+          id,
+          threadId: input.threadId,
+          runId: input.runId,
+          nodeId: input.rootNodeId,
+          role: "assistant",
+          createdBy: "agent",
+          creationSource: "provider",
+          text: body,
+          attachments: [],
+          streaming,
+          createdAt: row.startedAt,
+          updatedAt: row.updatedAt,
+        },
+      });
+    }
+  }
+  function end(msg: Record<string, unknown>) {
+    if (ended) return;
+    text = contentText(msg.content) || text;
+    thought = contentText(msg.content, "thinking") || thought;
+    flush("text", false);
+    flush("thinking", false);
+    ended = true;
+  }
+  return {
+    end,
+    handle(e: Record<string, unknown>) {
+      const msg = record(e.message);
+      const delta = record(e.assistantMessageEvent);
+      if (e.type === "message_start" && msg.role === "assistant") {
+        sequence++;
+        text = "";
+        thought = "";
+        ended = false;
+      }
+      if (e.type === "message_update" && typeof delta.delta === "string") {
+        if (delta.type === "text_delta") {
+          text += delta.delta;
+          flush("text", true);
+        }
+        if (delta.type === "thinking_delta") {
+          thought += delta.delta;
+          flush("thinking", true);
+        }
+      }
+      if (e.type === "message_end" && msg.role === "assistant") end(msg);
+    },
+  };
+}
+
+const num = (v: unknown) => (typeof v === "number" && Number.isInteger(v) ? v : undefined);
+
+export function nativeActivity(ctx: TurnContext) {
+  const args = new Map<string, Record<string, unknown>>();
+  const outputs = new Map<string, string>();
+  return (e: Record<string, unknown>) => {
+    const id = string(e.toolCallId);
+    const name = string(e.toolName);
+    if (
+      id &&
+      name &&
+      ["tool_execution_start", "tool_execution_update", "tool_execution_end"].includes(
+        String(e.type),
+      )
+    ) {
+      const input = e.args ? record(e.args) : (args.get(id) ?? {});
+      args.set(id, input);
+      const completed = e.type === "tool_execution_end";
+      const result = record(completed ? e.result : e.partialResult);
+      const details = record(result.details);
+      const output = contentText(result.content);
+      const b = ctx.base(id);
+      const fields = {
+        ...b,
+        title: name,
+        status: completed
+          ? e.isError
+            ? ("failed" as const)
+            : ("completed" as const)
+          : ("running" as const),
+        completedAt: completed ? b.updatedAt : null,
+      };
+      if (name === "bash" || name === "powershell") {
+        const previous = outputs.get(id) ?? "";
+        if (output.startsWith(previous) && output.length > previous.length) {
+          ctx.publish({
+            type: "command_output.delta",
+            driver,
+            threadId: b.threadId,
+            itemId: b.id,
+            chunk: output.slice(previous.length),
+          });
+        }
+        const exitCode = num(record(result.structuredContent).exit_code) ?? num(details.exitCode);
+        ctx.item({
+          ...fields,
+          type: "command_execution",
+          input: string(input.command) ?? "",
+          ...(output || previous ? { output: output || previous } : {}),
+          ...(exitCode === undefined ? {} : { exitCode }),
+        });
+        if (output) outputs.set(id, output);
+      } else if (name === "edit" || name === "write" || name === "apply_patch") {
+        const fileName = string(input.path) ?? string(input.file_path) ?? string(details.path);
+        const diffStr =
+          string(details.patch) ?? (name === "apply_patch" ? string(input.patch) : undefined);
+        const newStr = name === "write" ? string(input.content) : undefined;
+        if (fileName) {
+          ctx.item({
+            ...fields,
+            type: "file_change",
+            fileName,
+            ...(diffStr ? { diffStr } : {}),
+            ...(newStr ? { newStr } : {}),
+          });
+        } else {
+          ctx.item({
+            ...fields,
+            type: "dynamic_tool",
+            toolName: name,
+            input,
+            ...(result.content ? { output: output || result.content } : {}),
+          });
+        }
+      } else {
+        ctx.item({
+          ...fields,
+          type: "dynamic_tool",
+          toolName: name,
+          input,
+          ...(result.content ? { output: output || result.content } : {}),
+        });
+      }
+      if (completed) {
+        args.delete(id);
+        outputs.delete(id);
+      }
+      return;
+    }
+    const channel = e.type === "extension_event" ? e.name : e.type;
+    if (channel !== "omo.task.updated" && channel !== "omo.dag.updated") return;
+    const data = record(e.data);
+    const tasks = channel === "omo.task.updated" ? data.tasks : data.runs;
+    if (!Array.isArray(tasks)) return;
+    for (const entry of tasks.map(record)) {
+      const key = string(entry.task_id) ?? string(entry.run_id);
+      if (!key) continue;
+      const row = ctx.base(key);
+      const status =
+        entry.status === "completed"
+          ? "completed"
+          : entry.status === "failed"
+            ? "failed"
+            : entry.status === "cancelled"
+              ? "cancelled"
+              : "running";
+      const subagentId = NodeId.make(row.id);
+      const title = string(entry.description) ?? string(entry.name) ?? key;
+      const prompt = string(entry.prompt) ?? "";
+      const result = string(entry.result) ?? null;
+      const progress =
+        string(entry.progress) ??
+        (entry.counts ? JSON.stringify(entry.counts) : String(entry.status ?? "running"));
+      const completedAt = status === "running" ? null : row.updatedAt;
+      ctx.publish({
+        type: "subagent.updated",
+        driver,
+        subagent: {
+          id: subagentId,
+          threadId: row.threadId,
+          runId: row.runId,
+          parentNodeId: ctx.input.rootNodeId,
+          origin: "provider_native",
+          createdBy: "agent",
+          driver,
+          providerInstanceId: ctx.input.providerThread.providerInstanceId,
+          providerThreadId: ctx.input.providerThread.id,
+          childThreadId: null,
+          nativeTaskRef: ref(key),
+          prompt,
+          title,
+          model: string(entry.effective_model) ?? string(entry.model) ?? null,
+          status,
+          progress,
+          result,
+          startedAt: row.startedAt,
+          completedAt,
+          updatedAt: row.updatedAt,
+        },
+      });
+      ctx.item({
+        ...row,
+        type: "subagent",
+        status,
+        title,
+        completedAt,
+        subagentId,
+        origin: "provider_native",
+        driver,
+        providerInstanceId: ctx.input.providerThread.providerInstanceId,
+        childThreadId: null,
+        prompt,
+        result,
+        progress,
+      });
+    }
+  };
+}

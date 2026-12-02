@@ -1,6 +1,9 @@
 import type { UsageProviderKind } from "@t3tools/contracts";
 
 import { PROVIDER_DISPLAY_NAMES, ProviderDriverKind } from "@t3tools/contracts";
+import { msg } from "gt-react";
+
+import { m } from "~/i18n/messages";
 
 import type { UsageMetric } from "./usageShortcuts";
 
@@ -11,6 +14,11 @@ type UsageProviderPresentation = {
 };
 
 export const PROVIDER_PRESENTATION = {
+  omo: {
+    label: m(msg("Friday Engine (OmO)")),
+    color: "#2ea67d",
+    driverKind: ProviderDriverKind.make("omo"),
+  },
   codex: {
     label: "Codex",
     color: "var(--contrast-foreground)",

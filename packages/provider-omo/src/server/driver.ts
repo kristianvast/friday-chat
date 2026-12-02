@@ -1,0 +1,191 @@
+import { type ServerProvider } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { ProviderHost } from "@t3tools/provider-core/server/ProviderHost";
+import {
+  defaultProviderContinuationIdentity,
+  type ProviderDriver,
+} from "@t3tools/provider-core/server/driver";
+import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
+import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
+import {
+  parseCliVersionResult,
+  parseGenericCliVersion,
+  providerModelsFromSettings,
+  spawnAndCollect,
+} from "@t3tools/provider-core/server/snapshotProbe";
+import type * as Path from "effect/Path";
+import type * as FileSystem from "effect/FileSystem";
+import type { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
+import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
+import {
+  hasOmoEngineSyncScript,
+  OMO_REPO_ROOT,
+  omoEngineSyncCommand,
+  withOmoAgentDirectory,
+} from "../binary.ts";
+import { discoverOmo, discoverOmoCommandsForCwd } from "./status.ts";
+import { runtimeModes } from "./launch.ts";
+import { makeTextGeneration } from "./textGeneration.ts";
+import { omoUsageReader } from "./usage.ts";
+import { OmoSettings } from "../settings.ts";
+import { defaultOmoSettings, OmoAdapterV2Driver, omoBinary } from "./adapter.ts";
+import { OMO_LABEL, OMO_PROVIDER } from "./capabilities.ts";
+
+export type OmoDriverEnv =
+  | ProviderHost
+  | ChildProcessSpawner.ChildProcessSpawner
+  | FileSystem.FileSystem
+  | Path.Path
+  | McpProviderSessions;
+
+export const OmoDriver: ProviderDriver<OmoSettings, OmoDriverEnv, Path.Path> = {
+  driverKind: OMO_PROVIDER,
+  usage: omoUsageReader,
+  configSchema: OmoSettings,
+  defaultConfig: defaultOmoSettings,
+  metadata: { displayName: OMO_LABEL, supportsMultipleInstances: true },
+  create: Effect.fn("OmoDriver.create")(function* (input) {
+    const host = yield* ProviderHost;
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const { instanceId, enabled, config, accentColor, displayName } = input;
+    const env = withOmoAgentDirectory(
+      yield* mergeProviderInstanceEnvironment(input.environment, process.env),
+    );
+    const binary = () => omoBinary(config, env);
+    const fail = (cause: unknown) =>
+      new ProviderDriverError({
+        driver: OMO_PROVIDER,
+        instanceId,
+        detail: "Could not initialize Friday Engine.",
+        cause,
+      });
+    const continuationIdentity = defaultProviderContinuationIdentity({
+      instanceId,
+      driverKind: OMO_PROVIDER,
+    });
+    const orchestrationAdapter = yield* OmoAdapterV2Driver.create(input).pipe(
+      Effect.mapError(fail),
+    );
+    const initial = (checkedAt: string): ServerProvider => ({
+      instanceId,
+      driver: OMO_PROVIDER,
+      enabled,
+      displayName: displayName ?? OMO_LABEL,
+      ...(accentColor ? { accentColor } : {}),
+      continuation: { groupKey: continuationIdentity.continuationKey },
+      supportedRuntimeModes: runtimeModes,
+      supportsTextGeneration: true,
+      supportsConversationRollback: true,
+      reportsContextWindow: true,
+      installed: false,
+      version: null,
+      status: "warning",
+      auth: { status: "unknown" },
+      checkedAt,
+      models: providerModelsFromSettings([], config.customModels, null),
+      slashCommands: [],
+      skills: [],
+      message: enabled ? "Checking Friday Engine availability." : "Friday Engine is disabled.",
+    });
+    const timestamp = DateTime.now.pipe(Effect.map(DateTime.formatIso));
+    const check = Effect.gen(function* (): Effect.fn.Return<ServerProvider> {
+      const checkedAt = yield* timestamp;
+      const base = initial(checkedAt);
+      if (!enabled) return base;
+      const executable = binary();
+      const cwd = host.paths.cwd;
+      const [version, models] = yield* Effect.all(
+        [
+          spawnAndCollect(executable, ChildProcess.make(executable, ["--version"], { cwd, env }), {
+            maxStdoutBytes: 64 * 1024,
+          }).pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            Effect.timeout("5 seconds"),
+            Effect.result,
+          ),
+          Effect.tryPromise({
+            try: (signal) => discoverOmo({ binary: executable, cwd, env, signal }),
+            catch: fail,
+          }).pipe(Effect.result),
+        ],
+        { concurrency: "unbounded" },
+      );
+      const { message: _initialMessage, ...ready } = base;
+      const versionLabel =
+        version._tag === "Success"
+          ? parseCliVersionResult(version.success, parseGenericCliVersion)
+          : null;
+      if (models._tag === "Failure") {
+        return {
+          ...ready,
+          installed: version._tag === "Success" && version.success.code === 0,
+          version: versionLabel,
+          status: "error",
+          message: "Friday Engine could not report its model catalog.",
+        };
+      }
+      return {
+        ...ready,
+        installed: true,
+        version: versionLabel,
+        status: models.success.models.length > 0 ? "ready" : "warning",
+        ...(models.success.models.length === 0
+          ? { message: "Friday Engine reported no available models." }
+          : {}),
+        ...models.success,
+        models: providerModelsFromSettings(models.success.models, config.customModels, null),
+      };
+    });
+    const maintenance = {
+      provider: OMO_PROVIDER,
+      packageName: null,
+      update: hasOmoEngineSyncScript(OMO_REPO_ROOT)
+        ? {
+            ...omoEngineSyncCommand(OMO_REPO_ROOT, true),
+            command: "bun scripts/sync-engine.ts --update-upstream",
+            env,
+          }
+        : null,
+    };
+    const snapshot = yield* makeManagedServerProvider({
+      resolveMaintenance: () => Effect.succeed(maintenance),
+      getSettings: Effect.succeed(config),
+      streamSettings: Stream.empty,
+      haveSettingsChanged: () => false,
+      initialSnapshot: () => timestamp.pipe(Effect.map(initial)),
+      checkProvider: check,
+    }).pipe(Effect.mapError(fail));
+    return {
+      driverKind: OMO_PROVIDER,
+      enabled,
+      instanceId,
+      displayName,
+      accentColor,
+      continuationIdentity,
+      orchestrationAdapter,
+      snapshot,
+      textGeneration: makeTextGeneration(binary(), env, enabled),
+      snapshotForCwd: (workspaceCwd) =>
+        !enabled
+          ? snapshot.getSnapshot
+          : Effect.all([
+              snapshot.getSnapshot,
+              Effect.tryPromise({
+                try: (signal) =>
+                  discoverOmoCommandsForCwd({ binary: binary(), cwd: workspaceCwd, env, signal }),
+                catch: fail,
+              }),
+            ]).pipe(
+              Effect.map(([machine, commands]) => ({
+                ...machine,
+                ...commands,
+                slashCommandsPending: false,
+              })),
+            ),
+    };
+  }),
+};

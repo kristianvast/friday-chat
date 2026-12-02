@@ -1,0 +1,171 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeReadline from "node:readline";
+import type { ModelSelection } from "@t3tools/contracts";
+
+export function record(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value));
+}
+
+export function string(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+type Pending = {
+  readonly resolve: (value: unknown) => void;
+  readonly reject: (error: Error) => void;
+};
+
+export function connectOmo(input: {
+  readonly binary: string;
+  readonly cwd: string;
+  readonly env: NodeJS.ProcessEnv;
+  readonly preset?: string;
+  readonly extension?: string;
+  readonly sessionFile?: string;
+  readonly ephemeral?: boolean;
+  readonly maxOutputBytes?: number;
+  readonly tools?: boolean;
+  readonly onEvent: (event: Record<string, unknown>) => void;
+  readonly onExit: () => void;
+}) {
+  const child = NodeChildProcess.spawn(
+    input.binary,
+    [
+      "--mode",
+      "rpc",
+      ...(input.preset ? ["--permission-preset", input.preset] : []),
+      ...(input.extension ? ["--extension", input.extension] : []),
+      ...(input.tools === false ? ["--no-tools", "--no-extensions"] : []),
+      ...(input.ephemeral ? ["--no-session"] : []),
+      ...(input.sessionFile ? ["--session", input.sessionFile] : []),
+    ],
+    { cwd: input.cwd, env: input.env, stdio: ["pipe", "pipe", "ignore"] },
+  );
+  let closed = false;
+  const pending = new Map<string, Pending>();
+  const lines = NodeReadline.createInterface({ input: child.stdout, crlfDelay: Infinity });
+
+  function close() {
+    if (closed) return;
+    closed = true;
+    lines.close();
+    child.stdin.destroy();
+    child.kill("SIGKILL");
+    for (const waiter of pending.values()) waiter.reject(new Error("OmO RPC process closed."));
+    pending.clear();
+    input.onExit();
+  }
+
+  child.on("error", close);
+  child.on("close", close);
+  child.stdin.on("error", close);
+  if (input.maxOutputBytes !== undefined) {
+    let remaining = input.maxOutputBytes;
+    child.stdout.prependListener("data", (chunk: Buffer) => {
+      remaining -= chunk.length;
+      if (remaining < 0) close();
+    });
+  }
+  lines.on("line", (line) => {
+    if (line.length > 8 * 1024 * 1024) return close();
+    if (!line.startsWith("{")) return;
+    let json: unknown;
+    try {
+      json = JSON.parse(line);
+    } catch (error) {
+      if (error instanceof SyntaxError) return;
+      throw error;
+    }
+    const event = record(json);
+    const id = string(event["id"]);
+    if (event["type"] === "response" && id) {
+      const waiter = pending.get(id);
+      if (!waiter) return;
+      if (event["success"] === true) waiter.resolve(event["data"]);
+      else waiter.reject(new Error(string(event["error"]) ?? "OmO rejected the RPC command."));
+      return;
+    }
+    if (
+      input.ephemeral &&
+      event["type"] === "extension_ui_request" &&
+      id &&
+      ["confirm", "input", "select", "editor", "question"].includes(String(event["method"]))
+    ) {
+      child.stdin.write(
+        `${JSON.stringify({ type: "extension_ui_response", id, cancelled: true })}\n`,
+      );
+    }
+    input.onEvent(event);
+  });
+
+  return {
+    close,
+    respond(id: string, fields: Record<string, unknown>) {
+      if (closed) throw new Error("OmO RPC process is not running.");
+      child.stdin.write(`${JSON.stringify({ ...fields, type: "extension_ui_response", id })}\n`);
+    },
+    request(
+      command: Record<string, unknown>,
+      signal?: AbortSignal,
+      timeoutMs = 15_000,
+    ): Promise<unknown> {
+      if (closed) return Promise.reject(new Error("OmO RPC process is not running."));
+      const timeout = AbortSignal.timeout(timeoutMs);
+      const stop = signal ? AbortSignal.any([signal, timeout]) : timeout;
+      return new Promise((resolve, reject) => {
+        stop.throwIfAborted();
+        const id = NodeCrypto.randomUUID();
+        const abort = () =>
+          complete(reject, new Error("OmO RPC request timed out or was cancelled."));
+        const complete = <A>(done: (value: A) => void, value: A) => {
+          stop.removeEventListener("abort", abort);
+          pending.delete(id);
+          done(value);
+        };
+        stop.addEventListener("abort", abort, { once: true });
+        pending.set(id, {
+          resolve: (result) => complete(resolve, result),
+          reject: (error) => complete(reject, error),
+        });
+        child.stdin.write(`${JSON.stringify({ ...command, id })}\n`);
+      });
+    },
+  };
+}
+
+export async function selectModel(
+  rpc: ReturnType<typeof connectOmo>,
+  slug: string,
+  signal?: AbortSignal,
+) {
+  const separator = slug.indexOf("/");
+  if (separator <= 0 || separator === slug.length - 1) return;
+  await rpc.request(
+    { type: "set_model", provider: slug.slice(0, separator), modelId: slug.slice(separator + 1) },
+    signal,
+  );
+}
+
+export async function applySelection(
+  rpc: ReturnType<typeof connectOmo>,
+  selection: ModelSelection,
+  signal?: AbortSignal,
+) {
+  await selectModel(rpc, selection.model, signal);
+  const options = Array.isArray(selection.options) ? selection.options : [];
+  for (const { id, value } of options) {
+    if (id === "thinking" && typeof value === "string") {
+      await rpc
+        .request({ type: "set_thinking_level", level: value }, signal)
+        .catch(() => undefined);
+    }
+    if (id === "serviceTier" && selection.model.startsWith("chatgpt-subscription/")) {
+      await rpc
+        .request({ type: "set_fast_mode", enabled: value === "priority" }, signal)
+        .catch(() => undefined);
+    }
+  }
+}

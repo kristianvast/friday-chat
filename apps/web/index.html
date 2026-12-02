@@ -6,8 +6,10 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
-    <meta name="theme-color" content="#000000" />
-    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <meta name="theme-color" content="#0a0a0a" />
+    <link rel="icon" href="/favicon-16x16.png" type="image/png" sizes="16x16" />
+    <link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32" />
+    <link rel="icon" href="/friday-icon.svg" type="image/svg+xml" sizes="any" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <script>
@@ -23,12 +25,12 @@
           light: {
             background: "#ffffff",
             foreground: "#262626",
-            accent: "#4f46e5",
+            accent: "#088059",
           },
           dark: {
             background: "#000000",
             foreground: "#f5f5f5",
-            accent: "#818cf8",
+            accent: "#2ea67d",
           },
         };
         // These are the runtime defaults used to complete a custom palette
@@ -52,6 +54,20 @@
         // Keep this small boot-time copy in sync with the built-in palettes so
         // the selected theme is visible before the app has mounted.
         const BUILT_IN_THEME_PALETTES = {
+          friday: {
+            light: {
+              background: "#f7f9f8",
+              foreground: "#101e16",
+              accent: "#088059",
+              chrome: "#f7f9f8",
+            },
+            dark: {
+              background: "#0a0a0a",
+              foreground: "#e5f3e9",
+              accent: "#2ea67d",
+              chrome: "#0a0a0a",
+            },
+          },
           "t3-chat": {
             light: {
               background: "oklch(0.982446 0.010114 325.653)",
@@ -133,6 +149,7 @@
           "system",
           "light",
           "dark",
+          "friday",
           "t3-chat",
           "grove",
           "ocean",
@@ -228,26 +245,29 @@
             "t3-ember": "ember",
             "t3-iris": "iris",
           };
-          const isLegacyT3ChatDark = storedTheme === "t3-chat-dark";
-          const themeId =
-            storedTheme === null ? "" : (LEGACY_THEME_IDS[storedTheme] ?? storedTheme);
+          const rawTheme = storedTheme === null ? "friday" : storedTheme;
+          const isLegacyT3ChatDark = rawTheme === "t3-chat-dark";
+          const rawThemeId = LEGACY_THEME_IDS[rawTheme] ?? rawTheme;
           const legacyMode = isLegacyT3ChatDark ? "dark" : null;
-          const builtInModes = BUILT_IN_THEME_MODES[themeId] ?? null;
-          const customTheme = builtInModes ? null : findCustomTheme(themeId);
-          const themeModes =
-            builtInModes ??
-            (customTheme
+          const rawBuiltInModes = BUILT_IN_THEME_MODES[rawThemeId] ?? null;
+          const rawCustomTheme = rawBuiltInModes ? null : findCustomTheme(rawThemeId);
+          const rawThemeModes =
+            rawBuiltInModes ??
+            (rawCustomTheme
               ? ["light", "dark"].filter(
-                  (mode) => mode === customTheme.appearance || customTheme.variants?.[mode],
+                  (mode) => mode === rawCustomTheme.appearance || rawCustomTheme.variants?.[mode],
                 )
               : null);
           const isKnownTheme =
-            storedTheme === "light" ||
-            storedTheme === "dark" ||
-            storedTheme === "system" ||
-            themeModes !== null;
-          const theme = isKnownTheme && storedTheme ? storedTheme : "system";
-          const isThemed = isKnownTheme && themeModes !== null;
+            rawTheme === "light" ||
+            rawTheme === "dark" ||
+            rawTheme === "system" ||
+            rawThemeModes !== null;
+          const theme = isKnownTheme ? rawTheme : "friday";
+          const themeId = isKnownTheme ? rawThemeId : "friday";
+          const customTheme = isKnownTheme ? rawCustomTheme : null;
+          const themeModes = isKnownTheme ? rawThemeModes : BUILT_IN_THEME_MODES.friday;
+          const isThemed = themeModes !== null;
           const baseAppearance = customTheme ? customTheme.appearance : "light";
           const systemMode = prefersDark ? "dark" : "light";
           const storedAppearanceMode = window.localStorage.getItem(
@@ -262,7 +282,7 @@
               ? "system"
               : storedFollowSystem === "false"
                 ? preferenceMode
-                : theme === "system"
+                : theme === "system" || theme === "friday"
                   ? "system"
                   : preferenceMode;
           // A valid mix half for the wanted appearance takes over: it decides
@@ -354,7 +374,8 @@
           }
           // A resolved half is a selection even when the base theme is gone
           // (deleting the base leaves the mix pointing at a real theme).
-          const hasSelection = halfThemeId !== null || (isKnownTheme && storedTheme !== null);
+          const hasSelection =
+            halfThemeId !== null || effectiveIsThemed || (isKnownTheme && storedTheme !== null);
           if (hasSelection) {
             document.documentElement.dataset.themeSelected = "true";
           } else {
@@ -683,20 +704,18 @@
         white-space: nowrap;
       }
     </style>
+    <!-- Keep the Friday boot title out of Vite's upstream bare-title rewrite. -->
+    <title id="boot-title">Friday</title>
     <script>
-      // Desktop's preload injects branding before page scripts. Titling before the <title> below
-      // parses keeps Electron from reporting the web build's channel to the window first.
       const desktopDisplayName = window.desktopBridge?.getAppBranding?.()?.displayName;
       if (desktopDisplayName) document.title = desktopDisplayName;
     </script>
-    <!-- vite.config.ts stamps the web build's channel into this title. -->
-    <title>T3 Code</title>
   </head>
   <body>
     <div id="root">
       <div id="boot-shell">
-        <div id="boot-shell-card" aria-label="T3 Code splash screen">
-          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="T3 Code" />
+        <div id="boot-shell-card" aria-label="Friday splash screen">
+          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="Friday" />
           <p id="boot-shell-progress" role="status" aria-live="polite"></p>
         </div>
       </div>

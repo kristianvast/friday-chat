@@ -446,7 +446,14 @@ export const openSystemSettings = DesktopIpc.makeIpcMethod({
     const opened = yield* shell.openSystemSettings(pane);
     if (opened && environment.isPackaged) {
       const permissions = yield* MacPermissions.MacPermissions;
-      const isGranted = yield* safariPermissionCheck;
+      const isGranted =
+        pane === "full-disk-access"
+          ? yield* safariPermissionCheck
+          : pane === "screen-recording"
+            ? () => Electron.systemPreferences.getMediaAccessStatus("screen") === "granted"
+            : pane === "accessibility"
+              ? () => Electron.systemPreferences.isTrustedAccessibilityClient(false)
+              : () => Electron.systemPreferences.getMediaAccessStatus("microphone") === "granted";
       yield* permissions.showHelper(pane, owner, isGranted);
     }
     return opened;
@@ -612,11 +619,21 @@ export const checkSystemPermission = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.CHECK_SYSTEM_PERMISSION_CHANNEL,
   payload: SystemSettingsPaneSchema,
   result: Schema.Boolean,
-  handler: Effect.fn("desktop.ipc.window.checkSystemPermission")(function* () {
+  handler: Effect.fn("desktop.ipc.window.checkSystemPermission")(function* (pane) {
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     if (environment.platform !== "darwin") return false;
-    const check = yield* safariPermissionCheck;
-    return yield* Effect.promise(check);
+    switch (pane) {
+      case "screen-recording":
+        return Electron.systemPreferences.getMediaAccessStatus("screen") === "granted";
+      case "accessibility":
+        return Electron.systemPreferences.isTrustedAccessibilityClient(false);
+      case "microphone":
+        return Electron.systemPreferences.getMediaAccessStatus("microphone") === "granted";
+      case "full-disk-access": {
+        const check = yield* safariPermissionCheck;
+        return yield* Effect.promise(check);
+      }
+    }
   }),
 });
 

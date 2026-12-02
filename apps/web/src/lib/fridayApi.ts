@@ -1,0 +1,310 @@
+import * as Schema from "effect/Schema";
+import { readDesktopPrimaryBearerToken } from "../environments/primary/desktopAuth";
+import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary/target";
+
+export class FridayApiError extends Schema.TaggedError<FridayApiError>()("FridayApiError", {
+  status: Schema.Number,
+  detail: Schema.String,
+}) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
+export interface FridayAuthProvider {
+  readonly id: string;
+  readonly label: string;
+  readonly connected: boolean;
+  readonly authType: "oauth" | "api_key" | "custom" | "none";
+  readonly accountLabel: string | null;
+  readonly maskedKey: string | null;
+}
+
+export interface FridayCustomModel {
+  readonly id: string;
+  readonly name?: string;
+  readonly reasoning?: boolean;
+  readonly contextWindow?: number;
+  readonly maxTokens?: number;
+}
+
+export interface FridayCustomServer {
+  readonly id: string;
+  readonly name: string;
+  readonly baseUrl: string | null;
+  readonly api: "openai-compatible" | "anthropic-compatible" | "ollama";
+  readonly models: readonly FridayCustomModel[];
+}
+
+export interface FridayOAuthSession {
+  readonly sessionId: string;
+  readonly providerId: string;
+  readonly status: "running" | "completed" | "failed" | "cancelled" | "expired";
+  readonly url?: string | null;
+  readonly userCode?: string | null;
+  readonly outputTail: string;
+}
+
+export interface FridayVerifyResult {
+  readonly ok: boolean;
+  readonly status: number | null;
+  readonly detail: string;
+  readonly modelsCount?: number;
+}
+
+export interface FridayOmoModel {
+  readonly id: string;
+  readonly provider: string;
+  readonly name?: string;
+  readonly reasoning?: boolean;
+  readonly contextWindow?: number;
+}
+
+export type FridayThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+
+export interface FridayModelRouting {
+  readonly profiles?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  readonly categories?: Readonly<Record<string, string | Readonly<Record<string, unknown>> | null>>;
+  readonly agents?: Readonly<Record<string, string | Readonly<Record<string, unknown>> | null>>;
+  readonly activeProfile?: string | null;
+  readonly defaultModel?: string | null;
+  readonly favorites?: readonly string[];
+  readonly thinkingLevel?: FridayThinkingLevel | null;
+  readonly models: readonly FridayOmoModel[];
+  readonly modelsError?: string;
+}
+
+export interface FridayMcpServerView {
+  readonly name: string;
+  readonly source: string;
+  readonly scope: "global" | "project";
+  readonly config: Readonly<Record<string, unknown>>;
+}
+
+export interface FridaySkillEntry {
+  readonly name: string;
+  readonly path: string;
+  readonly source: string;
+}
+
+export interface FridayExtensionEntry {
+  readonly name: string;
+  readonly path: string;
+}
+
+export interface FridayToolsOverview {
+  readonly mcpServers: readonly FridayMcpServerView[];
+  readonly skills: readonly FridaySkillEntry[];
+  readonly extensions: readonly FridayExtensionEntry[];
+}
+
+export interface FridayEngineStatus {
+  readonly binaryPath: string;
+  readonly version: string | null;
+  readonly available: boolean;
+  readonly syncing: boolean;
+  readonly manifest: Readonly<Record<string, unknown>>;
+}
+
+export interface FridayMemoryStore {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: "omo" | "friday";
+  readonly root: string;
+}
+
+export interface FridayMemoryTreeEntry {
+  readonly path: string;
+  readonly type: "directory" | "file";
+}
+
+export interface FridayMemorySearchHit {
+  readonly path: string;
+  readonly line: number;
+  readonly snippet: string;
+}
+
+export interface FridayMemoryCommit {
+  readonly hash: string;
+  readonly date: string;
+  readonly author: string;
+  readonly subject: string;
+}
+
+export type FridayPermissionState =
+  | "granted"
+  | "not_granted"
+  | "not_determined"
+  | "restricted"
+  | "unsupported"
+  | "unknown";
+
+export interface FridaySafetyGates {
+  readonly confirm2FA: boolean;
+  readonly confirmPayment: boolean;
+  readonly confirmDestructive: boolean;
+  readonly pauseOnSecureInput: boolean;
+}
+
+export interface FridayComputerUseStatus {
+  readonly permissions: {
+    readonly screenRecording: FridayPermissionState;
+    readonly accessibility: FridayPermissionState;
+    readonly microphone: FridayPermissionState;
+  };
+  readonly safetyGates: FridaySafetyGates;
+  readonly session: {
+    readonly state: "idle" | "running" | "paused" | "waiting_approval";
+    readonly goal: string | null;
+    readonly pendingApproval: string | null;
+  };
+  readonly actionLog: readonly {
+    readonly action: string;
+    readonly at: string;
+    readonly note?: string;
+  }[];
+  readonly screenshotDataUrl: string | null;
+}
+
+async function requestJson<T>(
+  method: "GET" | "POST" | "PUT" | "DELETE",
+  path: string,
+  options?: {
+    readonly query?: Record<string, string>;
+    readonly body?: unknown;
+  },
+): Promise<T> {
+  const url = resolvePrimaryEnvironmentHttpUrl(`/api/friday${path}`, options?.query);
+  const bearer = await readDesktopPrimaryBearerToken();
+  const headers: Record<string, string> = {};
+  if (bearer) {
+    headers["Authorization"] = `Bearer ${bearer}`;
+  }
+  if (options?.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+  const response = await fetch(url, {
+    method,
+    headers,
+    credentials: "include",
+    ...(options?.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+  });
+  const text = await response.text();
+  let parsed: unknown = null;
+  if (text.length > 0) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = { error: text };
+    }
+  }
+  if (!response.ok) {
+    const message =
+      parsed && typeof parsed === "object" && "error" in parsed && typeof parsed.error === "string"
+        ? parsed.error
+        : `Request failed (${response.status})`;
+    throw new FridayApiError({ status: response.status, detail: message });
+  }
+  return parsed as T;
+}
+
+export const fridayApi = {
+  listAuthProviders: () => requestJson<readonly FridayAuthProvider[]>("GET", "/auth/providers"),
+  saveApiKey: (input: {
+    readonly providerId: string;
+    readonly apiKey: string;
+    readonly baseUrl?: string;
+  }) =>
+    requestJson<{ readonly ok: true; readonly providerId: string; readonly maskedKey: string }>(
+      "POST",
+      "/auth/api-key",
+      { body: input },
+    ),
+  verifyApiKey: (input: {
+    readonly providerId: string;
+    readonly apiKey?: string;
+    readonly baseUrl?: string;
+  }) => requestJson<FridayVerifyResult>("POST", "/auth/verify", { body: input }),
+  removeProviderAuth: (providerId: string) =>
+    requestJson<{ readonly ok: true }>(
+      "DELETE",
+      `/auth/provider/${encodeURIComponent(providerId)}`,
+    ),
+  startOAuthLogin: (providerId: string) =>
+    requestJson<FridayOAuthSession>("POST", "/auth/oauth/start", { body: { providerId } }),
+  getOAuthSession: (sessionId: string) =>
+    requestJson<FridayOAuthSession>("GET", `/auth/oauth/${encodeURIComponent(sessionId)}`),
+  cancelOAuthSession: (sessionId: string) =>
+    requestJson<FridayOAuthSession>("DELETE", `/auth/oauth/${encodeURIComponent(sessionId)}`),
+  listCustomServers: () =>
+    requestJson<readonly FridayCustomServer[]>("GET", "/auth/custom-servers"),
+  upsertCustomServer: (input: {
+    readonly id: string;
+    readonly name?: string;
+    readonly baseUrl: string;
+    readonly api: "openai-compatible" | "anthropic-compatible" | "ollama";
+    readonly apiKey?: string;
+    readonly models?: readonly FridayCustomModel[];
+  }) => requestJson<FridayCustomServer>("POST", "/auth/custom-servers", { body: input }),
+  removeCustomServer: (id: string) =>
+    requestJson<{ readonly ok: true }>("DELETE", `/auth/custom-servers/${encodeURIComponent(id)}`),
+  testCustomServer: (id: string) =>
+    requestJson<FridayVerifyResult>("POST", `/auth/custom-servers/${encodeURIComponent(id)}/test`),
+
+  getModelRouting: (forceRefresh = false) =>
+    requestJson<FridayModelRouting>("GET", "/models/routing", {
+      query: { forceRefresh: forceRefresh ? "true" : "false" },
+    }),
+  saveModelRouting: (patch: Partial<Omit<FridayModelRouting, "models" | "modelsError">>) =>
+    requestJson<Omit<FridayModelRouting, "models" | "modelsError">>("PUT", "/models/routing", {
+      body: patch,
+    }),
+
+  getToolsOverview: (projectCwd?: string) =>
+    requestJson<FridayToolsOverview>(
+      "GET",
+      "/tools/overview",
+      projectCwd ? { query: { projectCwd } } : {},
+    ),
+  upsertMcpServer: (input: {
+    readonly scope: "global" | "project";
+    readonly projectCwd?: string;
+    readonly name: string;
+    readonly config: Readonly<Record<string, unknown>>;
+  }) => requestJson<FridayMcpServerView>("POST", "/tools/mcp", { body: input }),
+  deleteMcpServer: (input: {
+    readonly scope: "global" | "project";
+    readonly projectCwd?: string;
+    readonly name: string;
+  }) => requestJson<{ readonly ok: true }>("DELETE", "/tools/mcp", { body: input }),
+  getEngineStatus: () => requestJson<FridayEngineStatus>("GET", "/engine/status"),
+  syncEngine: (updateUpstream: boolean) =>
+    requestJson<FridayEngineStatus>("POST", "/engine/sync", { body: { updateUpstream } }),
+
+  listMemoryStores: () => requestJson<readonly FridayMemoryStore[]>("GET", "/memory/stores"),
+  listMemoryTree: (storeId: string) =>
+    requestJson<readonly FridayMemoryTreeEntry[]>("GET", "/memory/tree", { query: { storeId } }),
+  readMemoryFile: (storeId: string, path: string) =>
+    requestJson<{ readonly path: string; readonly content: string }>("GET", "/memory/file", {
+      query: { storeId, path },
+    }),
+  writeMemoryFile: (storeId: string, path: string, content: string) =>
+    requestJson<{ readonly path: string }>("PUT", "/memory/file", {
+      body: { storeId, path, content },
+    }),
+  searchMemory: (storeId: string, query: string) =>
+    requestJson<readonly FridayMemorySearchHit[]>("GET", "/memory/search", {
+      query: { storeId, query },
+    }),
+  getMemoryHistory: (storeId: string) =>
+    requestJson<readonly FridayMemoryCommit[]>("GET", "/memory/history", { query: { storeId } }),
+
+  getComputerUseStatus: () => requestJson<FridayComputerUseStatus>("GET", "/computer-use/status"),
+  updateSafetyGates: (patch: Partial<FridaySafetyGates>) =>
+    requestJson<FridayComputerUseStatus>("PUT", "/computer-use/gates", { body: patch }),
+  controlComputerUse: (input: {
+    readonly action: "start" | "pause" | "resume" | "stop" | "capture" | "approve" | "deny";
+    readonly goal?: string;
+    readonly note?: string;
+  }) => requestJson<FridayComputerUseStatus>("POST", "/computer-use/session", { body: input }),
+} as const;
