@@ -9,6 +9,8 @@ import {
   OrchestrationV2DomainEvent,
   OrchestrationV2ProviderSession,
   type OrchestrationV2PromptSuggestion,
+  OrchestrationV2ReleaseThreadSessionError,
+  type OrchestrationV2ReleaseThreadSessionResult,
   type OrchestrationV2RestartCancelledBackgroundWork as Work,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
@@ -315,6 +317,16 @@ export interface ProviderSessionManagerV2Shape {
     readonly reason: ProviderSessionReleaseReason;
     readonly detail?: string;
   }) => Effect.Effect<boolean, ProviderSessionManagerV2Error>;
+  /**
+   * Releases an idle OmO thread's live provider session so the user can resume its native session
+   * file in a terminal. Refuses while a turn is running.
+   */
+  readonly releaseForTerminal: (input: {
+    readonly threadId: ThreadId;
+  }) => Effect.Effect<
+    OrchestrationV2ReleaseThreadSessionResult,
+    OrchestrationV2ReleaseThreadSessionError
+  >;
   /**
    * Other threads with a run or background work on this session's shared process; empty when
    * it serves one thread.
@@ -3705,6 +3717,114 @@ export const layerWithOptions = (
           if (!released) yield* scheduleIdleReleaseInternal(input.providerSessionId);
           return released;
         }),
+        releaseForTerminal: Effect.fn("ProviderSessionManager.releaseForTerminal")(
+          function* (input) {
+            const projection = yield* projectionStore
+              .getThreadRecords(input.threadId, ["runs", "providerThreads"])
+              .pipe(
+                Effect.mapError((cause) =>
+                  cause._tag === "ProjectionStoreThreadNotFoundError"
+                    ? new OrchestrationV2ReleaseThreadSessionError({
+                        threadId: input.threadId,
+                        reason: "not_found",
+                        cause,
+                      })
+                    : new OrchestrationV2ReleaseThreadSessionError({
+                        threadId: input.threadId,
+                        cause,
+                      }),
+                ),
+              );
+            if (
+              projection.runs.some(
+                (run) => WORKING_RUN_STATUSES.has(run.status) || run.status === "queued",
+              )
+            ) {
+              return yield* new OrchestrationV2ReleaseThreadSessionError({
+                threadId: input.threadId,
+                reason: "running",
+              });
+            }
+            const providerThread = projection.providerThreads.find(
+              (candidate) => candidate.id === projection.thread.activeProviderThreadId,
+            );
+            if (providerThread === undefined) {
+              return yield* new OrchestrationV2ReleaseThreadSessionError({
+                threadId: input.threadId,
+                reason: "missing_native_session",
+              });
+            }
+            const driver = providerThread.nativeThreadRef?.driver ?? providerThread.driver;
+            if (driver !== "omo") {
+              return yield* new OrchestrationV2ReleaseThreadSessionError({
+                threadId: input.threadId,
+                reason: "unsupported_provider",
+              });
+            }
+            const sessionFile = providerThread.nativeThreadRef?.nativeId?.trim();
+            if (!sessionFile) {
+              return yield* new OrchestrationV2ReleaseThreadSessionError({
+                threadId: input.threadId,
+                reason: "missing_native_session",
+              });
+            }
+            const project = Option.isSome(projectService)
+              ? yield* projectService.value.getById(projection.thread.projectId).pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new OrchestrationV2ReleaseThreadSessionError({
+                        threadId: input.threadId,
+                        cause,
+                      }),
+                  ),
+                )
+              : Option.none();
+            const cwd = (
+              projection.thread.worktreePath ?? Option.getOrUndefined(project)?.workspaceRoot
+            )?.trim();
+            if (!cwd) {
+              return yield* new OrchestrationV2ReleaseThreadSessionError({
+                threadId: input.threadId,
+                reason: "missing_workspace",
+              });
+            }
+            let released = false;
+            const providerSessionId = providerThread.providerSessionId;
+            if (providerSessionId !== null) {
+              const key = sessionKey(providerSessionId);
+              const before = (yield* Ref.get(sessions)).get(key);
+              if (before !== undefined) {
+                yield* releaseEntry({
+                  providerSessionId,
+                  reason: "manual_shutdown",
+                  detail: "Released session to continue in terminal.",
+                  keepIfBusyOtherThan: { providerThreadIds: [], throughRunOrdinal: 0 },
+                }).pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new OrchestrationV2ReleaseThreadSessionError({
+                        threadId: input.threadId,
+                        cause,
+                      }),
+                  ),
+                );
+                const stillHeld = (yield* Ref.get(sessions)).get(key)?.scope === before.scope;
+                if (stillHeld) {
+                  return yield* new OrchestrationV2ReleaseThreadSessionError({
+                    threadId: input.threadId,
+                    reason: "running",
+                  });
+                }
+                released = true;
+              }
+            }
+            return {
+              sessionFile,
+              cwd,
+              released,
+            };
+          },
+        ),
         otherWorkingThreads: Effect.fn("ProviderSessionManager.otherWorkingThreads")(
           function* (input) {
             const entry = (yield* Ref.get(sessions)).get(sessionKey(input.providerSessionId));

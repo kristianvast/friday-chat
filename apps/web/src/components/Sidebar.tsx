@@ -74,7 +74,9 @@ import {
   FolderIcon,
   FolderPlusIcon,
   PlusIcon,
+  SearchIcon,
   SettingsIcon,
+  SquarePenIcon,
 } from "lucide-react";
 import {
   useEffect,
@@ -182,6 +184,7 @@ import { ProjectRowActions } from "./ProjectComboboxRow";
 import {
   buildDraftActionMenuItems,
   buildThreadActionMenuItems,
+  canContinueThreadInTerminal,
   canMarkLatestRunUnread,
   isThreadTriageAction,
   threadActionRequiresOperate,
@@ -263,7 +266,16 @@ import {
   ComboboxTrigger,
   useComboboxFilter,
 } from "./ui/combobox";
-import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
+import {
+  SidebarContent,
+  SidebarGroup,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  useSidebar,
+  useSidebarMobile,
+} from "./ui/sidebar";
+import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
@@ -349,11 +361,11 @@ const EMPTY_PROVIDER_ENTRIES: ReadonlyMap<string, SidebarProviderEntry> = new Ma
 const EMPTY_THREADS: readonly EnvironmentThreadShell[] = [];
 const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 
-const FOLDER_PREVIEW_COUNT = 6;
+const FOLDER_PREVIEW_COUNT = 10;
 const SETTLED_TAIL_INITIAL_COUNT = 10;
 const SETTLED_TAIL_PAGE_COUNT = 25;
 const REVEAL_ROW_CLASS_NAME =
-  "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-disabled:cursor-default";
+  "flex h-[var(--sidebar-row-height,1.875rem)] w-full cursor-pointer items-center gap-2 rounded-md px-(--sidebar-row-content-inset) text-left text-xs text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-disabled:cursor-default";
 const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
@@ -949,7 +961,13 @@ function readRouteThreadKey(router: AnyRouter): string | null {
   return ref === null ? null : scopedThreadKey(ref);
 }
 
-export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
+export default function Sidebar({
+  routeReveal,
+  layoutMode,
+}: {
+  routeReveal: SidebarRouteReveal;
+  layoutMode?: "folders" | "cards";
+}) {
   const gt = useGT();
   const messages = useMessages();
   const {
@@ -965,6 +983,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   } = useSidebarLookups();
   const delegatedUnderParent = useDelegatedUnderParent();
   const router = useRouter();
+  const { setOpen: setSidebarOpen } = useSidebar();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
@@ -980,6 +999,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     unpinThread,
     confirmAndUnpinThread,
     setThreadAutoSettle,
+    continueThreadInTerminal,
     turnThreadIntoProject,
     reorderPinnedThread,
     reorderActiveThread,
@@ -1034,6 +1054,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
   const storedRowLayout = useClientSettings((settings) => settings.sidebarRowLayout);
+  // Project-grouped 30px single-line rows are the default layout unless card mode or a custom card row layout is requested.
+  const useProjectFolders =
+    layoutMode === "cards"
+      ? false
+      : layoutMode === "folders" ||
+        boringSidebarEnabled ||
+        Object.keys(storedRowLayout).length === 0;
   const newThreadContext = useHandleNewThread();
   // Row callbacks capture only the handler; the rest of the context changes with the route.
   const { handleNewThread } = newThreadContext;
@@ -1407,14 +1434,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
-    folderGroups: boringSidebarEnabled
+    folderGroups: useProjectFolders
       ? scopedProjectGroups.length === 0
         ? // An archived project keeps a folder for its active threads, below the rest.
           [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
         : scopedProjectGroups
       : null,
-    keepEmptyFolders: (group) =>
-      scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+    keepEmptyFolders: (group) => !group.archived,
   });
 
   // Ranked across environments as the palette ranks them, so one
@@ -2791,6 +2817,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               canContinueElsewhere:
                 threadCanStartHandoff(thread.handoff) &&
                 readCanMoveThreads(threadRef.environmentId),
+              canContinueInTerminal: canContinueThreadInTerminal(thread),
               canTurnIntoProject: canTurnThreadIntoProject(threadRef),
               canRename: !fromSearch,
               supports: {
@@ -2925,6 +2952,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           case "continue-elsewhere":
             openThreadHandoffDialog(threadRef);
+            return;
+          case "continue-in-terminal":
+            await continueThreadInTerminal(threadRef);
             return;
           case "regenerate-title": {
             if (isRegeneratingTitle) return;
@@ -3101,7 +3131,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const scopedProjectRef = resolveScopedNewThreadProjectRef({
       shiftKey: event?.shiftKey ?? false,
       // The folder sidebar's header button always opens the picker.
-      scopedProjectGroups: boringSidebarEnabled ? [] : scopedProjectGroups,
+      scopedProjectGroups: useProjectFolders ? [] : scopedProjectGroups,
       viewed: newThreadContext.activeThread ?? newThreadContext.activeDraftThread,
     });
     if (scopedProjectRef) {
@@ -3145,9 +3175,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ref={sidebarContentRef}
         className="min-h-full"
         fixedHeader={
-          <SidebarGroup className="z-[1]">
+          <SidebarGroup className="z-[1] group-data-[collapsible=icon]:hidden">
             <SidebarThreadHeader
               hasProjects={projectGroups.length > 0}
+              showProjectScope={!useProjectFolders || scopedProjectGroups.length > 0}
+              showNewThreadButton={!useProjectFolders}
               projectScope={
                 <Combobox
                   items={projectScopeItems}
@@ -3415,7 +3447,76 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           </SidebarGroup>
         }
       >
-        <SidebarGroup className="flex-1" role="presentation">
+        <SidebarGroup className="hidden flex-col items-center group-data-[collapsible=icon]:flex">
+          <SidebarMenu className="items-center">
+            <SidebarMenuItem>
+              <SharedTooltipTrigger
+                render={
+                  <SidebarMenuButton
+                    aria-label={gt("Search threads")}
+                    size="icon"
+                    onClick={() => {
+                      setSidebarOpen(true);
+                      requestAnimationFrame(() => threadSearchInputRef.current?.focus());
+                    }}
+                  >
+                    <SearchIcon />
+                  </SidebarMenuButton>
+                }
+                label={gt("Search threads")}
+                side="right"
+              />
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SharedTooltipTrigger
+                render={
+                  <SidebarMenuButton
+                    aria-label={gt("New thread")}
+                    disabled={projects.length === 0}
+                    size="icon"
+                    onClick={handleNewThreadClick}
+                  >
+                    <SquarePenIcon />
+                  </SidebarMenuButton>
+                }
+                label={gt("New thread")}
+                side="right"
+              />
+            </SidebarMenuItem>
+            {scopeGroups.map((group) => (
+              <SidebarMenuItem key={group.projectKey}>
+                <SharedTooltipTrigger
+                  render={
+                    <SidebarMenuButton
+                      aria-label={group.displayName}
+                      size="icon"
+                      onClick={() => {
+                        setSidebarOpen(true);
+                        if (
+                          !resolveProjectExpanded(
+                            useUiStateStore.getState().projectExpandedById,
+                            sidebarFolderExpansionKeys(group),
+                          )
+                        ) {
+                          toggleProjectFolder(group);
+                        }
+                      }}
+                    >
+                      <ProjectFavicon
+                        project={group}
+                        fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
+                        className="size-[var(--sidebar-project-glyph,0.875rem)]"
+                      />
+                    </SidebarMenuButton>
+                  }
+                  label={group.displayName}
+                  side="right"
+                />
+              </SidebarMenuItem>
+            ))}
+          </SidebarMenu>
+        </SidebarGroup>
+        <SidebarGroup className="flex-1 group-data-[collapsible=icon]:hidden" role="presentation">
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
               <DndContext
@@ -3716,6 +3817,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               hiddenThreads={folder.hiddenThreads}
                               onToggle={toggleProjectFolder}
                               onNewThread={startThreadInProjectFolder}
+                              onProjectSettings={openProjectSettings}
                               onContextMenu={handleProjectFolderContextMenu}
                             />,
                           );
@@ -3735,11 +3837,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                   onClick={() =>
                                     toggleProjectFolderShowAll(folder.group.projectKey)
                                   }
-                                  className={REVEAL_ROW_CLASS_NAME}
+                                  className={cn(REVEAL_ROW_CLASS_NAME, "ps-6")}
                                 >
                                   <ChevronDownIcon
                                     aria-hidden
-                                    className={cn("size-4 shrink-0", !showMore && "rotate-180")}
+                                    className={cn("size-3.5 shrink-0", !showMore && "rotate-180")}
                                   />
                                   {showMore
                                     ? gt(
@@ -3752,6 +3854,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             );
                           }
                         }
+                        items.push(
+                          <li key="project-folder-add-project" className="mt-1.5 list-none">
+                            <button
+                              type="button"
+                              onClick={openAddProjectCommandPalette}
+                              className={REVEAL_ROW_CLASS_NAME}
+                            >
+                              <PlusIcon aria-hidden className="size-3.5 shrink-0" />
+                              <span>
+                                <T>Add project</T>
+                              </span>
+                            </button>
+                          </li>,
+                        );
                         continue;
                       }
                       switch (item.marker) {
@@ -3826,30 +3942,32 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           );
                           break;
                         case "settled-header":
-                          items.push(
-                            <SidebarSectionHeader
-                              key="settled-shelf-header"
-                              marker="settled-header"
-                              className={cn(
-                                workingThreads.length + snoozedThreads.length === 0 && "mt-auto",
-                              )}
-                              label={gt("Settled", { $context: "sidebar section" })}
-                              count={settledCount}
-                              dragging={from !== null}
-                              isDropTarget={dragTargetSection === "settled"}
-                              toggle={{
-                                expanded: settledShelfExpanded,
-                                onToggle: toggleSettledShelf,
-                              }}
-                            />,
-                          );
+                          if (settledCount > 0 || from !== null) {
+                            items.push(
+                              <SidebarSectionHeader
+                                key="settled-shelf-header"
+                                marker="settled-header"
+                                className={cn(
+                                  workingThreads.length + snoozedThreads.length === 0 && "mt-auto",
+                                )}
+                                label={gt("Done", { $context: "sidebar section" })}
+                                count={settledCount}
+                                dragging={from !== null}
+                                isDropTarget={dragTargetSection === "settled"}
+                                toggle={{
+                                  expanded: settledShelfExpanded,
+                                  onToggle: toggleSettledShelf,
+                                }}
+                              />,
+                            );
+                          }
                           break;
                         case "settled-placeholder":
                           items.push(
                             <SidebarSectionPlaceholder
                               key="settled-placeholder"
                               marker="settled-placeholder"
-                              label={gt("Settled", { $context: "sidebar section" })}
+                              label={gt("Done", { $context: "sidebar section" })}
                               showHint={
                                 from !== null &&
                                 (renderedSettledThreads.length === 0 ||

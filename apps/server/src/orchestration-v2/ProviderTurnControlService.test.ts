@@ -223,6 +223,7 @@ function layerSessions(
       detach: () => Effect.void,
       otherWorkingThreads: () => Effect.succeed([]),
       releaseUnlessBusy: () => Effect.succeed(true),
+      releaseForTerminal: () => Effect.die("unused releaseForTerminal"),
       forgetLoadedProviderThread: () => Effect.void,
       subscribePromptSuggestion: () => Stream.empty,
     }),

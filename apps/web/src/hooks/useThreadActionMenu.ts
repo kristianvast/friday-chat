@@ -21,6 +21,7 @@ import { msg } from "gt-react";
 import { pickSnoozePreset, resolveSnoozePresets } from "../components/Sidebar.snooze";
 import {
   buildThreadActionMenuItems,
+  canContinueThreadInTerminal,
   canMarkLatestRunUnread,
   isThreadTriageAction,
   threadActionRequiresOperate,
@@ -96,6 +97,7 @@ export function useThreadActionMenu(input: {
     archiveThread,
     deleteThread,
     markThreadUnread,
+    continueThreadInTerminal,
     turnThreadIntoProject,
   } = useThreadActions();
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
@@ -156,6 +158,7 @@ export function useThreadActionMenu(input: {
       canShareWithGuest,
       canContinueElsewhere:
         threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
+      canContinueInTerminal: canContinueThreadInTerminal(thread),
       canTurnIntoProject: canTurnThreadIntoProject(threadRef),
     });
     const run = async (action: ThreadActionMenuId) => {
@@ -277,6 +280,9 @@ export function useThreadActionMenu(input: {
           return;
         case "continue-elsewhere":
           openThreadHandoffDialog(threadRef);
+          return;
+        case "continue-in-terminal":
+          await continueThreadInTerminal(threadRef);
           return;
         case "share-guest":
           openGuestShareDialog(threadRef);

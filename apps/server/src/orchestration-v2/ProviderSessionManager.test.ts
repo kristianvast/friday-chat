@@ -14,6 +14,7 @@ import {
   type OrchestrationV2ProviderCapabilities,
   type OrchestrationV2ProviderSession,
   type OrchestrationV2ProviderThread,
+  OrchestrationV2ReleaseThreadSessionError,
   type OrchestrationV2RestartCancelledBackgroundWork,
   type OrchestrationV2TurnItem,
   type Project,
@@ -6782,4 +6783,312 @@ it.effect("ProviderSessionManagerV2 gives a delegated child its project's device
     });
     assert.isTrue(child?.capabilities?.has("device"));
   }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2.releaseForTerminal releases an idle OmO session, returns resume info, and allows resuming",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const projectId = ProjectId.make("project:release-for-terminal");
+      const threadId = ThreadId.make("thread:release-for-terminal");
+      const omoDriver = ProviderDriverKind.make("omo");
+      const sessionFile = "/tmp/omo-sessions/session-123.jsonl";
+      const workspaceRoot = "/tmp/workspace-release-for-terminal";
+      const layerProjectService = Layer.mock(ProjectService.ProjectService)({
+        getById: (id) =>
+          Effect.succeed(
+            id === projectId
+              ? Option.some({
+                  id: projectId,
+                  name: "Release test",
+                  workspaceRoot,
+                  scripts: [],
+                  createdAt: "2026-01-01T00:00:00.000Z",
+                  updatedAt: "2026-01-01T00:00:00.000Z",
+                } as unknown as Project)
+              : Option.none(),
+          ),
+      });
+
+      return yield* Effect.gen(function* () {
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const now = yield* DateTime.now;
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        const providerThreadId = idAllocator.derive.providerThread({
+          driver: omoDriver,
+          nativeThreadId: sessionFile,
+        });
+        const threadCreated = yield* makeThreadCreatedEvent({
+          idAllocator,
+          threadId,
+          projectId,
+          now,
+        });
+        const omoProviderThread: OrchestrationV2ProviderThread = {
+          ...makeProviderThread({
+            idAllocator,
+            threadId,
+            providerSessionId,
+            now,
+            nativeThreadId: sessionFile,
+          }),
+          id: providerThreadId,
+          driver: omoDriver,
+          nativeThreadRef: {
+            driver: omoDriver,
+            nativeId: sessionFile,
+            strength: "strong",
+          },
+        };
+        yield* eventSink.write({
+          events: [
+            {
+              ...threadCreated,
+              payload: {
+                ...threadCreated.payload,
+                activeProviderThreadId: providerThreadId,
+              },
+            },
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "provider-thread.updated",
+              threadId,
+              driver: omoDriver,
+              occurredAt: now,
+              payload: omoProviderThread,
+            },
+          ],
+        });
+
+        yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+          initialNativeThreadId: sessionFile,
+        });
+        assert.isTrue(yield* manager.isLive(providerSessionId));
+
+        const result = yield* manager.releaseForTerminal({ threadId });
+        assert.deepEqual(result, {
+          sessionFile,
+          cwd: workspaceRoot,
+          released: true,
+        });
+        assert.isFalse(yield* manager.isLive(providerSessionId));
+        assert.equal((yield* Ref.get(state)).closeCount, 1);
+
+        const projection = yield* projectionStore.getThreadProjection(threadId);
+        const sessionRecord = projection.providerSessions.find(
+          (candidate) => candidate.id === providerSessionId,
+        );
+        assert.equal(sessionRecord?.status, "stopped");
+
+        // Releasing an already-idle session still returns resume info without error.
+        const second = yield* manager.releaseForTerminal({ threadId });
+        assert.deepEqual(second, {
+          sessionFile,
+          cwd: workspaceRoot,
+          released: false,
+        });
+
+        // A subsequent turn can reopen the same session cleanly.
+        yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+          initialNativeThreadId: sessionFile,
+        });
+        assert.isTrue(yield* manager.isLive(providerSessionId));
+        assert.equal((yield* Ref.get(state)).openCount, 2);
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 60_000,
+            projectServiceLayer: layerProjectService,
+          }),
+        ),
+      );
+    }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2.releaseForTerminal refuses while a turn is running or on non-OmO threads",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const projectId = ProjectId.make("project:release-for-terminal-refuse");
+      const runningThreadId = ThreadId.make("thread:release-for-terminal-running");
+      const codexThreadId = ThreadId.make("thread:release-for-terminal-codex");
+      const omoDriver = ProviderDriverKind.make("omo");
+      const sessionFile = "/tmp/omo-sessions/running.jsonl";
+      const layerProjectService = Layer.mock(ProjectService.ProjectService)({
+        getById: () =>
+          Effect.succeedSome({
+            id: projectId,
+            name: "Release refuse test",
+            workspaceRoot: "/tmp/workspace-refuse",
+            scripts: [],
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+          } as unknown as Project),
+      });
+
+      return yield* Effect.gen(function* () {
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const now = yield* DateTime.now;
+
+        const runningSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId: runningThreadId,
+        });
+        const runningProviderThreadId = idAllocator.derive.providerThread({
+          driver: omoDriver,
+          nativeThreadId: sessionFile,
+        });
+        const runningThreadCreated = yield* makeThreadCreatedEvent({
+          idAllocator,
+          threadId: runningThreadId,
+          projectId,
+          now,
+        });
+        const runId = idAllocator.derive.run({ threadId: runningThreadId, ordinal: 1 });
+        const rootNodeId = idAllocator.derive.rootNode({ runId });
+        yield* eventSink.write({
+          events: [
+            {
+              ...runningThreadCreated,
+              payload: {
+                ...runningThreadCreated.payload,
+                activeProviderThreadId: runningProviderThreadId,
+              },
+            },
+            {
+              id: yield* idAllocator.allocate.event({ threadId: runningThreadId }),
+              type: "provider-thread.updated",
+              threadId: runningThreadId,
+              driver: omoDriver,
+              occurredAt: now,
+              payload: {
+                ...makeProviderThread({
+                  idAllocator,
+                  threadId: runningThreadId,
+                  providerSessionId: runningSessionId,
+                  now,
+                  nativeThreadId: sessionFile,
+                }),
+                id: runningProviderThreadId,
+                driver: omoDriver,
+                nativeThreadRef: {
+                  driver: omoDriver,
+                  nativeId: sessionFile,
+                  strength: "strong",
+                },
+              },
+            },
+            {
+              id: yield* idAllocator.allocate.event({ threadId: runningThreadId }),
+              type: "run.created",
+              threadId: runningThreadId,
+              runId,
+              nodeId: rootNodeId,
+              driver: omoDriver,
+              occurredAt: now,
+              payload: {
+                id: runId,
+                threadId: runningThreadId,
+                ordinal: 1,
+                providerInstanceId: modelSelection.instanceId,
+                modelSelection,
+                providerThreadId: runningProviderThreadId,
+                userMessageId: MessageId.make("message:release-running"),
+                rootNodeId,
+                activeAttemptId: null,
+                status: "running",
+                requestedAt: now,
+                startedAt: now,
+                completedAt: null,
+                checkpointId: null,
+                contextHandoffId: null,
+              },
+            },
+          ],
+        });
+        yield* manager.open({
+          threadId: runningThreadId,
+          providerSessionId: runningSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+
+        const runningError = yield* manager
+          .releaseForTerminal({ threadId: runningThreadId })
+          .pipe(Effect.flip);
+        assert.instanceOf(runningError, OrchestrationV2ReleaseThreadSessionError);
+        assert.equal(runningError.reason, "running");
+        assert.isTrue(yield* manager.isLive(runningSessionId));
+        assert.equal((yield* Ref.get(state)).closeCount, 0);
+
+        const codexSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId: codexThreadId,
+        });
+        const codexProviderThread = makeProviderThread({
+          idAllocator,
+          threadId: codexThreadId,
+          providerSessionId: codexSessionId,
+          now,
+        });
+        const codexThreadCreated = yield* makeThreadCreatedEvent({
+          idAllocator,
+          threadId: codexThreadId,
+          projectId,
+          now,
+        });
+        yield* eventSink.write({
+          events: [
+            {
+              ...codexThreadCreated,
+              payload: {
+                ...codexThreadCreated.payload,
+                activeProviderThreadId: codexProviderThread.id,
+              },
+            },
+            {
+              id: yield* idAllocator.allocate.event({ threadId: codexThreadId }),
+              type: "provider-thread.updated",
+              threadId: codexThreadId,
+              driver: CODEX_DRIVER,
+              occurredAt: now,
+              payload: codexProviderThread,
+            },
+          ],
+        });
+
+        const unsupportedError = yield* manager
+          .releaseForTerminal({ threadId: codexThreadId })
+          .pipe(Effect.flip);
+        assert.instanceOf(unsupportedError, OrchestrationV2ReleaseThreadSessionError);
+        assert.equal(unsupportedError.reason, "unsupported_provider");
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 60_000,
+            projectServiceLayer: layerProjectService,
+          }),
+        ),
+      );
+    }),
 );

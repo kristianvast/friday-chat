@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildThreadActionMenuItems, type ThreadActionMenuState } from "./threadActionMenu.logic";
+import {
+  buildThreadActionMenuItems,
+  canContinueThreadInTerminal,
+  formatOmoTerminalResumeCommand,
+  type ThreadActionMenuState,
+} from "./threadActionMenu.logic";
 
 const baseState: ThreadActionMenuState = {
   canOperate: true,
@@ -89,5 +94,55 @@ describe("buildThreadActionMenuItems", () => {
   it("disables only rename where no inline title editor exists", () => {
     const items = buildThreadActionMenuItems({ ...baseState, canRename: false });
     expect(items.filter((item) => item.disabled).map((item) => item.id)).toEqual(["rename"]);
+  });
+
+  it("shows Continue in terminal only when enabled and disables it while running", () => {
+    const hidden = buildThreadActionMenuItems(baseState);
+    expect(hidden.map((item) => item.id)).not.toContain("continue-in-terminal");
+
+    const enabled = buildThreadActionMenuItems({
+      ...baseState,
+      canContinueInTerminal: true,
+    });
+    expect(enabled.find((item) => item.id === "continue-in-terminal")).toMatchObject({
+      label: "Continue in terminal",
+      disabled: false,
+    });
+
+    const running = buildThreadActionMenuItems({
+      ...baseState,
+      canContinueInTerminal: true,
+      isRunning: true,
+    });
+    expect(running.find((item) => item.id === "continue-in-terminal")?.disabled).toBe(true);
+  });
+
+  it("allows Continue in terminal only for OmO threads with a native session file", () => {
+    expect(
+      canContinueThreadInTerminal({
+        activeNativeThreadRef: { driver: "omo", nativeId: "/tmp/s.jsonl" },
+      }),
+    ).toBe(true);
+    expect(
+      canContinueThreadInTerminal({
+        activeNativeThreadRef: { driver: "omo", nativeId: "   " },
+      }),
+    ).toBe(false);
+    expect(
+      canContinueThreadInTerminal({
+        activeNativeThreadRef: { driver: "codex", nativeId: "thread-1" },
+      }),
+    ).toBe(false);
+    expect(canContinueThreadInTerminal({ activeNativeThreadRef: null })).toBe(false);
+    expect(canContinueThreadInTerminal({})).toBe(false);
+  });
+
+  it("formats the OmO terminal resume command with safe single-quote escaping", () => {
+    expect(formatOmoTerminalResumeCommand("/tmp/my repo", "/tmp/sessions/a.jsonl")).toBe(
+      "cd '/tmp/my repo' && omo --session '/tmp/sessions/a.jsonl'",
+    );
+    expect(formatOmoTerminalResumeCommand("/tmp/it's", "/tmp/s'1.jsonl")).toBe(
+      "cd '/tmp/it'\\''s' && omo --session '/tmp/s'\\''1.jsonl'",
+    );
   });
 });

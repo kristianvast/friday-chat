@@ -25,6 +25,7 @@ export type ThreadActionMenuId =
   | "mark-unread"
   | "share-guest"
   | "continue-elsewhere"
+  | "continue-in-terminal"
   | "copy"
   | "copy-path"
   | "copy-branch"
@@ -128,6 +129,8 @@ export interface ThreadActionMenuState {
   readonly canShareWithGuest?: boolean;
   /** The thread's machine offers links, this client may move threads, and no move is under way. */
   readonly canContinueElsewhere?: boolean;
+  /** An OmO thread with a persisted native session file that can be resumed in a terminal. */
+  readonly canContinueInTerminal?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
 }
@@ -166,6 +169,26 @@ export function isThreadTriageAction(action: string): boolean {
     action === "unsnooze" ||
     action.startsWith("snooze:")
   );
+}
+
+export function canContinueThreadInTerminal(thread: {
+  readonly activeNativeThreadRef?:
+    | { readonly driver: string; readonly nativeId: string | null }
+    | null
+    | undefined;
+}): boolean {
+  return (
+    thread.activeNativeThreadRef?.driver === "omo" &&
+    (thread.activeNativeThreadRef.nativeId?.trim().length ?? 0) > 0
+  );
+}
+
+function quotePosixShellArg(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+export function formatOmoTerminalResumeCommand(cwd: string, sessionFile: string): string {
+  return `cd ${quotePosixShellArg(cwd)} && omo --session ${quotePosixShellArg(sessionFile)}`;
 }
 
 export function buildThreadActionMenuItems(
@@ -259,6 +282,16 @@ export function buildThreadActionMenuItems(
             label: resolve(msg("Continue on another machine…")),
             icon: "monitor-up",
             // A move waits for nothing: the server refuses one while a turn runs.
+            disabled: state.isRunning,
+          },
+        ]
+      : []),
+    ...(state.canContinueInTerminal
+      ? [
+          {
+            id: "continue-in-terminal" as const,
+            label: resolve(msg("Continue in terminal")),
+            icon: "terminal",
             disabled: state.isRunning,
           },
         ]

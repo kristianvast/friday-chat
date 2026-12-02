@@ -134,6 +134,10 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
     { tag: "path", attrs: { d: "M12 17v4" } },
     { tag: "path", attrs: { d: "M8 21h8" } },
   ],
+  terminal: [
+    { tag: "polyline", attrs: { points: "4 17 10 11 4 5" } },
+    { tag: "line", attrs: { x1: "12", x2: "20", y1: "19", y2: "19" } },
+  ],
   "folder-plus": [
     { tag: "path", attrs: { d: "M12 10v6" } },
     { tag: "path", attrs: { d: "M9 13h6" } },

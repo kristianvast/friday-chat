@@ -205,6 +205,7 @@ export interface EnvironmentThreadShell {
   /** The workflow run this thread is an agent step of, if it is one. */
   readonly workflowRun: OrchestrationV2ThreadShell["workflowRun"] | null;
   readonly activeProviderThreadId: OrchestrationV2ThreadShell["activeProviderThreadId"];
+  readonly activeNativeThreadRef?: OrchestrationV2ThreadShell["activeNativeThreadRef"];
   readonly latestRun: ThreadRunSummary | null;
   readonly runtime: ThreadRuntimeSummary | null;
   readonly blockedOnThreadWait?: boolean;
@@ -369,6 +370,9 @@ export function presentThreadShell(
     handoff: thread.handoff ?? null,
     workflowRun: thread.workflowRun ?? null,
     activeProviderThreadId: thread.activeProviderThreadId,
+    ...(thread.activeNativeThreadRef === undefined
+      ? {}
+      : { activeNativeThreadRef: thread.activeNativeThreadRef }),
     latestRun,
     runtime,
     blockedOnThreadWait: thread.blockedOnThreadWait ?? false,

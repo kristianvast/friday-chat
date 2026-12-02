@@ -2520,6 +2520,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   lineage: OrchestrationV2AppThreadLineage,
   forkedFrom: Schema.NullOr(OrchestrationV2AppThread.fields.forkedFrom),
   activeProviderThreadId: Schema.NullOr(ProviderThreadId),
+  activeNativeThreadRef: Schema.optional(Schema.NullOr(OrchestrationV2ProviderRef)),
   historyOrigin: Schema.optional(OrchestrationV2ThreadHistoryOrigin),
   linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
@@ -4272,6 +4273,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getNativeChildWork: "orchestration.getNativeChildWork",
   stopWorkflow: "orchestration.stopWorkflow",
   forceStopThread: "orchestration.forceStopThread",
+  releaseThreadSession: "orchestration.releaseThreadSession",
   getTurnItem: "orchestration.getTurnItem",
   launchThread: "orchestration.launchThread",
   subscribeShell: "orchestration.subscribeShell",
@@ -4732,6 +4734,54 @@ export class OrchestrationV2ForceStopThreadError extends Schema.TaggedError<Orch
   }
 }
 
+export const OrchestrationV2ReleaseThreadSessionInput = Schema.Struct({
+  threadId: ThreadId,
+});
+export type OrchestrationV2ReleaseThreadSessionInput =
+  typeof OrchestrationV2ReleaseThreadSessionInput.Type;
+
+export const OrchestrationV2ReleaseThreadSessionResult = Schema.Struct({
+  sessionFile: TrimmedNonEmptyString,
+  cwd: TrimmedNonEmptyString,
+  released: Schema.Boolean,
+});
+export type OrchestrationV2ReleaseThreadSessionResult =
+  typeof OrchestrationV2ReleaseThreadSessionResult.Type;
+
+export class OrchestrationV2ReleaseThreadSessionError extends Schema.TaggedError<OrchestrationV2ReleaseThreadSessionError>()(
+  "OrchestrationV2ReleaseThreadSessionError",
+  {
+    threadId: ThreadId,
+    reason: Schema.optional(
+      Schema.Literals([
+        "not_found",
+        "running",
+        "unsupported_provider",
+        "missing_native_session",
+        "missing_workspace",
+      ]),
+    ),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "not_found":
+        return "Thread not found.";
+      case "running":
+        return "Cannot continue in terminal while a turn is running.";
+      case "unsupported_provider":
+        return "Only OmO threads can be continued in a terminal.";
+      case "missing_native_session":
+        return "This thread does not have a native OmO session file yet.";
+      case "missing_workspace":
+        return "This thread does not have a workspace directory.";
+      default:
+        return "Failed to release the provider session.";
+    }
+  }
+}
+
 export const OrchestrationV2GetWorkflowScriptInput = Schema.Struct({
   threadId: ThreadId,
   scriptPath: TrimmedNonEmptyString,
@@ -4977,6 +5027,10 @@ export const OrchestrationV2RpcSchemas = {
   forceStopThread: {
     input: OrchestrationV2ForceStopThreadInput,
     output: OrchestrationV2ForceStopThreadResult,
+  },
+  releaseThreadSession: {
+    input: OrchestrationV2ReleaseThreadSessionInput,
+    output: OrchestrationV2ReleaseThreadSessionResult,
   },
   getWorkflowScript: {
     input: OrchestrationV2GetWorkflowScriptInput,
