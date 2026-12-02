@@ -8,7 +8,6 @@ import { msg } from "gt-react";
 import "culori/css";
 import { converter, parse } from "culori/fn";
 import {
-  BUILT_IN_THEMES,
   EMBER_THEME,
   GROVE_THEME,
   IRIS_THEME,
@@ -16,7 +15,7 @@ import {
   T3_CHAT_THEME,
   T3_CODE_LIGHT_THEME_COLORS,
   T3_CODE_DARK_THEME_COLORS,
-  RESERVED_THEME_IDS,
+  RESERVED_THEME_IDS as SHARED_RESERVED_THEME_IDS,
   THEME_COLOR_ROLES,
   type ThemeAppearance,
   type ThemeColorRole,
@@ -45,6 +44,13 @@ const GROVE_THEME_ID = "grove" as const;
 const OCEAN_THEME_ID = "ocean" as const;
 const EMBER_THEME_ID = "ember" as const;
 const IRIS_THEME_ID = "iris" as const;
+const FRIDAY_THEME_ID = "friday" as const;
+const CLASSIC_THEME_ID = "classic" as const;
+const RESERVED_THEME_IDS = new Set([
+  ...SHARED_RESERVED_THEME_IDS,
+  FRIDAY_THEME_ID,
+  CLASSIC_THEME_ID,
+]);
 export const THEME_FILE_VERSION = 1 as const;
 export const CUSTOM_THEMES_STORAGE_KEY = "t3code:themes:v1";
 export const THEME_FOLLOW_SYSTEM_STORAGE_KEY = "t3code:theme-follow-system";
@@ -482,25 +488,125 @@ function legacyThemeMode(theme: ThemePreference): ThemeAppearance | null {
   return theme === LEGACY_T3_CHAT_DARK_THEME_ID ? "dark" : null;
 }
 
-export function getStandardThemeColors(appearance: ThemeAppearance): ThemeColors {
-  if (appearance === "dark") {
-    return (standardDarkThemeColors ??= decodeThemeColors({
-      ...T3_CODE_DARK_THEME_COLORS,
-      canvas: "#000000",
-    }));
-  }
-  return (standardLightThemeColors ??= decodeThemeColors(T3_CODE_LIGHT_THEME_COLORS));
-}
-
-// index.css paints the light bubble a step darker than the shared palette mobile uses.
-const STANDARD_WEB_PAINTED_COLORS: Record<ThemeAppearance, Partial<ThemeColors>> = {
-  light: { messageSurface: "#ebebed" },
-  dark: { canvas: "#000000", messageSurface: "#1e1e1e" },
+const FRIDAY_LIGHT_THEME_COLORS: ThemeColors = {
+  ...T3_CODE_LIGHT_THEME_COLORS,
+  canvas: "#fcfcfd",
+  chrome: "#fcfcfd",
+  toolbar: "#fcfcfd",
+  toolbarForeground: "#1b1b1b",
+  toolbarBorder: "#e9e9ea",
+  toolbarControl: "#ffffff",
+  toolbarControlForeground: "#1b1b1b",
+  toolbarControlHover: "#eff0f1",
+  surface: "#ffffff",
+  surfaceRaised: "#ffffff",
+  surfaceOverlay: "#ffffff",
+  text: "#1b1b1b",
+  textMuted: "#696969",
+  border: "#e9e9ea",
+  input: "#e1e1e2",
+  focus: "#1b4ed8",
+  accent: "#1b4ed8",
+  accentForeground: "#ffffff",
+  secondary: "#f2f2f3",
+  secondaryForeground: "#1b1b1b",
+  muted: "#f2f2f3",
+  mutedForeground: "#696969",
+  placeholder: "#696969",
+  secondaryLabel: "#696969",
+  iconMuted: "#696969",
+  error: "#fb2c36",
+  errorForeground: "#c10007",
+  errorSurface: "#fcebec",
+  update: "#1b4ed8",
+  updateForeground: "#1b4ed8",
+  updateSurface: "#e0e6f7",
+  accentSurface: "#eff0f1",
+  accentSurfaceForeground: "#1b1b1b",
+  messageSurface: "#eff0f1",
+  messageForeground: "#1b1b1b",
+  messageAction: "#1b4ed8",
+  messageActionForeground: "#ffffff",
+  messageActionHover: "#1845bf",
+  codeBackground: "#ffffff",
+  codeForeground: "#1b1b1b",
+  sidebar: "#f4f4f5",
+  sidebarForeground: "#1b1b1b",
+  sidebarMutedForeground: "#696969",
+  sidebarControlSurface: "#eff0f1",
+  sidebarRowHover: "#f2f2f3",
+  sidebarRowActive: "#ffffff",
+  sidebarRowSelected: "#ffffff",
+  sidebarBorder: "#e9e9ea",
+  terminalBackground: "#fcfcfd",
+  terminalForeground: "#1b1b1b",
+  terminalCursor: "#26384e",
 };
 
-/** The standard theme as index.css paints it, for solves that measure the page. */
+const FRIDAY_DARK_THEME_COLORS: ThemeColors = {
+  ...T3_CODE_DARK_THEME_COLORS,
+  canvas: "#0a0a0a",
+  chrome: "#0a0a0a",
+  toolbar: "#0a0a0a",
+  toolbarForeground: "#f5f5f5",
+  toolbarBorder: "#1c1c1c",
+  toolbarControl: "#101010",
+  toolbarControlForeground: "#f5f5f5",
+  toolbarControlHover: "#171717",
+  surface: "#101010",
+  surfaceRaised: "#101010",
+  surfaceOverlay: "#101010",
+  text: "#f5f5f5",
+  textMuted: "#919191",
+  border: "#1c1c1c",
+  input: "#242424",
+  focus: "#346bf1",
+  accent: "#346bf1",
+  accentForeground: "#ffffff",
+  secondary: "#121212",
+  secondaryForeground: "#f5f5f5",
+  muted: "#121212",
+  mutedForeground: "#919191",
+  placeholder: "#919191",
+  secondaryLabel: "#919191",
+  iconMuted: "#919191",
+  error: "#fb2c36",
+  errorForeground: "#ff6467",
+  errorSurface: "#301214",
+  update: "#346bf1",
+  updateForeground: "#6b9bff",
+  updateSurface: "#121b34",
+  accentSurface: "#171717",
+  accentSurfaceForeground: "#f5f5f5",
+  messageSurface: "#171717",
+  messageForeground: "#f5f5f5",
+  messageAction: "#346bf1",
+  messageActionForeground: "#ffffff",
+  messageActionHover: "#2b5fd9",
+  codeBackground: "#101010",
+  codeForeground: "#f5f5f5",
+  sidebar: "#151414",
+  sidebarForeground: "#f5f5f5",
+  sidebarMutedForeground: "#919191",
+  sidebarControlSurface: "#101010",
+  sidebarRowHover: "#1c1c1c",
+  sidebarRowActive: "#242424",
+  sidebarRowSelected: "#1e1e1e",
+  sidebarBorder: "#1c1c1c",
+  terminalBackground: "#0a0a0a",
+  terminalForeground: "#f5f5f5",
+  terminalCursor: "#b4cbff",
+};
+
+export function getStandardThemeColors(appearance: ThemeAppearance): ThemeColors {
+  if (appearance === "dark") {
+    return (standardDarkThemeColors ??= decodeThemeColors(FRIDAY_DARK_THEME_COLORS));
+  }
+  return (standardLightThemeColors ??= decodeThemeColors(FRIDAY_LIGHT_THEME_COLORS));
+}
+
 export function getStandardPaintedThemeColors(appearance: ThemeAppearance): ThemeColors {
-  return { ...getStandardThemeColors(appearance), ...STANDARD_WEB_PAINTED_COLORS[appearance] };
+  return getStandardThemeColors(appearance);
 }
 
 type ThemeRgbColor = {
@@ -779,7 +885,7 @@ export function contextChipAccentWithHueOf(
   return `oklch(from var(${contextChipColorVariable(kind)}) l ${formatThemeColorNumber(C, 4)} ${formatThemeColorNumber(h, 2)})`;
 }
 
-const CONTEXT_CHIP_CONTRAST = 5;
+const CONTEXT_CHIP_CONTRAST = 5.4;
 const CONTEXT_CHIP_MESSAGE_VARIABLE = "--context-chip-message";
 const CONTEXT_CHIP_INVALID_VARIABLE = "--context-chip-invalid";
 
@@ -1276,7 +1382,174 @@ export function updateThemeColorFamily(
   }
 }
 
-const BUILT_IN_THEME_DEFINITIONS: ReadonlyArray<ThemeDefinition> = BUILT_IN_THEMES;
+type NeutralAccentSpec = Readonly<{
+  accent: string;
+  accentForeground: string;
+  hover: string;
+  updateForeground: string;
+  updateSurface: string;
+}>;
+
+function createNeutralAccentColors(
+  appearance: ThemeAppearance,
+  spec: NeutralAccentSpec,
+): ThemeColors {
+  const base = appearance === "dark" ? FRIDAY_DARK_THEME_COLORS : FRIDAY_LIGHT_THEME_COLORS;
+  return {
+    ...base,
+    focus: spec.accent,
+    accent: spec.accent,
+    accentForeground: spec.accentForeground,
+    update: spec.accent,
+    updateForeground: spec.updateForeground,
+    updateSurface: spec.updateSurface,
+    messageAction: spec.accent,
+    messageActionForeground: spec.accentForeground,
+    messageActionHover: spec.hover,
+    terminalCursor: spec.accent,
+  };
+}
+
+const FRIDAY_THEME = {
+  id: FRIDAY_THEME_ID,
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- built-in theme preset name stays English
+  label: "Friday",
+  appearance: "light",
+  colors: FRIDAY_LIGHT_THEME_COLORS,
+  variants: {
+    dark: FRIDAY_DARK_THEME_COLORS,
+  },
+} satisfies ThemeDefinition;
+
+const CLASSIC_THEME = {
+  id: CLASSIC_THEME_ID,
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- built-in theme preset name stays English
+  label: "Classic",
+  appearance: "light",
+  colors: {
+    ...T3_CODE_LIGHT_THEME_COLORS,
+    messageSurface: "#ebebed",
+  },
+  variants: {
+    dark: {
+      ...T3_CODE_DARK_THEME_COLORS,
+      canvas: "#000000",
+      chrome: "#000000",
+      toolbar: "#000000",
+      messageSurface: "#1e1e1e",
+    },
+  },
+} satisfies ThemeDefinition;
+
+const PRESET_GROVE_THEME = {
+  id: GROVE_THEME_ID,
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- built-in theme preset name stays English
+  label: "Grove",
+  appearance: "light",
+  colors: createNeutralAccentColors("light", {
+    accent: "#15803d",
+    accentForeground: "#ffffff",
+    hover: "#166534",
+    updateForeground: "#15803d",
+    updateSurface: "#e7f5ec",
+  }),
+  variants: {
+    dark: createNeutralAccentColors("dark", {
+      accent: "#22a559",
+      accentForeground: "#061a0e",
+      hover: "#2bb866",
+      updateForeground: "#4ade80",
+      updateSurface: "#0f291a",
+    }),
+  },
+  sidebarArtwork: true,
+} satisfies ThemeDefinition;
+
+const PRESET_OCEAN_THEME = {
+  id: OCEAN_THEME_ID,
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- built-in theme preset name stays English
+  label: "Ocean",
+  appearance: "light",
+  colors: createNeutralAccentColors("light", {
+    accent: "#0e7490",
+    accentForeground: "#ffffff",
+    hover: "#155e75",
+    updateForeground: "#0e7490",
+    updateSurface: "#e6f4f8",
+  }),
+  variants: {
+    dark: createNeutralAccentColors("dark", {
+      accent: "#18a2be",
+      accentForeground: "#051920",
+      hover: "#22b4d2",
+      updateForeground: "#38bdf8",
+      updateSurface: "#0c242b",
+    }),
+  },
+  sidebarArtwork: true,
+} satisfies ThemeDefinition;
+
+const PRESET_EMBER_THEME = {
+  id: EMBER_THEME_ID,
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- built-in theme preset name stays English
+  label: "Ember",
+  appearance: "light",
+  colors: createNeutralAccentColors("light", {
+    accent: "#c2410c",
+    accentForeground: "#ffffff",
+    hover: "#9a3412",
+    updateForeground: "#c2410c",
+    updateSurface: "#fcece6",
+  }),
+  variants: {
+    dark: createNeutralAccentColors("dark", {
+      accent: "#ea6624",
+      accentForeground: "#1c0a03",
+      hover: "#f47738",
+      updateForeground: "#fb923c",
+      updateSurface: "#2d170c",
+    }),
+  },
+  sidebarArtwork: true,
+} satisfies ThemeDefinition;
+
+const PRESET_IRIS_THEME = {
+  id: IRIS_THEME_ID,
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- built-in theme preset name stays English
+  label: "Iris",
+  appearance: "light",
+  colors: createNeutralAccentColors("light", {
+    accent: "#6d28d9",
+    accentForeground: "#ffffff",
+    hover: "#5b21b6",
+    updateForeground: "#6d28d9",
+    updateSurface: "#efe9fc",
+  }),
+  variants: {
+    dark: createNeutralAccentColors("dark", {
+      accent: "#8b5cf6",
+      accentForeground: "#0a0317",
+      hover: "#9c74f8",
+      updateForeground: "#a78bfa",
+      updateSurface: "#1d1433",
+    }),
+  },
+  sidebarArtwork: true,
+} satisfies ThemeDefinition;
+
+export const BUILT_IN_PRESET_THEMES: ReadonlyArray<ThemeDefinition> = [
+  CLASSIC_THEME,
+  PRESET_GROVE_THEME,
+  PRESET_OCEAN_THEME,
+  PRESET_EMBER_THEME,
+  PRESET_IRIS_THEME,
+];
+
+const BUILT_IN_THEME_DEFINITIONS: ReadonlyArray<ThemeDefinition> = [
+  FRIDAY_THEME,
+  ...BUILT_IN_PRESET_THEMES,
+  T3_CHAT_THEME,
+];
 
 export function getThemeDefinition(theme: ThemePreference): ThemeDefinition | null {
   const themeId = themeIdFromPreference(theme);
