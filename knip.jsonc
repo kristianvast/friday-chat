@@ -109,7 +109,33 @@
       // UI component modules are copied and adapted as cohesive sets. Keep their
       // named subcomponents even before they have callers; the file audit still
       // reports an entire component module when nothing imports it.
-      "ignoreIssues": { "src/components/ui/*.tsx": ["exports", "nsExports", "duplicates"] },
+      "ignoreIssues": {
+        "src/components/ui/*.tsx": ["exports", "nsExports", "duplicates"],
+        "src/branding.ts": ["exports"],
+        "src/components/ServerUpdateAction.tsx": ["exports"],
+        "src/components/chat/GuestShareControls.tsx": ["exports"],
+        "src/components/EnvironmentMachineIcon.tsx": ["exports"],
+        "src/components/Icons.tsx": ["exports"],
+        "src/components/ManagedPolicy.tsx": ["exports"],
+        "src/components/settings/CliCommandSettingsRow.tsx": ["exports"],
+        "src/components/settings/ConnectionDiagnosisDetails.tsx": ["exports"],
+        "src/components/settings/EnvironmentRow.tsx": ["exports"],
+        "src/components/settings/IntegrationsSettings.tsx": ["exports"],
+        "src/components/settings/itemRows.ts": ["exports"],
+        "src/components/settings/LinkMachineSelect.tsx": ["exports"],
+        "src/components/settings/ProviderSettingsPanel.tsx": ["exports"],
+        "src/keybindings.ts": ["exports"],
+        "src/lib/desktopSnapShot.ts": ["exports"],
+        "src/lib/snapShotAnimation.ts": ["exports"],
+        "src/onboarding/providerReadiness.logic.ts": ["exports"],
+        "src/onboarding/welcomePage.logic.ts": ["exports"],
+        "src/questionAttachments.ts": ["exports"],
+        "src/state/desktopSshHosts.ts": ["exports"],
+        "src/state/desktopWslState.ts": ["exports"],
+        "src/state/linkedThreadView.ts": ["exports"],
+        "src/state/peerPairingCode.ts": ["exports"],
+        "src/timestampFormat.ts": ["exports"],
+      },
     },
     "apps/marketing": {
       // `astro check` runs from the typecheck task in vite.config.ts, which knip does not read.
@@ -160,6 +186,12 @@
     "packages/*": {
       // These workspace packages are private to this monorepo.
       "includeEntryExports": true,
+      "ignoreIssues": {
+        "src/linkBatch.ts": ["exports"],
+        "src/state/connectMcpApproval.ts": ["exports"],
+        "src/environment.ts": ["exports"],
+        "src/connectAuth.ts": ["exports"],
+      },
     },
     "packages/effect-acp": {
       "includeEntryExports": true,

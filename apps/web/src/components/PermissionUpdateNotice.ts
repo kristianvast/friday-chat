@@ -59,7 +59,7 @@ function showPermissionNotice(
       children: m(msg("Open Sharing & access")),
       onClick: () => {
         dismiss();
-        void router.navigate({ to: "/settings/network" });
+        void router.navigate({ to: "/settings/general" });
       },
     },
     data: {

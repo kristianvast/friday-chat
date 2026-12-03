@@ -5,7 +5,6 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ProjectId, ScopedThreadRef } from "@t3tools/contracts";
-import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
@@ -125,10 +124,7 @@ function ThreadHandoffDialog({
             </p>
           ) : options.length === 0 ? (
             <p className="text-muted-foreground text-sm">
-              {gt("This machine has no linked machines.")}{" "}
-              <Link to="/settings/connections" className="underline" onClick={onClose}>
-                {gt("Link one in Settings")}
-              </Link>
+              {gt("This machine has no linked machines.")}
             </p>
           ) : (
             <RadioGroup

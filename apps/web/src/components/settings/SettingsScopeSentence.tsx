@@ -52,9 +52,6 @@ export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
   "/settings/appearance",
   "/settings/tools",
   "/settings/memory",
-  "/settings/connections",
-  // Network picks its environment on the page itself.
-  "/settings/network",
   "/settings/about",
   "/settings/open-source-licenses",
 ]);

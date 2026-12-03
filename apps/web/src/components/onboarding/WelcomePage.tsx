@@ -1,58 +1,30 @@
-import { useAuth } from "@clerk/react";
 import { useAtomValue } from "@effect/atom-react";
 import type {
   AgentSessionProjectCandidate,
   EnvironmentId,
   ProjectId,
-  ProviderInstanceId,
   ScopedProjectRef,
-  ServerConfig,
-  ServerProvider,
 } from "@t3tools/contracts";
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { resolveProviderInstanceDisplayName as agentName } from "@t3tools/client-runtime/state/provider-instance-display";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import {
   AgentSessionSource,
-  AuthProvidersManageScope,
-  AuthRelayReadScope,
-  AuthRelayWriteScope,
-  AuthTerminalOperateScope,
   CommandId,
   AuthOrchestrationOperateScope,
-  isManagedDriverAllowed,
   ProviderDriverKind,
-  ThreadId,
   withProviderUsageAccess,
 } from "@t3tools/contracts";
-import { Link, useBlocker } from "@tanstack/react-router";
+import { useBlocker } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import {
-  CheckIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  FolderSearchIcon,
-  PlusIcon,
-  SmartphoneIcon,
-  TerminalIcon,
-} from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, FolderSearchIcon } from "lucide-react";
 import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
-import { MOBILE_APP_URL } from "../../branding";
 import { isElectron } from "../../env";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSettings";
-import { useCloudLinkState } from "../../cloud/cloudLinkState";
-import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
-import { retryClerkLoad, useClerkLoadFailed } from "../clerk/clerkLoadFailure";
-import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { completeOnboarding } from "../../onboarding/firstRun";
 import {
   groupOnboardingProjects,
@@ -65,69 +37,36 @@ import {
   splitOnboardingProjectPath,
 } from "../../onboarding/projectImport.logic";
 import {
-  resolveOnboardingProviderInstallCommand,
-  resolveOnboardingProviderLoginCommand,
-} from "../../onboarding/providerReadiness.logic";
-import {
-  cliTerminalStep,
-  codexCardProvider,
-  codexNeedsSetup,
-  groupWelcomeAgents,
-  isBrokenVersion,
-  turnedOnInstance,
-  welcomeAgentState,
-  welcomeOffersPhone,
-} from "../../onboarding/welcomePage.logic";
-import {
   StoredWelcomeImportSelection,
   type WelcomeImportSelection,
   welcomeImportSelectionKey,
 } from "../../onboarding/welcomeState";
-import { newProjectId, randomUUID } from "../../lib/utils";
+import { newProjectId, cn } from "../../lib/utils";
 import { agentSessionImport } from "../../state/agentSessions";
 import { readProjects, useProjects, waitForProject } from "../../state/entities";
-import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
+import { useEnvironments } from "../../state/environments";
 import { managedTelemetryOffMessage, useManagedPolicy } from "../../state/managedPolicy";
 import { useProjectScans } from "../../onboarding/useProjectScans";
 import { projectEnvironment } from "../../state/projects";
 import { serverEnvironment } from "../../state/server";
-import {
-  readEnvironmentScope,
-  useEnvironmentScope,
-  useEnvironmentsWithScope,
-} from "../../state/session";
-import { terminalEnvironment } from "../../state/terminal";
-import { useThreadRunningTerminalIds } from "../../state/terminalSessions";
+import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { getProviderSummary } from "../settings/providerStatus";
-import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
-import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
-import { CodexSetupSection } from "../settings/CodexSetupSection";
-import { readCodexSetupMode } from "../settings/CodexSetupSection.logic";
-import { TerminalViewport } from "../ThreadTerminalDrawer";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
-import { ACPRegistryIcon } from "../Icons";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
-import { QRCodeSvg } from "../ui/qr-code";
 import { ScrollArea } from "../ui/scroll-area";
 import { SidebarInset } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { cn } from "../../lib/utils";
 import { formatRelativeTime } from "../../timestampFormat";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { OmoProvidersSection, useOmoAuthProviders } from "./OmoProvidersSection";
 
-const AGENT_ONBOARDING_THREAD_ID = ThreadId.make("onboarding-agent-setup");
 const SCAN_LIMIT_MESSAGE = msg(
   "Scan limit reached. Some projects or conversations may be missing.",
 );
 
-/**
- * First-run page for one computer: its agents, the projects found in agent history, and the
- * phone app. Every part is optional except one ready agent to start chatting.
- */
 export function WelcomePage({
   environmentId,
   onDone,
@@ -142,18 +81,8 @@ export function WelcomePage({
   const label =
     environments.find((environment) => environment.environmentId === environmentId)?.label ??
     gt("this computer");
-  const agentReady = useWelcomeAgents(environmentId).readyCount > 0;
-  // The phone and `t3` on PATH belong to the primary computer, so only it offers them.
-  const isPrimary = usePrimaryEnvironmentId() === environmentId;
-  // The same access Settings → Sharing & access checks.
-  const canReadRelay = useEnvironmentScope(environmentId, AuthRelayReadScope);
-  const canWriteRelay = useEnvironmentScope(environmentId, AuthRelayWriteScope);
-  const showPhone = welcomeOffersPhone({
-    isPrimary,
-    cloud: hasCloudPublicConfig(),
-    canShare: canReadRelay && canWriteRelay,
-    policy: useManagedPolicy(environmentId),
-  });
+  const omoProviders = useOmoAuthProviders();
+  const agentReady = omoProviders.providers.some((provider) => provider.connected);
   const [storedSelection, storeSelection] = useLocalStorage(
     welcomeImportSelectionKey(environmentId),
     null,
@@ -300,12 +229,9 @@ export function WelcomePage({
               </T>
             </p>
             <div className="mt-10 border-t border-border/60">
-              <AgentsSection
-                environmentId={environmentId}
-                label={label}
-                isPrimary={isPrimary}
-                onImportSourceEnabled={() => scans[0]?.refresh()}
-              />
+              <WelcomeSection title={gt("Providers")}>
+                <OmoProvidersSection state={omoProviders} />
+              </WelcomeSection>
               <div id={`projects:${environmentId}`}>
                 {scanRequested ? (
                   <ProjectsSection
@@ -323,7 +249,6 @@ export function WelcomePage({
                   />
                 )}
               </div>
-              {showPhone ? <PhoneSection environmentId={environmentId} /> : null}
             </div>
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
               {agentReady ? (
@@ -427,390 +352,7 @@ function RowIcon({ children }: { readonly children: ReactNode }) {
   );
 }
 
-const INSTALLABLE_DRIVERS = ["codex", "claudeAgent"] as const;
-type OnboardingAgentDriver = (typeof INSTALLABLE_DRIVERS)[number];
-const isInstallableDriver = (driver: string): driver is OnboardingAgentDriver =>
-  (INSTALLABLE_DRIVERS as ReadonlyArray<string>).includes(driver);
-
-interface AgentTerminalSession {
-  readonly environmentId: EnvironmentId;
-  readonly driver: OnboardingAgentDriver;
-  readonly providerInstanceId: ServerProvider["instanceId"];
-  readonly cwd: string;
-  readonly command: string;
-  readonly keybindings: ServerConfig["keybindings"];
-}
-
-// Shared by the page (to enable Start) and the agents section, so both agree on what is ready.
-function useWelcomeAgents(environmentId: EnvironmentId) {
-  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
-  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  const managedPolicy = serverConfig?.managedPolicy;
-  return {
-    providers,
-    serverConfig,
-    ...groupWelcomeAgents(providers, serverConfig?.settings, agentName, (provider) =>
-      isManagedDriverAllowed(managedPolicy, provider.driver),
-    ),
-  };
-}
-
 const isImportSource = Schema.is(AgentSessionSource);
-
-// The setup card opens below a long list, so bring it into view once.
-const revealOnMount = (node: HTMLElement | null) => node?.scrollIntoView({ block: "nearest" });
-
-const ACP_REGISTRY_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
-
-function AgentsSection({
-  environmentId,
-  label,
-  isPrimary,
-  onImportSourceEnabled,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly label: string;
-  readonly isPrimary: boolean;
-  // The project scan only reads agents that are on, so turning one on can find more history.
-  readonly onImportSourceEnabled: () => void;
-}) {
-  const { providers, serverConfig, checking, found, available } = useWelcomeAgents(environmentId);
-  const gt = useGT();
-  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
-    reportFailure: false,
-  });
-  const persistProviderInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
-  const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
-  const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
-  const [terminalSession, setTerminalSession] = useState<AgentTerminalSession | null>(null);
-  const [moreOpen, setMoreOpen] = useState<boolean | null>(null);
-  const [addingProvider, setAddingProvider] = useState(false);
-  const [codexSetupId, setCodexSetupId] = useState<ProviderInstanceId | null>(null);
-  const [cliTerminalFor, setCliTerminalFor] = useState<ProviderInstanceId | null>(null);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the environment to refresh its provider list when the environment changes
-  useEffect(() => {
-    void refreshProviders({ environmentId, input: {} });
-  }, [environmentId, refreshProviders]);
-
-  // Opened once the finished checks find nothing, since adding an agent is then the task. A first
-  // status can be wrong, so this waits for the checks, and a later check never closes it.
-  if (moreOpen === null && !checking && found.length === 0) setMoreOpen(true);
-  const showMore = moreOpen ?? false;
-  const acpAllowed = isManagedDriverAllowed(serverConfig?.managedPolicy, ACP_REGISTRY_DRIVER_KIND);
-  const stateOf = (provider: ServerProvider) => welcomeAgentState(provider, serverConfig?.settings);
-  const needsInstallOrSignIn = (provider: ServerProvider) => {
-    const state = stateOf(provider);
-    return (
-      isInstallableDriver(provider.driver) &&
-      !isBrokenVersion(provider) &&
-      (state === "install" || state === "signIn")
-    );
-  };
-  // Codex's card also offers ChatGPT sign-in, which still works when the CLI check failed.
-  // Codex setup stays mounted by instance while its status changes, so a sign-in that starts
-  // after an install is not lost when the agent moves between groups or briefly leaves the list.
-  const [lastCodex, setLastCodex] = useState<ServerProvider | null>(null);
-  const listedCodex =
-    codexSetupId === null
-      ? undefined
-      : providers?.find((provider) => provider.instanceId === codexSetupId);
-  if (listedCodex !== undefined && listedCodex !== lastCodex) setLastCodex(listedCodex);
-  const codexSetupProvider = codexCardProvider({
-    providers,
-    instanceId: codexSetupId,
-    last: lastCodex,
-    settings: serverConfig?.settings,
-  });
-  // Once the card closes, a later status change does not reopen it and move the page.
-  if (listedCodex !== undefined && codexSetupProvider === null) setCodexSetupId(null);
-
-  const openTerminal = (provider: ServerProvider) => {
-    if (
-      !isInstallableDriver(provider.driver) ||
-      serverConfig === null ||
-      !readEnvironmentScope(environmentId, AuthTerminalOperateScope)
-    )
-      return;
-    setTerminalSession({
-      environmentId,
-      driver: provider.driver,
-      providerInstanceId: provider.instanceId,
-      cwd: serverConfig.cwd,
-      command: provider.installed
-        ? resolveOnboardingProviderLoginCommand(
-            provider,
-            serverConfig.settings,
-            serverConfig.environment.platform.os,
-          )
-        : resolveOnboardingProviderInstallCommand(
-            provider.driver,
-            serverConfig.environment.platform.os,
-          ),
-      keybindings: serverConfig.keybindings,
-    });
-  };
-
-  // "Use existing CLI" opens the CLI's terminal once Codex has checked the CLI.
-  const cliProvider =
-    cliTerminalFor === null
-      ? undefined
-      : providers?.find((provider) => provider.instanceId === cliTerminalFor);
-  const cliStep =
-    cliProvider === undefined ? "done" : cliTerminalStep(cliProvider, serverConfig?.settings);
-  if (cliProvider !== undefined && cliStep !== "wait") {
-    setCliTerminalFor(null);
-    if (cliStep === "open") openTerminal(cliProvider);
-  }
-
-  const turnOn = async (provider: ServerProvider) => {
-    if (serverConfig === null) return;
-    const instance = serverConfig.settings.providerInstances[provider.instanceId] ?? {
-      driver: provider.driver,
-    };
-    const result = await persistProviderInstance({
-      operation: "upsert",
-      instanceId: provider.instanceId,
-      instance: turnedOnInstance(instance),
-    });
-    if (result._tag === "Failure") {
-      if (!isAtomCommandInterrupted(result)) {
-        const cause = squashAtomCommandFailure(result);
-        toastManager.add({
-          type: "error",
-          title: gt("Could not turn on {agent}", { agent: agentName(provider) }),
-          ...(cause instanceof Error ? { description: cause.message } : {}),
-        });
-      }
-      return;
-    }
-    void refreshProviders({ environmentId, input: { instanceId: provider.instanceId } });
-    if (isImportSource(provider.driver)) onImportSourceEnabled();
-  };
-
-  // One action per agent, the same in the list and in the grid.
-  const actionFor = (provider: ServerProvider) => {
-    const state = stateOf(provider);
-    const name = agentName(provider);
-    const settingsAction = (actionLabel: string) => (
-      <Button
-        size="xs"
-        variant="outline"
-        aria-label={gt("{action}: {agent}", { action: actionLabel, agent: name })}
-        render={
-          <Link to="/settings/models" search={{ environmentId, instanceId: provider.instanceId }} />
-        }
-      >
-        {actionLabel}
-      </Button>
-    );
-    if (state === "disabled") {
-      return (
-        <Button
-          size="xs"
-          variant="outline"
-          aria-label={gt("Turn on: {agent}", { agent: name })}
-          disabled={!canManageProviders || serverConfig === null}
-          onClick={() => void turnOn(provider)}
-        >
-          <T>Turn on</T>
-        </Button>
-      );
-    }
-    // Settings updates a broken CLI the way it was installed, including a custom binary path.
-    if (isBrokenVersion(provider))
-      return settingsAction(gt("Update", { $context: "verb, updates an agent CLI" }));
-    if (serverConfig !== null && codexNeedsSetup(provider, serverConfig.settings)) {
-      const open = codexSetupId === provider.instanceId;
-      return (
-        <Button
-          size="xs"
-          variant="outline"
-          aria-label={gt("Set up: {agent}", { agent: name })}
-          aria-expanded={open}
-          onClick={() => setCodexSetupId(open ? null : provider.instanceId)}
-        >
-          <T>Set up</T>
-        </Button>
-      );
-    }
-    if (needsInstallOrSignIn(provider)) {
-      return (
-        <TerminalAction
-          name={name}
-          signIn={state === "signIn"}
-          disabled={
-            terminalSession?.providerInstanceId === provider.instanceId ||
-            serverConfig === null ||
-            !canOperateTerminal
-          }
-          onClick={() => openTerminal(provider)}
-        />
-      );
-    }
-    return settingsAction(
-      state === "signIn" ? gt("Sign in") : state === "attention" ? gt("Details") : gt("Set up"),
-    );
-  };
-
-  const notes = [
-    !canOperateTerminal &&
-    [...found, ...available].some(
-      (provider) =>
-        needsInstallOrSignIn(provider) || codexNeedsSetup(provider, serverConfig?.settings),
-    )
-      ? gt("This connection cannot control terminals.")
-      : null,
-    !canManageProviders &&
-    (acpAllowed ||
-      [...found, ...available].some(
-        (provider) =>
-          stateOf(provider) === "disabled" || codexNeedsSetup(provider, serverConfig?.settings),
-      ))
-      ? gt("This connection cannot manage agents.")
-      : null,
-  ].filter((note) => note !== null);
-
-  return (
-    <WelcomeSection title={gt("Agents")}>
-      {found.map((provider) => (
-        <AgentRow
-          key={provider.instanceId}
-          provider={provider}
-          state={stateOf(provider)}
-          action={actionFor(provider)}
-        />
-      ))}
-      {checking && found.length === 0 ? (
-        <p className="text-sm leading-10 text-muted-foreground">
-          <T>
-            Checking <Var>{label}</Var>…
-          </T>
-        </p>
-      ) : null}
-      {notes.map((note) => (
-        <p key={note} className="pl-8 text-xs text-muted-foreground">
-          {note}
-        </p>
-      ))}
-      <Collapsible open={showMore} onOpenChange={setMoreOpen}>
-        <CollapsibleTrigger className="group flex min-h-10 w-full items-center gap-3 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
-          <RowIcon>
-            <PlusIcon className="size-4" />
-          </RowIcon>
-          <span
-            className={cn(
-              "text-sm group-hover:text-foreground",
-              found.length > 0 ? "text-muted-foreground" : "text-foreground",
-            )}
-          >
-            {found.length > 0 ? gt("Add more agents") : gt("Set up an agent")}
-          </span>
-          {showMore ? null : <AgentLogoStack providers={available} acp={acpAllowed} />}
-          <ChevronDownIcon className="ml-auto size-4 text-muted-foreground group-data-panel-open:rotate-180" />
-        </CollapsibleTrigger>
-        <CollapsiblePanel>
-          <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
-            {available.map((provider) => (
-              <AgentRow
-                key={provider.instanceId}
-                provider={provider}
-                state={stateOf(provider)}
-                compact
-                action={actionFor(provider)}
-              />
-            ))}
-          </div>
-          {acpAllowed ? (
-            <div className="flex min-h-9 items-center gap-3">
-              <RowIcon>
-                <ACPRegistryIcon className="size-4" />
-              </RowIcon>
-              <span className="min-w-0 flex-1 text-sm text-muted-foreground">
-                <T>More agents in the ACP Registry</T>
-              </span>
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={!canManageProviders}
-                onClick={() => setAddingProvider(true)}
-              >
-                <T>Browse</T>
-              </Button>
-            </div>
-          ) : null}
-        </CollapsiblePanel>
-      </Collapsible>
-      {codexSetupProvider !== null && serverConfig !== null ? (
-        <div key={codexSetupProvider.instanceId} ref={revealOnMount} className="mt-2">
-          <OnboardingCodexSetup
-            environmentId={environmentId}
-            provider={codexSetupProvider}
-            serverConfig={serverConfig}
-            onUseCliChange={(useCli) =>
-              setCliTerminalFor(useCli ? codexSetupProvider.instanceId : null)
-            }
-          />
-        </div>
-      ) : null}
-      {isPrimary ? <CliPathSetup /> : null}
-      {terminalSession !== null ? (
-        <AgentInstallTerminal
-          key={`${terminalSession.environmentId}:${terminalSession.providerInstanceId}:${terminalSession.driver}`}
-          session={terminalSession}
-          onCommandFinished={() =>
-            void refreshProviders({
-              environmentId,
-              input: { instanceId: terminalSession.providerInstanceId },
-            })
-          }
-          onClose={() => {
-            setTerminalSession(null);
-            void refreshProviders({ environmentId, input: {} });
-          }}
-        />
-      ) : null}
-      {addingProvider ? (
-        <AddProviderInstanceDialog
-          open
-          environmentId={environmentId}
-          environmentLabel={label}
-          showMoreProviders
-          onOpenChange={setAddingProvider}
-          onCreated={(_instanceId, driver) => {
-            void refreshProviders({ environmentId, input: {} });
-            // A new Claude Code, Codex, or Pi instance can bring more history to import.
-            if (isImportSource(driver)) onImportSourceEnabled();
-          }}
-        />
-      ) : null}
-    </WelcomeSection>
-  );
-}
-
-// A quiet preview of what the fold holds; the names are inside it.
-function AgentLogoStack({
-  providers,
-  acp,
-}: {
-  readonly providers: ReadonlyArray<ServerProvider>;
-  readonly acp: boolean;
-}) {
-  if (providers.length === 0 && !acp) return null;
-  return (
-    <span className="flex items-center gap-2 opacity-60 grayscale" aria-hidden>
-      {providers.slice(0, 6).map((provider) => (
-        <ProviderInstanceIcon
-          key={provider.instanceId}
-          driverKind={provider.driver}
-          displayName={agentName(provider)}
-          iconClassName="size-3.5"
-        />
-      ))}
-      {acp ? <ACPRegistryIcon className="size-3.5" /> : null}
-    </span>
-  );
-}
 
 /** Asks before reading agent history: one click finds projects and can also allow usage stats. */
 function FindProjectsSection({
@@ -825,7 +367,8 @@ function FindProjectsSection({
   const gt = useGT();
   const { label: importSourcesLabel, count: importSourceCount } =
     useImportSourcesLabel(environmentId);
-  const { providers, serverConfig } = useWelcomeAgents(environmentId);
+  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
+  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const persistProviderInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
   const [includeUsage, setIncludeUsage] = useState(true);
   const usageCheckboxId = `welcome-usage-access-${environmentId}`;
@@ -1076,497 +619,6 @@ function ProjectsSection({
         <p className="pt-1 pl-8 text-sm text-destructive">{m(visibleImportError)}</p>
       ) : null}
     </WelcomeSection>
-  );
-}
-
-function PhoneSection({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  const gt = useGT();
-  const [open, setOpen] = useState(false);
-  return (
-    <WelcomeSection title={gt("Phone")}>
-      <Collapsible open={open} onOpenChange={setOpen}>
-        <div className="flex min-h-10 items-center gap-3 py-1">
-          <RowIcon>
-            <SmartphoneIcon className="size-4" />
-          </RowIcon>
-          <span className="min-w-0 flex-1 text-sm font-medium text-foreground">
-            <T>Use Friday on your phone</T>
-          </span>
-          <CollapsibleTrigger render={<Button variant="ghost-muted" size="xs" />}>
-            {open ? gt("Hide") : gt("Set up")}
-            <ChevronDownIcon className={cn("size-3.5", open && "rotate-180")} />
-          </CollapsibleTrigger>
-        </div>
-        <CollapsiblePanel>
-          <div className="flex items-center gap-8 pt-2 pb-3 pl-8">
-            <ol className="min-w-0 flex-1 space-y-5">
-              <PhoneStep step={1}>
-                <p className="text-sm text-foreground">
-                  <T>Scan with your phone to get the app.</T>
-                </p>
-              </PhoneStep>
-              <PhoneStep step={2}>
-                <PhoneConnectLink environmentId={environmentId} />
-              </PhoneStep>
-            </ol>
-            {/* One code for both stores: the link opens the store that matches the phone. */}
-            <div className="shrink-0 rounded-lg bg-white p-1.5">
-              <QRCodeSvg
-                value={MOBILE_APP_URL}
-                size={124}
-                level="M"
-                marginSize={2}
-                title={gt("Friday app for iPhone and Android")}
-              />
-            </div>
-          </div>
-        </CollapsiblePanel>
-      </Collapsible>
-    </WelcomeSection>
-  );
-}
-
-function PhoneStep({ step, children }: { readonly step: number; readonly children: ReactNode }) {
-  return (
-    <li className="flex gap-3">
-      <span className="w-3 shrink-0 text-sm text-muted-foreground tabular-nums">{step}</span>
-      <div className="flex min-w-0 flex-col items-start gap-2">{children}</div>
-    </li>
-  );
-}
-
-function PhoneConnectLink({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  const { isLoaded, isSignedIn, userId } = useAuth({ treatPendingAsSignedOut: false });
-  const gt = useGT();
-  const loadFailed = useClerkLoadFailed();
-  const { openAuthPrompt } = useT3ConnectAuthPrompt();
-  const linkState = useCloudLinkState(environmentId);
-  const refreshLinkState = useEffectEvent(linkState.refresh);
-  // The server rechecks the tunnel every 30 s; read its latest result while this panel is open.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 30 s interval that refreshes the cloud link reachability while mounted
-  useEffect(() => {
-    const interval = window.setInterval(() => refreshLinkState(), 30_000);
-    return () => window.clearInterval(interval);
-  }, []);
-  const link = linkState.data;
-  // The phone reaches this computer through its tunnel; older servers leave that flag out.
-  const shared =
-    link !== null &&
-    link.linked &&
-    link.linkRevoked !== true &&
-    link.cloudUserId === userId &&
-    link.managedTunnelActive !== false;
-  // The server checks the tunnel on its own; until it has, the result is unknown.
-  const reachability = shared ? link.reachability?.status : undefined;
-  const settingsLink = (label: string) => (
-    <Button variant="outline" size="xs" render={<Link to="/settings/network" />}>
-      {label}
-    </Button>
-  );
-  if (isSignedIn && link === null && linkState.isPending) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        <T>Checking T3 Connect…</T>
-      </p>
-    );
-  }
-  if (isSignedIn && linkState.error !== null) {
-    return (
-      <>
-        <p className="text-sm text-foreground">
-          <T>Could not check T3 Connect.</T>
-        </p>
-        {settingsLink(gt("Check T3 Connect"))}
-      </>
-    );
-  }
-  if (isSignedIn && reachability === "reachable") {
-    return (
-      <p className="flex gap-1.5 text-sm text-foreground">
-        <CheckIcon className="mt-0.5 size-4 shrink-0 text-success-foreground" />
-        <T>Your phone can reach this computer. Sign in to the app with the same account.</T>
-      </p>
-    );
-  }
-  if (isSignedIn && shared && reachability === undefined) {
-    return (
-      <p className="text-sm text-foreground">
-        <T>T3 Connect is on for this computer. Sign in to the app with the same account.</T>
-      </p>
-    );
-  }
-  if (isSignedIn) {
-    // Signing in alone does not share this computer, for example after "Not now".
-    return (
-      <>
-        <p className="text-sm text-foreground">
-          {shared
-            ? gt("T3 Connect is on, but the app cannot reach this computer.")
-            : gt("Signed in. Share this computer so the app can reach it.")}
-        </p>
-        {settingsLink(shared ? gt("Check T3 Connect") : gt("Set up T3 Connect"))}
-      </>
-    );
-  }
-  return (
-    <>
-      <p className="text-sm text-foreground">
-        <T>Sign in to T3 Connect here, then in the app with the same account.</T>
-      </p>
-      {loadFailed ? (
-        <Button variant="outline" size="xs" onClick={retryClerkLoad}>
-          <T>Retry sign-in</T>
-        </Button>
-      ) : (
-        <Button variant="outline" size="xs" disabled={!isLoaded} onClick={openAuthPrompt}>
-          <T>Sign in to T3 Connect</T>
-        </Button>
-      )}
-    </>
-  );
-}
-
-// The ChatGPT card and the CLI card stay one card, so either choice can be undone here.
-function OnboardingCodexSetup({
-  environmentId,
-  provider,
-  serverConfig,
-  onUseCliChange,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly provider: ServerProvider;
-  readonly serverConfig: ServerConfig;
-  // True asks for the CLI's install or sign-in terminal once Codex has checked the CLI.
-  readonly onUseCliChange: (useCli: boolean) => void;
-}) {
-  const gt = useGT();
-  const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
-  const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
-  const persistProviderInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
-  const instanceId = provider.instanceId;
-  const instance = serverConfig.settings.providerInstances[instanceId] ?? {
-    driver: provider.driver,
-    config: {},
-  };
-  const config =
-    instance.config !== null && typeof instance.config === "object" ? instance.config : {};
-  const mode = readCodexSetupMode(config);
-  const changeMode = (setupMode: "managed" | "existing") => {
-    // "Use existing CLI" also opens a terminal to install or sign in to the CLI.
-    onUseCliChange(setupMode === "existing");
-    const unchanged = mode === setupMode && provider.enabled;
-    if (unchanged || !readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
-    // One-instance upsert keeps a provider another client added in the meantime.
-    void persistProviderInstance({
-      operation: "upsert",
-      instanceId,
-      instance: { ...instance, enabled: true, config: { ...config, enabled: true, setupMode } },
-    }).then((result) => {
-      if (result._tag === "Failure") {
-        onUseCliChange(false);
-        if (!isAtomCommandInterrupted(result)) {
-          const cause = squashAtomCommandFailure(result);
-          toastManager.add({
-            type: "error",
-            title: gt("Could not save Codex setup"),
-            ...(cause instanceof Error ? { description: cause.message } : {}),
-          });
-        }
-      }
-    });
-  };
-  return (
-    <CodexSetupSection
-      presentation="onboarding"
-      environmentId={environmentId}
-      instanceId={instanceId}
-      provider={provider}
-      mode={mode}
-      enabled={provider.enabled}
-      readOnly={!canManageProviders}
-      existingCliDisabled={!canOperateTerminal}
-      displayName={agentName(provider)}
-      onModeChange={changeMode}
-    />
-  );
-}
-
-function TerminalAction({
-  name,
-  signIn,
-  disabled,
-  onClick,
-}: {
-  readonly name: string;
-  readonly signIn: boolean;
-  readonly disabled: boolean;
-  readonly onClick: () => void;
-}) {
-  const gt = useGT();
-  const label = signIn ? gt("Sign in") : gt("Install");
-  return (
-    <Button
-      size="xs"
-      variant="outline"
-      aria-label={gt("{action}: {agent}", { action: label, agent: name })}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      <TerminalIcon className="size-3.5" />
-      {label}
-    </Button>
-  );
-}
-
-function AgentRow({
-  provider,
-  state,
-  action,
-  compact = false,
-}: {
-  readonly provider: ServerProvider;
-  readonly state: ReturnType<typeof welcomeAgentState>;
-  readonly action?: ReactNode;
-  // A row in the "Add more agents" grid: the button carries the state, so no detail line.
-  readonly compact?: boolean;
-}) {
-  const name = agentName(provider);
-  const gt = useGT();
-  const messages = useMessages();
-  // Claude Code and Codex tiles show Install or Set up; other agents that are on say why not.
-  const brokenMessage = isBrokenVersion(provider)
-    ? (provider.compatibilityAdvisory?.message ?? null)
-    : null;
-  const detail =
-    state === "install"
-      ? isInstallableDriver(provider.driver)
-        ? null
-        : gt("Not installed")
-      : compact || state === "ready" || state === "checking"
-        ? null
-        : state === "attention"
-          ? (provider.unavailableReason ??
-            brokenMessage ??
-            provider.message ??
-            getProviderSummary(provider, messages).headline)
-          : (brokenMessage ?? getProviderSummary(provider, messages).headline);
-  return (
-    <div className={cn("flex items-center gap-3", compact ? "min-h-9" : "min-h-10 py-1")}>
-      <RowIcon>
-        <ProviderInstanceIcon
-          driverKind={provider.driver}
-          displayName={name}
-          iconClassName={compact ? "size-4" : "size-[18px]"}
-        />
-      </RowIcon>
-      <div className="min-w-0 flex-1">
-        <span className={cn("block truncate text-sm text-foreground", !compact && "font-medium")}>
-          {name}
-        </span>
-        {detail ? (
-          <p className="line-clamp-2 text-xs leading-relaxed break-words text-muted-foreground">
-            {detail}
-          </p>
-        ) : null}
-      </div>
-      <div className="shrink-0">
-        {state === "ready" ? (
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-success-foreground">
-            <CheckIcon className="size-3.5" />
-            <T context="agent status">Ready</T>
-          </span>
-        ) : state === "checking" ? (
-          <span className="text-xs text-muted-foreground">
-            <T>Checking…</T>
-          </span>
-        ) : (
-          action
-        )}
-      </div>
-    </div>
-  );
-}
-
-function AgentInstallTerminal({
-  session,
-  onCommandFinished,
-  onClose,
-}: {
-  readonly session: AgentTerminalSession;
-  readonly onCommandFinished: () => void;
-  readonly onClose: () => void;
-}) {
-  const { command, cwd, driver, environmentId, keybindings, providerInstanceId } = session;
-  const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
-  const gt = useGT();
-  const [advancedTypography] = useLocalStorage(
-    TYPOGRAPHY_ADVANCED_STORAGE_KEY,
-    false,
-    Schema.Boolean,
-  );
-  const openTerminal = useAtomCommand(terminalEnvironment.open, { reportFailure: false });
-  const writeTerminal = useAtomCommand(terminalEnvironment.write, { reportFailure: false });
-  const closeTerminal = useAtomCommand(terminalEnvironment.close, { reportFailure: false });
-  const setupQueueRef = useRef(Promise.resolve());
-  const setupGenerationRef = useRef(0);
-  const activeSetupGenerationRef = useRef<number | null>(null);
-  const [terminalId] = useState(() => `onboarding-${driver}-${randomUUID()}`);
-  const threadRef = scopeThreadRef(environmentId, AGENT_ONBOARDING_THREAD_ID);
-  const [setupAttempt, setSetupAttempt] = useState(0);
-  const [setupState, setSetupState] = useState<
-    "preparing" | "ready" | "openFailed" | "writeFailed"
-  >("preparing");
-  const terminalReady = setupState === "ready" || setupState === "writeFailed";
-  const commandRunning = useThreadRunningTerminalIds({
-    environmentId,
-    threadId: AGENT_ONBOARDING_THREAD_ID,
-  }).includes(terminalId);
-  const commandStartedRef = useRef(false);
-  const handleCommandFinished = useEffectEvent(onCommandFinished);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the shell stays open after an install or sign-in, so its command exiting is the only signal to check the agent again
-  useEffect(() => {
-    if (commandRunning) {
-      commandStartedRef.current = true;
-    } else if (commandStartedRef.current) {
-      commandStartedRef.current = false;
-      handleCommandFinished();
-    }
-  }, [commandRunning]);
-
-  // StrictMode can finish a cancelled open after replacement setup; it must not close or pre-type into that
-  // session.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the setup PTY, types the command into it, and closes it on cleanup
-  useEffect(() => {
-    const generation = setupGenerationRef.current + 1;
-    setupGenerationRef.current = generation;
-    activeSetupGenerationRef.current = generation;
-    // oxlint-disable-next-line react/set-state-in-effect -- A retry or a new command reopens the terminal, which shows as preparing until the open settles.
-    setSetupState("preparing");
-
-    setupQueueRef.current = setupQueueRef.current.then(async () => {
-      if (activeSetupGenerationRef.current !== generation) return;
-      if (!readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
-        setSetupState("openFailed");
-        return;
-      }
-      const opened = await openTerminal({
-        environmentId,
-        input: {
-          threadId: AGENT_ONBOARDING_THREAD_ID,
-          terminalId,
-          cwd,
-          providerInstanceId,
-        },
-      });
-      if (opened._tag !== "Success") {
-        if (activeSetupGenerationRef.current === generation) setSetupState("openFailed");
-        return;
-      }
-
-      if (activeSetupGenerationRef.current !== generation) return;
-      if (!readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
-        setSetupState("writeFailed");
-        return;
-      }
-
-      const wrote = await writeTerminal({
-        environmentId,
-        input: { threadId: AGENT_ONBOARDING_THREAD_ID, terminalId, data: command },
-      });
-      if (activeSetupGenerationRef.current !== generation) return;
-      setSetupState(wrote._tag === "Success" ? "ready" : "writeFailed");
-    });
-
-    // Revocation leaves the PTY running; close only while terminal access remains.
-    return () => {
-      if (activeSetupGenerationRef.current === generation) {
-        activeSetupGenerationRef.current = null;
-      }
-      setupQueueRef.current = setupQueueRef.current.then(async () => {
-        if (!readEnvironmentScope(environmentId, AuthTerminalOperateScope)) return;
-        await closeTerminal({
-          environmentId,
-          input: { threadId: AGENT_ONBOARDING_THREAD_ID, terminalId, deleteHistory: true },
-        });
-      });
-    };
-  }, [
-    closeTerminal,
-    command,
-    cwd,
-    environmentId,
-    openTerminal,
-    providerInstanceId,
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Retry bumps setupAttempt to open the terminal again.
-    setupAttempt,
-    terminalId,
-    writeTerminal,
-  ]);
-
-  return (
-    <div
-      data-thread-terminal-drawer
-      className="mt-4 overflow-hidden rounded-lg border border-border/70 bg-background text-foreground"
-    >
-      <div className="flex items-center justify-between border-b border-border/60 bg-background/60 px-3 py-1.5">
-        <span className="text-2xs font-medium text-muted-foreground">
-          {!canOperateTerminal ? (
-            gt("This connection cannot control terminals.")
-          ) : setupState === "writeFailed" ? (
-            <T>
-              Run{" "}
-              <code className="rounded bg-muted px-1 font-mono">
-                <Var>{command}</Var>
-              </code>{" "}
-              in this terminal.
-            </T>
-          ) : setupState === "ready" ? (
-            gt("Review the command, then press Enter to run it.")
-          ) : setupState === "openFailed" ? (
-            gt("Could not open the setup terminal.")
-          ) : (
-            gt("Preparing command...")
-          )}
-        </span>
-        <div className="flex items-center gap-1">
-          {setupState === "openFailed" ? (
-            <Button
-              size="xs"
-              variant="ghost"
-              disabled={!canOperateTerminal}
-              onClick={() => {
-                if (readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
-                  setSetupAttempt((value) => value + 1);
-                }
-              }}
-            >
-              <T>Retry</T>
-            </Button>
-          ) : null}
-          <Button size="xs" variant="ghost-muted" onClick={onClose}>
-            <T>Close</T>
-          </Button>
-        </div>
-      </div>
-      <div className="h-64">
-        {terminalReady ? (
-          <TerminalViewport
-            threadRef={threadRef}
-            threadId={AGENT_ONBOARDING_THREAD_ID}
-            terminalId={terminalId}
-            terminalLabel={gt("Install {agent}", { agent: driver })}
-            cwd={cwd}
-            providerInstanceId={providerInstanceId}
-            advancedTypography={advancedTypography}
-            onSessionExited={onClose}
-            autoFocus
-            visible
-            keybindings={keybindings}
-          />
-        ) : null}
-      </div>
-    </div>
   );
 }
 
@@ -2102,37 +1154,5 @@ function ImportRowMeta({
       <span className="text-right">{threadCount}</span>
       <span className="text-right whitespace-nowrap">{age}</span>
     </span>
-  );
-}
-
-/** The desktop app links `t3` on a fresh install; this puts its folder on PATH when it is not. */
-function CliPathSetup() {
-  const { state, busy, run } = useDesktopCliCommand();
-  const setup = state?.pathSetup;
-  if (!setup) return null;
-  return (
-    <div className="flex min-h-10 items-center gap-3">
-      <RowIcon>
-        <TerminalIcon className="size-4" />
-      </RowIcon>
-      <p className="min-w-0 flex-1 text-sm text-muted-foreground">
-        {setup.added ? (
-          <T>
-            Added to <Var>{setup.file}</Var>. Open a new terminal to use{" "}
-            <code className="font-mono">t3</code>.
-          </T>
-        ) : (
-          <T>
-            Use <code className="font-mono">t3</code> from any terminal. Adds one line to{" "}
-            <Var>{setup.file}</Var>.
-          </T>
-        )}
-      </p>
-      {setup.added ? null : (
-        <Button size="xs" variant="outline" disabled={busy} onClick={() => run("addToPath")}>
-          <T>Add to PATH</T>
-        </Button>
-      )}
-    </div>
   );
 }

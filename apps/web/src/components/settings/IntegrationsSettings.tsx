@@ -3,7 +3,6 @@ import { DeviceHostUpdates } from "../device/DeviceHostUpdates";
 import { DeviceToolVersions } from "../device/DeviceToolVersions";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { ScopedSwitch } from "./ScopedSwitch";
-import { DeviceSourcesSettings } from "./DeviceSourcesSettings";
 import {
   AuthSettingsWriteScope,
   BrowserImportFailureReason,
@@ -330,7 +329,6 @@ const rotateViewport = (
 });
 
 function BrowserViewportSetting({ disabled }: { readonly disabled: boolean }) {
-  const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const m = useMessages();
   const viewport = useClientSettings((settings) => settings.browserDefaultViewport);
@@ -880,23 +878,15 @@ function DeviceIntegrationSettings() {
   const connected = selected?.connection.phase === "connected" && selected.serverConfig !== null;
   const environmentId = connected ? selected.environmentId : null;
 
-  const { state } = useDeviceState(environmentId);
-
   return (
-    <>
-      <SettingsSection id="devices" title={gt("Devices")}>
-        <DeviceIntegrationControls
-          key={`${environmentId}:${JSON.stringify(search)}`}
-          environmentId={environmentId}
-          enabled={settings.enableDeviceSupport}
-          agentAccessEnabled={settings.enableAgentDeviceAccess}
-        />
-      </SettingsSection>
-      <DeviceSourcesSettings
-        supportsEas={state.supportsEasHosts === true}
-        supportsSimlock={state.supportsSimlockHosts === true}
+    <SettingsSection id="devices" title={gt("Devices")}>
+      <DeviceIntegrationControls
+        key={`${environmentId}:${JSON.stringify(search)}`}
+        environmentId={environmentId}
+        enabled={settings.enableDeviceSupport}
+        agentAccessEnabled={settings.enableAgentDeviceAccess}
       />
-    </>
+    </SettingsSection>
   );
 }
 
@@ -909,7 +899,6 @@ function DeviceIntegrationControls({
   enabled: boolean;
   agentAccessEnabled: boolean;
 }) {
-  const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const canConfigure = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const { state, loaded } = useDeviceState(environmentId);
@@ -1020,7 +1009,7 @@ function DeviceIntegrationControls({
   return (
     <>
       <SettingsRow
-        {...searchableSetting("device-hub")}
+        title={gt("Use devices")}
         serverScoped
         settingKeys={["enableDeviceSupport"]}
         description={
@@ -1059,7 +1048,7 @@ function DeviceIntegrationControls({
         }
       />
       <SettingsRow
-        {...searchableSetting("agent-device-access")}
+        title={gt("Agents can use devices")}
         serverScoped
         settingKeys={["enableAgentDeviceAccess"]}
         description={

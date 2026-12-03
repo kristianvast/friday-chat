@@ -1,4 +1,3 @@
-import type { getClerkInstance } from "@clerk/expo";
 import {
   createCloudAccountService,
   ManagedRelay,
@@ -27,7 +26,13 @@ import { removeCloudEnvironments } from "./cloud-drafts";
 import { clearConnectOnboardingRequest, requestConnectOnboarding } from "./connectOnboarding";
 import { resolveRelayClerkTokenOptions } from "./publicConfig";
 
-type ClerkInstance = ReturnType<typeof getClerkInstance>;
+interface ClerkInstance {
+  readonly user?: { readonly id?: string | null } | null;
+  readonly session?: {
+    readonly getToken: (options?: { readonly template?: string }) => Promise<string | null>;
+  } | null;
+  readonly addListener: (listener: () => void) => () => void;
+}
 
 export function deactivateCloudRelayAccount(): void {
   setAgentAwarenessRelayTokenProvider(null);

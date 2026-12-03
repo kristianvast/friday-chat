@@ -81,8 +81,10 @@ export function isProviderInstancePickerReady(entry: ProviderInstanceEntry): boo
   );
 }
 
+const VISIBLE_AGENT_DRIVERS: ReadonlySet<string> = new Set(["omo", "pi"]);
+
 export function isProviderInstancePickerVisible(entry: ProviderInstanceEntry): boolean {
-  return entry.enabled;
+  return entry.enabled && VISIBLE_AGENT_DRIVERS.has(entry.driverKind);
 }
 
 export function deriveProviderInstanceEntries(

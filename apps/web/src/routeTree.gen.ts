@@ -10,11 +10,6 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as WelcomeRouteImport } from './routes/welcome'
-import { Route as PairRouteImport } from './routes/pair'
-import { Route as GuestRouteImport } from './routes/guest'
-import { Route as ConnectAgentRouteImport } from './routes/connect-agent'
-import { Route as ConnectRouteImport } from './routes/connect'
-import { Route as ApproveAgentRouteImport } from './routes/approve-agent'
 import { Route as ChatRouteImport } from './routes/_chat'
 import { Route as ChatIndexRouteImport } from './routes/_chat.index'
 import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$projectKey'
@@ -32,14 +27,12 @@ import { Route as ChatSettingsScheduledTasksRouteImport } from './routes/_chat.s
 import { Route as ChatSettingsRuntimeRouteImport } from './routes/_chat.settings.runtime'
 import { Route as ChatSettingsProvidersRouteImport } from './routes/_chat.settings.providers'
 import { Route as ChatSettingsOpenSourceLicensesRouteImport } from './routes/_chat.settings.open-source-licenses'
-import { Route as ChatSettingsNetworkRouteImport } from './routes/_chat.settings.network'
 import { Route as ChatSettingsModelsRouteImport } from './routes/_chat.settings.models'
 import { Route as ChatSettingsMemoryRouteImport } from './routes/_chat.settings.memory'
 import { Route as ChatSettingsKeybindingsRouteImport } from './routes/_chat.settings.keybindings'
 import { Route as ChatSettingsIntegrationsRouteImport } from './routes/_chat.settings.integrations'
 import { Route as ChatSettingsGeneralRouteImport } from './routes/_chat.settings.general'
 import { Route as ChatSettingsDiagnosticsRouteImport } from './routes/_chat.settings.diagnostics'
-import { Route as ChatSettingsConnectionsRouteImport } from './routes/_chat.settings.connections'
 import { Route as ChatSettingsAppearanceRouteImport } from './routes/_chat.settings.appearance'
 import { Route as ChatSettingsAboutRouteImport } from './routes/_chat.settings.about'
 import { Route as ChatSettingsSplatRouteImport } from './routes/_chat.settings.$'
@@ -50,31 +43,6 @@ import { Route as ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRou
 const WelcomeRoute = WelcomeRouteImport.update({
   id: '/welcome',
   path: '/welcome',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PairRoute = PairRouteImport.update({
-  id: '/pair',
-  path: '/pair',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const GuestRoute = GuestRouteImport.update({
-  id: '/guest',
-  path: '/guest',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ConnectAgentRoute = ConnectAgentRouteImport.update({
-  id: '/connect-agent',
-  path: '/connect-agent',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ConnectRoute = ConnectRouteImport.update({
-  id: '/connect',
-  path: '/connect',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApproveAgentRoute = ApproveAgentRouteImport.update({
-  id: '/approve-agent',
-  path: '/approve-agent',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ChatRoute = ChatRouteImport.update({
@@ -164,11 +132,6 @@ const ChatSettingsOpenSourceLicensesRoute =
     path: '/open-source-licenses',
     getParentRoute: () => ChatSettingsRoute,
   } as any)
-const ChatSettingsNetworkRoute = ChatSettingsNetworkRouteImport.update({
-  id: '/network',
-  path: '/network',
-  getParentRoute: () => ChatSettingsRoute,
-} as any)
 const ChatSettingsModelsRoute = ChatSettingsModelsRouteImport.update({
   id: '/models',
   path: '/models',
@@ -198,11 +161,6 @@ const ChatSettingsGeneralRoute = ChatSettingsGeneralRouteImport.update({
 const ChatSettingsDiagnosticsRoute = ChatSettingsDiagnosticsRouteImport.update({
   id: '/diagnostics',
   path: '/diagnostics',
-  getParentRoute: () => ChatSettingsRoute,
-} as any)
-const ChatSettingsConnectionsRoute = ChatSettingsConnectionsRouteImport.update({
-  id: '/connections',
-  path: '/connections',
   getParentRoute: () => ChatSettingsRoute,
 } as any)
 const ChatSettingsAppearanceRoute = ChatSettingsAppearanceRouteImport.update({
@@ -242,11 +200,6 @@ const ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof ChatIndexRoute
-  '/approve-agent': typeof ApproveAgentRoute
-  '/connect': typeof ConnectRoute
-  '/connect-agent': typeof ConnectAgentRoute
-  '/guest': typeof GuestRoute
-  '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/issues': typeof ChatIssuesRoute
   '/new': typeof ChatNewRoute
@@ -260,14 +213,12 @@ export interface FileRoutesByFullPath {
   '/settings/$': typeof ChatSettingsSplatRoute
   '/settings/about': typeof ChatSettingsAboutRoute
   '/settings/appearance': typeof ChatSettingsAppearanceRoute
-  '/settings/connections': typeof ChatSettingsConnectionsRoute
   '/settings/diagnostics': typeof ChatSettingsDiagnosticsRoute
   '/settings/general': typeof ChatSettingsGeneralRoute
   '/settings/integrations': typeof ChatSettingsIntegrationsRoute
   '/settings/keybindings': typeof ChatSettingsKeybindingsRoute
   '/settings/memory': typeof ChatSettingsMemoryRoute
   '/settings/models': typeof ChatSettingsModelsRoute
-  '/settings/network': typeof ChatSettingsNetworkRoute
   '/settings/open-source-licenses': typeof ChatSettingsOpenSourceLicensesRoute
   '/settings/providers': typeof ChatSettingsProvidersRoute
   '/settings/runtime': typeof ChatSettingsRuntimeRoute
@@ -279,11 +230,6 @@ export interface FileRoutesByFullPath {
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
 export interface FileRoutesByTo {
-  '/approve-agent': typeof ApproveAgentRoute
-  '/connect': typeof ConnectRoute
-  '/connect-agent': typeof ConnectAgentRoute
-  '/guest': typeof GuestRoute
-  '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/issues': typeof ChatIssuesRoute
   '/new': typeof ChatNewRoute
@@ -298,14 +244,12 @@ export interface FileRoutesByTo {
   '/settings/$': typeof ChatSettingsSplatRoute
   '/settings/about': typeof ChatSettingsAboutRoute
   '/settings/appearance': typeof ChatSettingsAppearanceRoute
-  '/settings/connections': typeof ChatSettingsConnectionsRoute
   '/settings/diagnostics': typeof ChatSettingsDiagnosticsRoute
   '/settings/general': typeof ChatSettingsGeneralRoute
   '/settings/integrations': typeof ChatSettingsIntegrationsRoute
   '/settings/keybindings': typeof ChatSettingsKeybindingsRoute
   '/settings/memory': typeof ChatSettingsMemoryRoute
   '/settings/models': typeof ChatSettingsModelsRoute
-  '/settings/network': typeof ChatSettingsNetworkRoute
   '/settings/open-source-licenses': typeof ChatSettingsOpenSourceLicensesRoute
   '/settings/providers': typeof ChatSettingsProvidersRoute
   '/settings/runtime': typeof ChatSettingsRuntimeRoute
@@ -319,11 +263,6 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_chat': typeof ChatRouteWithChildren
-  '/approve-agent': typeof ApproveAgentRoute
-  '/connect': typeof ConnectRoute
-  '/connect-agent': typeof ConnectAgentRoute
-  '/guest': typeof GuestRoute
-  '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/_chat/issues': typeof ChatIssuesRoute
   '/_chat/new': typeof ChatNewRoute
@@ -338,14 +277,12 @@ export interface FileRoutesById {
   '/_chat/settings/$': typeof ChatSettingsSplatRoute
   '/_chat/settings/about': typeof ChatSettingsAboutRoute
   '/_chat/settings/appearance': typeof ChatSettingsAppearanceRoute
-  '/_chat/settings/connections': typeof ChatSettingsConnectionsRoute
   '/_chat/settings/diagnostics': typeof ChatSettingsDiagnosticsRoute
   '/_chat/settings/general': typeof ChatSettingsGeneralRoute
   '/_chat/settings/integrations': typeof ChatSettingsIntegrationsRoute
   '/_chat/settings/keybindings': typeof ChatSettingsKeybindingsRoute
   '/_chat/settings/memory': typeof ChatSettingsMemoryRoute
   '/_chat/settings/models': typeof ChatSettingsModelsRoute
-  '/_chat/settings/network': typeof ChatSettingsNetworkRoute
   '/_chat/settings/open-source-licenses': typeof ChatSettingsOpenSourceLicensesRoute
   '/_chat/settings/providers': typeof ChatSettingsProvidersRoute
   '/_chat/settings/runtime': typeof ChatSettingsRuntimeRoute
@@ -360,11 +297,6 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/approve-agent'
-    | '/connect'
-    | '/connect-agent'
-    | '/guest'
-    | '/pair'
     | '/welcome'
     | '/issues'
     | '/new'
@@ -378,14 +310,12 @@ export interface FileRouteTypes {
     | '/settings/$'
     | '/settings/about'
     | '/settings/appearance'
-    | '/settings/connections'
     | '/settings/diagnostics'
     | '/settings/general'
     | '/settings/integrations'
     | '/settings/keybindings'
     | '/settings/memory'
     | '/settings/models'
-    | '/settings/network'
     | '/settings/open-source-licenses'
     | '/settings/providers'
     | '/settings/runtime'
@@ -397,11 +327,6 @@ export interface FileRouteTypes {
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
   fileRoutesByTo: FileRoutesByTo
   to:
-    | '/approve-agent'
-    | '/connect'
-    | '/connect-agent'
-    | '/guest'
-    | '/pair'
     | '/welcome'
     | '/issues'
     | '/new'
@@ -416,14 +341,12 @@ export interface FileRouteTypes {
     | '/settings/$'
     | '/settings/about'
     | '/settings/appearance'
-    | '/settings/connections'
     | '/settings/diagnostics'
     | '/settings/general'
     | '/settings/integrations'
     | '/settings/keybindings'
     | '/settings/memory'
     | '/settings/models'
-    | '/settings/network'
     | '/settings/open-source-licenses'
     | '/settings/providers'
     | '/settings/runtime'
@@ -436,11 +359,6 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_chat'
-    | '/approve-agent'
-    | '/connect'
-    | '/connect-agent'
-    | '/guest'
-    | '/pair'
     | '/welcome'
     | '/_chat/issues'
     | '/_chat/new'
@@ -455,14 +373,12 @@ export interface FileRouteTypes {
     | '/_chat/settings/$'
     | '/_chat/settings/about'
     | '/_chat/settings/appearance'
-    | '/_chat/settings/connections'
     | '/_chat/settings/diagnostics'
     | '/_chat/settings/general'
     | '/_chat/settings/integrations'
     | '/_chat/settings/keybindings'
     | '/_chat/settings/memory'
     | '/_chat/settings/models'
-    | '/_chat/settings/network'
     | '/_chat/settings/open-source-licenses'
     | '/_chat/settings/providers'
     | '/_chat/settings/runtime'
@@ -476,11 +392,6 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   ChatRoute: typeof ChatRouteWithChildren
-  ApproveAgentRoute: typeof ApproveAgentRoute
-  ConnectRoute: typeof ConnectRoute
-  ConnectAgentRoute: typeof ConnectAgentRoute
-  GuestRoute: typeof GuestRoute
-  PairRoute: typeof PairRoute
   WelcomeRoute: typeof WelcomeRoute
   ProjectsProjectKeyRoute: typeof ProjectsProjectKeyRoute
   ThreadsEnvironmentIdThreadIdRoute: typeof ThreadsEnvironmentIdThreadIdRoute
@@ -493,41 +404,6 @@ declare module '@tanstack/react-router' {
       path: '/welcome'
       fullPath: '/welcome'
       preLoaderRoute: typeof WelcomeRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/pair': {
-      id: '/pair'
-      path: '/pair'
-      fullPath: '/pair'
-      preLoaderRoute: typeof PairRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/guest': {
-      id: '/guest'
-      path: '/guest'
-      fullPath: '/guest'
-      preLoaderRoute: typeof GuestRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/connect-agent': {
-      id: '/connect-agent'
-      path: '/connect-agent'
-      fullPath: '/connect-agent'
-      preLoaderRoute: typeof ConnectAgentRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/connect': {
-      id: '/connect'
-      path: '/connect'
-      fullPath: '/connect'
-      preLoaderRoute: typeof ConnectRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/approve-agent': {
-      id: '/approve-agent'
-      path: '/approve-agent'
-      fullPath: '/approve-agent'
-      preLoaderRoute: typeof ApproveAgentRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_chat': {
@@ -649,13 +525,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatSettingsOpenSourceLicensesRouteImport
       parentRoute: typeof ChatSettingsRoute
     }
-    '/_chat/settings/network': {
-      id: '/_chat/settings/network'
-      path: '/network'
-      fullPath: '/settings/network'
-      preLoaderRoute: typeof ChatSettingsNetworkRouteImport
-      parentRoute: typeof ChatSettingsRoute
-    }
     '/_chat/settings/models': {
       id: '/_chat/settings/models'
       path: '/models'
@@ -696,13 +565,6 @@ declare module '@tanstack/react-router' {
       path: '/diagnostics'
       fullPath: '/settings/diagnostics'
       preLoaderRoute: typeof ChatSettingsDiagnosticsRouteImport
-      parentRoute: typeof ChatSettingsRoute
-    }
-    '/_chat/settings/connections': {
-      id: '/_chat/settings/connections'
-      path: '/connections'
-      fullPath: '/settings/connections'
-      preLoaderRoute: typeof ChatSettingsConnectionsRouteImport
       parentRoute: typeof ChatSettingsRoute
     }
     '/_chat/settings/appearance': {
@@ -754,14 +616,12 @@ interface ChatSettingsRouteChildren {
   ChatSettingsSplatRoute: typeof ChatSettingsSplatRoute
   ChatSettingsAboutRoute: typeof ChatSettingsAboutRoute
   ChatSettingsAppearanceRoute: typeof ChatSettingsAppearanceRoute
-  ChatSettingsConnectionsRoute: typeof ChatSettingsConnectionsRoute
   ChatSettingsDiagnosticsRoute: typeof ChatSettingsDiagnosticsRoute
   ChatSettingsGeneralRoute: typeof ChatSettingsGeneralRoute
   ChatSettingsIntegrationsRoute: typeof ChatSettingsIntegrationsRoute
   ChatSettingsKeybindingsRoute: typeof ChatSettingsKeybindingsRoute
   ChatSettingsMemoryRoute: typeof ChatSettingsMemoryRoute
   ChatSettingsModelsRoute: typeof ChatSettingsModelsRoute
-  ChatSettingsNetworkRoute: typeof ChatSettingsNetworkRoute
   ChatSettingsOpenSourceLicensesRoute: typeof ChatSettingsOpenSourceLicensesRoute
   ChatSettingsProvidersRoute: typeof ChatSettingsProvidersRoute
   ChatSettingsRuntimeRoute: typeof ChatSettingsRuntimeRoute
@@ -775,14 +635,12 @@ const ChatSettingsRouteChildren: ChatSettingsRouteChildren = {
   ChatSettingsSplatRoute: ChatSettingsSplatRoute,
   ChatSettingsAboutRoute: ChatSettingsAboutRoute,
   ChatSettingsAppearanceRoute: ChatSettingsAppearanceRoute,
-  ChatSettingsConnectionsRoute: ChatSettingsConnectionsRoute,
   ChatSettingsDiagnosticsRoute: ChatSettingsDiagnosticsRoute,
   ChatSettingsGeneralRoute: ChatSettingsGeneralRoute,
   ChatSettingsIntegrationsRoute: ChatSettingsIntegrationsRoute,
   ChatSettingsKeybindingsRoute: ChatSettingsKeybindingsRoute,
   ChatSettingsMemoryRoute: ChatSettingsMemoryRoute,
   ChatSettingsModelsRoute: ChatSettingsModelsRoute,
-  ChatSettingsNetworkRoute: ChatSettingsNetworkRoute,
   ChatSettingsOpenSourceLicensesRoute: ChatSettingsOpenSourceLicensesRoute,
   ChatSettingsProvidersRoute: ChatSettingsProvidersRoute,
   ChatSettingsRuntimeRoute: ChatSettingsRuntimeRoute,
@@ -827,11 +685,6 @@ const ChatRouteWithChildren = ChatRoute._addFileChildren(ChatRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   ChatRoute: ChatRouteWithChildren,
-  ApproveAgentRoute: ApproveAgentRoute,
-  ConnectRoute: ConnectRoute,
-  ConnectAgentRoute: ConnectAgentRoute,
-  GuestRoute: GuestRoute,
-  PairRoute: PairRoute,
   WelcomeRoute: WelcomeRoute,
   ProjectsProjectKeyRoute: ProjectsProjectKeyRoute,
   ThreadsEnvironmentIdThreadIdRoute: ThreadsEnvironmentIdThreadIdRoute,

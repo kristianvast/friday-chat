@@ -26,8 +26,6 @@ export type SettingsPath =
   | "/settings/tools"
   | "/settings/memory"
   | "/settings/integrations"
-  | "/settings/connections"
-  | "/settings/network"
   | "/settings/storage"
   | "/settings/about"
   | "/settings/diagnostics"
@@ -96,8 +94,6 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/tools": msg("Add-ons"),
   "/settings/memory": msg("Memory"),
   "/settings/integrations": msg("Integrations"),
-  "/settings/connections": msg("Connections"),
-  "/settings/network": msg("Network"),
   "/settings/storage": msg("Storage"),
   "/settings/about": msg("About"),
   "/settings/diagnostics": msg("Diagnostics"),
@@ -127,12 +123,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   },
   {
     heading: msg("Workspace"),
-    paths: [
-      "/settings/integrations",
-      "/settings/connections",
-      "/settings/network",
-      "/settings/storage",
-    ],
+    paths: ["/settings/integrations", "/settings/storage"],
   },
   {
     heading: msg("About"),
@@ -1120,37 +1111,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("allow disable enable open drive preview tools sessions project override")],
   },
   {
-    id: "device-sources",
-    title: msg("Device sources"),
-    to: "/settings/connections",
-    searchTerms: [
-      msg(
-        "device hosts ssh remote mac mini identity key connection eas expo cloud simlock pool gateway local simulators",
-      ),
-    ],
-  },
-  {
-    id: "agent-device-access",
-    title: msg("Agents can use devices"),
-    to: "/settings/connections",
-    targetId: "devices",
-    searchTerms: [msg("allow simulator emulator ios android drive tools sessions")],
-  },
-  {
-    id: "device-hub",
-    title: msg("Use devices"),
-    to: "/settings/connections",
-    targetId: "devices",
-    searchTerms: [msg("device hub simulator emulator ios android install start version")],
-  },
-  {
-    id: "device-platform-support",
-    title: msg("Local simulators"),
-    to: "/settings/connections",
-    targetId: "device-sources",
-    searchTerms: [msg("simulator support xcode android studio sdk avd runtime")],
-  },
-  {
     id: "browser-profiles",
     title: msg("Browser profiles"),
     to: "/settings/integrations",
@@ -1352,150 +1312,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("tracked folders multi repo workspace code-workspace rescan add folder")],
   },
   {
-    id: "environment-icon",
-    title: msg("Environment icon"),
-    to: "/settings/network",
-    targetId: "connections-environment",
-    searchTerms: [msg("machine glyph sidebar mac mini studio laptop desktop server cloud vm")],
-  },
-  {
-    id: "local-environment",
-    title: msg("Local environment"),
-    to: "/settings/connections",
-    searchTerms: [msg("turn off on disable enable local server agents remote only restart")],
-    desktopOnly: true,
-  },
-  {
-    id: "network-access",
-    title: msg("Network access"),
-    to: "/settings/network",
-    targetId: "connections-environment",
-    searchTerms: [msg("expose backend remote pairing local machine interfaces host restart")],
-    localBackendManagementOnly: true,
-  },
-  {
-    id: "tailscale-https",
-    title: msg("Tailscale HTTPS"),
-    to: "/settings/network",
-    targetId: "connections-environment",
-    searchTerms: [msg("serve magicdns endpoint remote secure network")],
-    desktopOnly: true,
-    localBackendManagementOnly: true,
-  },
-  {
-    id: "wsl-backend",
-    title: msg("WSL backend"),
-    to: "/settings/network",
-    searchTerms: [
-      msg(
-        "windows subsystem linux distro second server projects stop windows backend restart wsl only",
-      ),
-    ],
-    desktopOnly: true,
-    windowsOnly: true,
-    localBackendManagementOnly: true,
-    wslAvailableOnly: true,
-  },
-  {
-    id: "t3-connect",
-    localEnvironmentOnly: true,
-    title: msg("T3 Connect"),
-    to: "/settings/network",
-    targetId: "connections-environment",
-    searchTerms: [msg("managed tunnel cloud other devices remote tunnels limit t3 chat")],
-    desktopOnly: true,
-    cloudOnly: true,
-  },
-  {
-    id: "mcp-url",
-    localEnvironmentOnly: true,
-    title: msg("MCP URL"),
-    to: "/settings/network",
-    targetId: "connections-environment",
-    searchTerms: [msg("outside agents chatgpt claude codex hosted bot oauth server address copy")],
-  },
-  {
-    id: "connect-device-approval",
-    title: msg("Require approval for new devices"),
-    to: "/settings/network",
-    targetId: "connections-environment",
-    searchTerms: [
-      msg("t3 connect devices approve deny trust revoke pairing code security account"),
-    ],
-    cloudOnly: true,
-    managedTunnelOnly: true,
-  },
-  {
-    id: "hold-webhooks-while-offline",
-    localEnvironmentOnly: true,
-    title: msg("Hold webhooks while offline"),
-    to: "/settings/network",
-    targetId: "connections-environment",
-    searchTerms: [msg("webhook automations offline queue mailbox t3 connect")],
-    cloudOnly: true,
-    managedTunnelOnly: true,
-  },
-  {
-    id: "publish-agent-activity",
-    localEnvironmentOnly: true,
-    title: msg("Publish agent activity"),
-    to: "/settings/network",
-    targetId: "connections-environment",
-    searchTerms: [msg("mobile push notifications live activities cloud tunnel")],
-    cloudOnly: true,
-  },
-  {
-    id: "preview-tunnel",
-    title: msg("Preview tunnel"),
-    to: "/settings/network",
-    targetId: "connections-environment",
-    searchTerms: [
-      msg("localhost loopback port forwarding open on this device browser tabs stream security"),
-    ],
-  },
-  {
-    id: "connections-environment",
-    title: msg("This machine"),
-    to: "/settings/network",
-    searchTerms: [
-      msg(
-        "connections server backend local remote access administrative permissions scope pairing links qr code authorized clients sessions revoke endpoint",
-      ),
-    ],
-  },
-  {
-    id: "linked-environments",
-    peerLinksOnly: true,
-    title: msg("Linked environments"),
-    to: "/settings/connections",
-    targetId: "linked-environments",
-    searchTerms: [msg("link peer another machine vps agents work there handoff pairing code")],
-  },
-  {
-    id: "remote-environments",
-    title: msg("Environments"),
-    to: "/settings/connections",
-    searchTerms: [msg("add pair backend host code ssh config agent tunnel saved t3 connect")],
-  },
-  {
-    id: "load-balancing",
-    title: msg("Load balancing"),
-    to: "/settings/connections",
-    searchTerms: [
-      msg(
-        "automatic machine environment resources cpu memory capacity preference weight shared projects",
-      ),
-    ],
-  },
-  {
-    id: "pull-request-routing",
-    title: msg("Pull request sharing"),
-    to: "/settings/connections",
-    searchTerms: [
-      `pull request routing trusted environments shared credentials permissions read actions source control ${SOURCE_CONTROL_HOST_LABELS}`,
-    ],
-  },
-  {
     id: "secret-providers",
     title: msg("Secret providers"),
     to: "/settings/integrations",
@@ -1531,8 +1347,6 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/tools": null,
   "/settings/memory": null,
   "/settings/integrations": "environment-defaults",
-  "/settings/connections": "connections",
-  "/settings/network": "connections",
   "/settings/storage": "project-defaults",
   "/settings/about": null,
   "/settings/diagnostics": "environment",
@@ -1554,8 +1368,10 @@ const RENAMED_SETTINGS_PATHS: Readonly<Record<string, SettingsPath>> = {
   "/settings/browser": "/settings/integrations",
   "/settings/projects": "/settings/integrations",
   "/settings/secrets": "/settings/integrations",
-  "/settings/devices": "/settings/connections",
-  "/settings/access": "/settings/network",
+  "/settings/devices": "/settings/general",
+  "/settings/access": "/settings/general",
+  "/settings/connections": "/settings/general",
+  "/settings/network": "/settings/general",
   "/settings/worktrees": "/settings/storage",
   "/settings/maintenance": "/settings/storage",
   "/settings/archived": "/settings/storage",
@@ -1570,10 +1386,8 @@ const SPLIT_SETTINGS_PATHS: ReadonlySet<string> = new Set([
 ]);
 // Section anchors that moved but are not search results themselves.
 const MOVED_SECTION_ANCHORS: Readonly<Record<string, SettingsPath>> = {
-  "authorized-clients": "/settings/network",
   "text-generation": "/settings/runtime",
   about: "/settings/about",
-  devices: "/settings/connections",
 };
 
 /** Where an old settings link now lives. Its anchor finds the page its row moved to. */

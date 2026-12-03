@@ -5,7 +5,6 @@ import {
   DiffsSettingsPanel,
   GeneralSettingsPanel,
 } from "../components/settings/SettingsPanels";
-import { SnapShotSettings } from "../components/settings/SnapShotSettings";
 import { VoiceSettingsPanel } from "../components/settings/VoiceSettingsPanel";
 import { SettingsPageContainer } from "../components/settings/settingsLayout";
 
@@ -16,7 +15,6 @@ function SettingsGeneralRoute() {
       <ChatSettingsPanel />
       <DiffsSettingsPanel />
       <VoiceSettingsPanel />
-      <SnapShotSettings />
     </SettingsPageContainer>
   );
 }

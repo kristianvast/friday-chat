@@ -246,9 +246,9 @@
             "t3-iris": "iris",
           };
           const rawTheme = storedTheme === null ? "friday" : storedTheme;
-          const isLegacyT3ChatDark = rawTheme === "t3-chat-dark";
+          const isLegacyDarkTheme = rawTheme === "t3-chat-dark";
           const rawThemeId = LEGACY_THEME_IDS[rawTheme] ?? rawTheme;
-          const legacyMode = isLegacyT3ChatDark ? "dark" : null;
+          const legacyMode = isLegacyDarkTheme ? "dark" : null;
           const rawBuiltInModes = BUILT_IN_THEME_MODES[rawThemeId] ?? null;
           const rawCustomTheme = rawBuiltInModes ? null : findCustomTheme(rawThemeId);
           const rawThemeModes =

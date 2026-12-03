@@ -34,7 +34,7 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
   {
     id: "network-access",
     title: "Network access",
-    to: "/settings/network",
+    to: "/settings/general",
     searchTerms: ["remote pairing backend"],
   },
   {
@@ -127,7 +127,7 @@ describe("searchSettings", () => {
     };
     const navGroups = settingsNavGroups(true);
     expect(navGroups).toHaveLength(4);
-    expect(navGroups.flatMap((group) => group.paths)).toHaveLength(14);
+    expect(navGroups.flatMap((group) => group.paths)).toHaveLength(12);
     for (const enabled of [false, true]) {
       const searchPaths = searchSettings(
         "1password",
@@ -168,7 +168,7 @@ describe("searchSettings", () => {
     expect(searchSettings("xyzzy")).toEqual([]);
     const contextualItems: ReadonlyArray<SettingsSearchItem> = [
       { id: "source", title: "Example", to: "/settings/integrations" },
-      { id: "access", title: "Example", to: "/settings/network" },
+      { id: "access", title: "Example", to: "/settings/general" },
     ];
     for (const query of ["ci", "md", "min", "eyik"]) {
       expect(searchSettings(query, contextualItems), query).toEqual([]);
@@ -179,11 +179,7 @@ describe("searchSettings", () => {
     expect(searchSettings("pairing remote", ITEMS).map((item) => item.id)).toEqual([
       "network-access",
     ]);
-    expect(
-      searchSettings("remote pairing")
-        .slice(0, 2)
-        .map((item) => item.id),
-    ).toEqual(["network-access", "connections-environment"]);
+    expect(searchSettings("code previews", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
   });
 
   it("hides desktop-only settings from browser search", () => {
@@ -224,31 +220,6 @@ describe("searchSettings", () => {
       "agent-feedback",
     ]);
     expect(available.map((item) => item.id).filter((id) => gatedIds.has(id))).toEqual([]);
-  });
-
-  it("finds linked environments on a remote host without local maintenance access", () => {
-    const availability = {
-      hasCloudPublicConfig: false,
-      hasEnvironment: true,
-      hasProviderSettingsEnvironment: true,
-      canManageLocalBackend: false,
-      localEnvironmentDisabled: true,
-      isWslSettingsRowVisible: false,
-      hasThreadAutoSettlement: false,
-    };
-    const results = (hasPeerLinkHost: boolean) =>
-      searchSettings(
-        "linked environments",
-        filterAvailableSettingsSearchItems({ ...availability, hasPeerLinkHost }),
-      );
-    expect(results(false).map((item) => item.id)).not.toContain("linked-environments");
-    expect(results(true)).toContainEqual(
-      expect.objectContaining({
-        id: "linked-environments",
-        to: "/settings/connections",
-        targetId: "linked-environments",
-      }),
-    );
   });
 
   it("finds the Welcome page only where a primary computer can open it", () => {
@@ -465,29 +436,24 @@ describe("movedSettingsPath", () => {
     expect(movedSettingsPath("/settings/general", "text-generation-model")).toBe(
       "/settings/runtime",
     );
-    expect(movedSettingsPath("/settings/connections", "authorized-clients")).toBe(
-      "/settings/network",
-    );
+    expect(movedSettingsPath("/settings/connections", "")).toBe("/settings/general");
     expect(movedSettingsPath("/settings/source-control", "worktree-branch-naming")).toBe(
       "/settings/storage",
     );
     expect(movedSettingsPath("/settings/appearance", "diff-color-scheme")).toBe(
       "/settings/general",
     );
-    expect(movedSettingsPath("/settings/connections", "network-access")).toBe("/settings/network");
     expect(movedSettingsPath("/settings/storage", "storage-worktrees")).toBeNull();
     expect(movedSettingsPath("/settings/maintenance", "")).toBe("/settings/storage");
-    expect(movedSettingsPath("/settings/integrations", "devices")).toBe("/settings/connections");
     expect(movedSettingsPath("/settings/beta", "")).toBe("/settings/runtime");
     expect(movedSettingsPath("/settings/providers", "")).toBe("/settings/models");
-    expect(movedSettingsPath("/settings/access", "")).toBe("/settings/network");
+    expect(movedSettingsPath("/settings/access", "")).toBe("/settings/general");
     expect(movedSettingsPath("/settings/archived", "")).toBe("/settings/storage");
   });
 
   it("leaves current pages alone", () => {
     expect(movedSettingsPath("/settings/general", "time-format")).toBeNull();
     expect(movedSettingsPath("/settings/integrations", "project-overview")).toBeNull();
-    expect(movedSettingsPath("/settings/connections", "remote-environments")).toBeNull();
     expect(movedSettingsPath("/settings/appearance", "theme")).toBeNull();
   });
 });
