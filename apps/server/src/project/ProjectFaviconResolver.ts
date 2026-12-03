@@ -1,3 +1,4 @@
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { safeDecodeURIComponent } from "@t3tools/shared/markdownLinks";
 import { characterEntities } from "character-entities";
 import { characterEntitiesLegacy } from "character-entities-legacy";
@@ -20,6 +21,43 @@ import * as T3ProjectFileLoader from "./T3ProjectFileLoader.ts";
 
 const FAVICON_CACHE_CAPACITY = 512;
 const ICON_SOURCE_SCAN_BYTES = 128 * 1024;
+// Logos often sit a few folders down (apps/web/public, site/, Assets/), so a bounded search for
+// usual names runs after every fixed spot misses: the shallowest hit wins, then the earlier name.
+const NESTED_ICON_NAMES = [
+  "favicon.svg",
+  "favicon.png",
+  "favicon.ico",
+  "apple-touch-icon.png",
+  "appicon.png",
+  "appicon.svg",
+  "appicon.icns",
+  "app-icon.png",
+  "app-icon.svg",
+  "icon.svg",
+  "icon.png",
+  "icon.icns",
+  "logo.svg",
+  "logo.png",
+] as const;
+const NESTED_ICON_DEPTH = 3;
+const NESTED_ICON_FOLDER_LIMIT = 200;
+const NESTED_ICON_SKIPPED_FOLDERS = new Set([
+  "node_modules",
+  "dist",
+  "build",
+  "out",
+  "output",
+  "release",
+  "target",
+  "vendor",
+  "coverage",
+  "tmp",
+  "temp",
+  "DerivedData",
+  "Pods",
+  "venv",
+  "__pycache__",
+]);
 const FAVICON_POSITIVE_CACHE_TTL = Duration.minutes(10);
 const FAVICON_NEGATIVE_CACHE_TTL = Duration.minutes(1);
 
@@ -249,6 +287,7 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
   const projectFileLoader = yield* T3ProjectFileLoader.T3ProjectFileLoader;
+  const homeDirectory = path.resolve(yield* HostProcess.HomeDirectory);
 
   const resolveIconHref = (href: string, sourceFile: string): ReadonlyArray<string> => {
     // `data:`, `https:` and `//host` icons name no project file, and a long data URL fails `stat`.
@@ -372,6 +411,52 @@ export const make = Effect.gen(function* () {
     return yield* findExistingFile(projectCwd, candidates, "workspace");
   });
 
+  const findNestedIcon = Effect.fn("ProjectFaviconResolver.findNestedIcon")(function* (
+    projectCwd: string,
+  ) {
+    // A home folder holds many projects, so a logo found inside it belongs to one of them.
+    if (path.resolve(projectCwd) === homeDirectory) return null;
+    const typeOf = (filePath: string) =>
+      fileSystem.stat(filePath).pipe(
+        Effect.map((info) => info.type),
+        Effect.orElseSucceed(() => null),
+      );
+    let folders = [projectCwd];
+    let visited = 0;
+    for (let depth = 0; depth <= NESTED_ICON_DEPTH && folders.length > 0; depth++) {
+      const deeper: Array<string> = [];
+      let best: { readonly rank: number; readonly path: string } | null = null;
+      for (const folder of folders) {
+        if (visited >= NESTED_ICON_FOLDER_LIMIT) break;
+        visited++;
+        const names = yield* fileSystem
+          .readDirectory(folder)
+          .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+        for (const name of names.toSorted()) {
+          const entry = path.join(folder, name);
+          const rank = (NESTED_ICON_NAMES as ReadonlyArray<string>).indexOf(name.toLowerCase());
+          if (rank >= 0) {
+            if ((best === null || rank < best.rank) && (yield* typeOf(entry)) === "File") {
+              best = { rank, path: entry };
+            }
+            continue;
+          }
+          if (
+            depth < NESTED_ICON_DEPTH &&
+            !name.startsWith(".") &&
+            !NESTED_ICON_SKIPPED_FOLDERS.has(name) &&
+            (yield* typeOf(entry)) === "Directory"
+          ) {
+            deeper.push(entry);
+          }
+        }
+      }
+      if (best !== null) return best.path;
+      folders = deeper;
+    }
+    return null;
+  });
+
   // Probe concurrently but join in list order so lower-ranked probes cannot delay a hit.
   // A failure surfaces only if no earlier probe found a file; scope exit interrupts remaining probes.
   const firstInOrder = Effect.fn("ProjectFaviconResolver.firstInOrder")(function* <A>(
@@ -435,7 +520,12 @@ export const make = Effect.gen(function* () {
       return sourceDeclared;
     }
 
-    return yield* findExistingFile(projectCwd, FALLBACK_FAVICON_CANDIDATES, "workspace");
+    const fallback = yield* findExistingFile(projectCwd, FALLBACK_FAVICON_CANDIDATES, "workspace");
+    if (fallback) {
+      return fallback;
+    }
+
+    return yield* findNestedIcon(projectCwd);
   });
 
   const faviconCache = yield* Cache.makeWith<string, string | null, ProjectFaviconResolutionError>(

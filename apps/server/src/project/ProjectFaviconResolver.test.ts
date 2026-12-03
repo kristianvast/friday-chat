@@ -5,6 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import { TestClock } from "effect/testing";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as ProjectFaviconResolver from "./ProjectFaviconResolver.ts";
@@ -100,6 +101,59 @@ it.layer(layerTest)("ProjectFaviconResolverLive", (it) => {
         yield* Effect.exit(resolver.resolvePath(cwd));
         yield* Effect.exit(resolver.resolvePath(cwd));
         expect(rootStats).toBe(1);
+      }),
+    );
+
+    it.effect("finds a favicon inside an app folder of a monorepo", () =>
+      Effect.gen(function* () {
+        const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
+        const path = yield* Path.Path;
+        const cwd = yield* makeTempDir;
+        yield* writeTextFile(cwd, "apps/client/public/favicon.svg", "<svg>client</svg>");
+        yield* writeTextFile(cwd, "apps/client/src/main.ts", "export {};");
+
+        expect(yield* resolver.resolvePath(cwd)).toBe(
+          path.join(cwd, "apps", "client", "public", "favicon.svg"),
+        );
+      }),
+    );
+
+    it.effect("takes the shallowest nested logo and skips dependency and hidden folders", () =>
+      Effect.gen(function* () {
+        const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
+        const path = yield* Path.Path;
+        const cwd = yield* makeTempDir;
+        yield* writeTextFile(cwd, "node_modules/favicon.svg", "<svg>dependency</svg>");
+        yield* writeTextFile(cwd, ".cache/favicon.svg", "<svg>hidden</svg>");
+        yield* writeTextFile(cwd, "apps/web/public/favicon.svg", "<svg>deep</svg>");
+        yield* writeTextFile(cwd, "docs/images/logo.png", "png");
+
+        expect(yield* resolver.resolvePath(cwd)).toBe(path.join(cwd, "docs", "images", "logo.png"));
+      }),
+    );
+
+    it.effect("does not search inside the home folder for a nested logo", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const cwd = yield* makeTempDir;
+        yield* writeTextFile(cwd, "projects/app/favicon.svg", "<svg>some project</svg>");
+        const resolver = yield* makeResolverWithFileSystem(fileSystem).pipe(
+          Effect.provideService(HostProcess.HomeDirectory, cwd),
+        );
+
+        expect(yield* resolver.resolvePath(cwd)).toBeNull();
+      }),
+    );
+
+    it.effect("prefers a favicon over a logo at the same nested depth", () =>
+      Effect.gen(function* () {
+        const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
+        const path = yield* Path.Path;
+        const cwd = yield* makeTempDir;
+        yield* writeTextFile(cwd, "site/logo.png", "png");
+        yield* writeTextFile(cwd, "site/favicon.svg", "<svg>site</svg>");
+
+        expect(yield* resolver.resolvePath(cwd)).toBe(path.join(cwd, "site", "favicon.svg"));
       }),
     );
 
@@ -384,9 +438,9 @@ it.layer(layerTest)("ProjectFaviconResolverLive", (it) => {
         yield* writeTextFile(
           cwd,
           "index.html",
-          `<!-- ${" ".repeat(128 * 1024)} --><link rel="icon" href="/brand/logo.svg">`,
+          `<!-- ${" ".repeat(128 * 1024)} --><link rel="icon" href="/brand/mark.svg">`,
         );
-        yield* writeTextFile(cwd, "public/brand/logo.svg", "<svg>brand</svg>");
+        yield* writeTextFile(cwd, "public/brand/mark.svg", "<svg>brand</svg>");
 
         expect(yield* resolver.resolvePath(cwd)).toBeNull();
       }),
