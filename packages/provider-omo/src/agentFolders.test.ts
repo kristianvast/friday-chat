@@ -4,8 +4,28 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
 
-import { ensureAgentFolders } from "./agentFolders.ts";
+import { ensureAgentFolders, mirrorProjectFolder } from "./agentFolders.ts";
 import { plainEngineArgs, withOmoAgentDirectory } from "./binary.ts";
+
+it("links a project's .friday and .omo to whichever exists and leaves a bare project alone", async () => {
+  const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "omo-project-folder-"));
+  try {
+    const project = async (name: string, existing?: string) => {
+      const cwd = NodePath.join(root, name);
+      await NodeFSP.mkdir(existing ? NodePath.join(cwd, existing) : cwd, { recursive: true });
+      mirrorProjectFolder(cwd);
+      mirrorProjectFolder(cwd);
+      return cwd;
+    };
+    const hasOmo = await project("has-omo", ".omo");
+    expect(await NodeFSP.readlink(NodePath.join(hasOmo, ".friday"))).toBe(".omo");
+    const hasFriday = await project("has-friday", ".friday");
+    expect(await NodeFSP.readlink(NodePath.join(hasFriday, ".omo"))).toBe(".friday");
+    expect(await NodeFSP.readdir(await project("bare"))).toEqual([]);
+  } finally {
+    await NodeFSP.rm(root, { recursive: true, force: true });
+  }
+});
 
 it("gives Casual its own folder on OmO's sign-ins and leaves the user's files alone", async () => {
   const homeDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "omo-agent-folders-"));

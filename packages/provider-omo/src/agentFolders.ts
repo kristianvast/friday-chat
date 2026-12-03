@@ -48,6 +48,13 @@ function linkOnce(target: string, path: string) {
   if (!exists(path) && exists(target)) NodeFS.symlinkSync(target, path);
 }
 
+export function mirrorProjectFolder(cwd: string): void {
+  const friday = NodePath.join(cwd, ".friday");
+  const omo = NodePath.join(cwd, ".omo");
+  if (exists(omo) && !exists(friday)) NodeFS.symlinkSync(".omo", friday);
+  else if (exists(friday) && !exists(omo)) NodeFS.symlinkSync(".friday", omo);
+}
+
 function sharedDefaults(sharedDir: string): Record<string, unknown> {
   try {
     const shared: unknown = JSON.parse(

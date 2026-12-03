@@ -18,6 +18,7 @@ import type { ProviderAdapterDriver } from "@t3tools/provider-core/server/adapte
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
+import { mirrorProjectFolder } from "../agentFolders.ts";
 import { resolveOmoBinary, withOmoAgentDirectory } from "../binary.ts";
 import { OmoSettings } from "../settings.ts";
 import { OMO_CAPABILITIES, OMO_PROVIDER } from "./capabilities.ts";
@@ -95,6 +96,12 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
             "This session is open in a terminal. Close it there to continue here.",
           );
         const cwd = input.runtimePolicy.cwd ?? process.cwd();
+        yield* Effect.try({
+          try: () => mirrorProjectFolder(cwd),
+          catch: () => invalid("Could not link .friday and .omo"),
+        }).pipe(
+          Effect.catchCause((cause) => Effect.logWarning("Could not link .friday and .omo", cause)),
+        );
         const queue = yield* Queue.unbounded<Adapter.ProviderAdapterV2Event, Cause.Done>();
         const publish = (event: Adapter.ProviderAdapterV2Event) => Queue.offerUnsafe(queue, event);
         const stamp = now();
