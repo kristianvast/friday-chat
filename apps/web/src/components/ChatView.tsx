@@ -3848,6 +3848,13 @@ export default function ChatView(props: ChatViewProps) {
                   : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2"
               }
             >
+              {isDraftHeroState ? (
+                <div
+                  ref={setHeroAgentSlot}
+                  data-draft-hero-agent-slot
+                  className="pointer-events-none absolute inset-x-0 top-4 flex justify-center *:pointer-events-auto"
+                />
+              ) : null}
               <div ref={draftHeroTransitionGroupRef} className="chat-composer-lane w-full">
                 <div
                   data-chat-composer-stack="true"
@@ -3855,11 +3862,6 @@ export default function ChatView(props: ChatViewProps) {
                 >
                   {isDraftHeroState ? (
                     <div className="absolute inset-x-0 bottom-full">
-                      <div
-                        ref={setHeroAgentSlot}
-                        data-draft-hero-agent-slot
-                        className="flex justify-center pb-4 empty:hidden"
-                      />
                       <div
                         className="pb-4 group-has-data-[composer-shoulder-tab]/composer-stack:pb-0"
                         style={
