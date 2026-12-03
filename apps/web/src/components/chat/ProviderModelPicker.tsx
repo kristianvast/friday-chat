@@ -1,5 +1,7 @@
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
+  defaultInstanceIdForDriver,
+  ProviderDriverKind as ProviderDriverKinds,
   type ProviderInstanceId,
   type EnvironmentId,
   type ProviderDriverKind,
@@ -34,6 +36,10 @@ import { shortcutLabelForCommand } from "../../keybindings";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
+import { ModelPickerProfiles } from "./ModelPickerProfiles";
+
+const COMPLEX_INSTANCE_ID = defaultInstanceIdForDriver(ProviderDriverKinds.make("omo"));
 
 /** Holds the page still behind the open picker; its lifetime is the popup element's. */
 function lockBackgroundScroll(popup: HTMLElement | null) {
@@ -159,6 +165,14 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
   const size = props.size ?? "sm";
   const docked = props.effortColumn !== undefined || props.effortBar !== undefined;
+  const offersProfiles =
+    props.isComposerOwned === true &&
+    props.selectedModels === undefined &&
+    props.activeInstanceId === COMPLEX_INSTANCE_ID;
+  const [pickMode, setPickMode] = useState<"profile" | "model">(() =>
+    props.model === "default" ? "profile" : "model",
+  );
+  const showProfiles = offersProfiles && pickMode === "profile";
 
   const activeEntry =
     props.instanceEntries.find((entry) => entry.instanceId === props.activeInstanceId) ?? null;
@@ -470,7 +484,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             unlock?.();
           };
         }}
-        initialFocus={isCoarsePointer ? popupRef : searchInputRef}
+        initialFocus={isCoarsePointer || showProfiles ? popupRef : searchInputRef}
         align={props.popupAlign ?? "start"}
         // Docked, the popup opens above the composer and slides over it when that space is short,
         // so a short window gets its full height (Floating UI sizes to the viewport) instead of a sliver.
@@ -481,7 +495,35 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         padding="none"
         touchBackdrop
       >
-        {props.effortColumn ? (
+        {offersProfiles ? (
+          <div className="shrink-0 border-b border-border/60 p-2">
+            <ToggleGroup
+              aria-label={gt("How this thread picks a model")}
+              value={[pickMode]}
+              onValueChange={(values) => {
+                if (values[0] === "profile" || values[0] === "model") setPickMode(values[0]);
+              }}
+            >
+              <ToggleGroupItem value="profile">
+                <T context="model picker mode: an omo lane picks the model">Profile</T>
+              </ToggleGroupItem>
+              <ToggleGroupItem value="model">
+                <T context="model picker mode: one chosen model">Specific model</T>
+              </ToggleGroupItem>
+            </ToggleGroup>
+          </div>
+        ) : null}
+        {showProfiles ? (
+          <>
+            <ModelPickerProfiles
+              onPick={() => {
+                props.onInstanceModelChange(COMPLEX_INSTANCE_ID, "default");
+                setIsMenuOpen(false);
+              }}
+            />
+            {props.footer}
+          </>
+        ) : props.effortColumn ? (
           <DockedPickerContext value={{ modelLabel: triggerTitle }}>
             <div className="flex max-h-(--available-height) flex-col">
               {/* One fixed height, so a model with more options never resizes the popup. Short
@@ -527,7 +569,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         ) : (
           picker
         )}
-        {props.selectedModels === undefined && !docked ? (
+        {props.selectedModels === undefined && !docked && !showProfiles ? (
           <ChatGptSharingControl provider={activeEntry?.snapshot ?? null} />
         ) : null}
       </PopoverPopup>

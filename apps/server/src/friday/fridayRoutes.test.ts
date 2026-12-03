@@ -162,7 +162,11 @@ describe("Friday HTTP routes", () => {
       await NodeFSP.mkdir(NodePath.dirname(paths.omoConfigPath), { recursive: true });
       await NodeFSP.writeFile(
         paths.omoConfigPath,
-        JSON.stringify({ unknownFutureKey: { enabled: true }, categories: { old: "one" } }),
+        JSON.stringify({
+          unknownFutureKey: { enabled: true },
+          profiles: { "omo-desktop": { telemetry: { enabled: false } } },
+          categories: { old: "one" },
+        }),
       );
       const bin = NodePath.join(paths.repoRoot, ".friday-runtime", "omo", "bin", "friday-omo");
       await NodeFSP.mkdir(NodePath.dirname(bin), { recursive: true });
@@ -180,14 +184,19 @@ printf '{"type":"response","id":"%s","success":true,"data":{"models":[{"id":"mod
         defaultModel: "fixture/model",
         categories: { code: { model: "fixture/model" } },
       };
-      expect((await fetch("/models/routing", "PUT", patch)).status).toBe(200);
+      expect(
+        (await fetch("/models/routing", "PUT", { ...patch, activeProfile: "daily-heavy" })).status,
+      ).toBe(200);
       expect(JSON.parse(await NodeFSP.readFile(paths.omoConfigPath, "utf8"))).toEqual({
         unknownFutureKey: { enabled: true },
+        profiles: { "omo-desktop": { telemetry: { enabled: false } } },
         ...patch,
+        model_profile: "daily-heavy",
       });
       const read = await fetch("/models/routing?forceRefresh=true");
       expect(await read.json()).toEqual({
         ...patch,
+        activeProfile: "daily-heavy",
         models: [{ id: "model", provider: "fixture", name: "Fixture", reasoning: true }],
       });
     });

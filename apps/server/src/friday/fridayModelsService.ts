@@ -25,11 +25,20 @@ export const modelRoutingPatch = z.strictObject({
 });
 
 type RoutingPatch = z.infer<typeof modelRoutingPatch>;
+// omo reads its lanes from model_profiles and the chosen lane from model_profile.
+const omoKeys: Record<string, string> = {
+  profiles: "model_profiles",
+  activeProfile: "model_profile",
+};
 const fields = Object.keys(modelRoutingPatch.shape);
+const omoKey = (field: string) => omoKeys[field] ?? field;
 
 function routingFields(config: JsonObject): JsonObject {
   return Object.fromEntries(
-    fields.flatMap((key) => (Object.hasOwn(config, key) ? [[key, config[key]]] : [])),
+    fields.flatMap((field) => {
+      const key = omoKey(field);
+      return Object.hasOwn(config, key) ? [[field, config[key]]] : [];
+    }),
   );
 }
 
@@ -79,7 +88,9 @@ export function createFridayModelsService(paths: FridayPaths) {
       if (!result.success)
         throw new FridayError({ status: 400, detail: "Invalid model routing settings." });
       const changes = Object.fromEntries(
-        Object.entries(result.data).filter(([, value]) => value !== undefined),
+        Object.entries(result.data).flatMap(([field, value]) =>
+          value === undefined ? [] : [[omoKey(field), value]],
+        ),
       );
       const next = await updateJson(paths.omoConfigPath, (config) => ({ ...config, ...changes }));
       return routingFields(next);
