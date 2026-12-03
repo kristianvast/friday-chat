@@ -4609,4 +4609,177 @@ describe("parseAgentSessionTranscript", () => {
       { role: "user", text: prompt },
     ]);
   });
+
+  it("skips Claude SDK transcripts marked entrypoint sdk-ts while keeping cli transcripts", () => {
+    const sdkThread = AgentSessionScanner.parseAgentSessionTranscript({
+      contents: [
+        encodeTranscriptRecord({
+          type: "user",
+          sessionId: "01a237b7-8f23-7e72-9031-c2443c411bb4",
+          entrypoint: "sdk-ts",
+          message: { role: "user", content: "Tool result (mcp__custom-tools__eval, id=toolu_1):" },
+        }),
+        encodeTranscriptRecord({
+          type: "assistant",
+          sessionId: "01a237b7-8f23-7e72-9031-c2443c411bb4",
+          entrypoint: "sdk-ts",
+          message: { role: "assistant", content: "Done" },
+        }),
+      ].join("\n"),
+      source: "claudeAgent",
+      providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+      fallbackSessionId: "01a237b7-8f23-7e72-9031-c2443c411bb4",
+      lastActiveAtMs: Date.parse("2026-08-24T12:00:00.000Z"),
+    });
+    expect(sdkThread).toBeNull();
+
+    const cliThread = AgentSessionScanner.parseAgentSessionTranscript({
+      contents: [
+        encodeTranscriptRecord({
+          type: "user",
+          sessionId: "f6e85031-1411-4cbb-8409-cc9889ed7713",
+          entrypoint: "cli",
+          message: { role: "user", content: "Fix the test" },
+        }),
+        encodeTranscriptRecord({
+          type: "assistant",
+          sessionId: "f6e85031-1411-4cbb-8409-cc9889ed7713",
+          entrypoint: "cli",
+          message: { role: "assistant", content: "Fixed." },
+        }),
+      ].join("\n"),
+      source: "claudeAgent",
+      providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+      fallbackSessionId: "f6e85031-1411-4cbb-8409-cc9889ed7713",
+      lastActiveAtMs: Date.parse("2026-08-24T12:00:00.000Z"),
+    });
+    expect(cliThread?.messages.map(({ role, text }) => ({ role, text }))).toEqual([
+      { role: "user", text: "Fix the test" },
+      { role: "assistant", text: "Fixed." },
+    ]);
+  });
+
+  it("extracts Pi/OmO tool calls and tool results into toolCalls without adding them to messages", () => {
+    const thread = AgentSessionScanner.parseAgentSessionTranscript({
+      contents: [
+        encodeTranscriptRecord({ type: "session", id: "omo-tools", cwd: "/workspace/app" }),
+        encodeTranscriptRecord({
+          type: "message",
+          id: "u1",
+          parentId: null,
+          timestamp: "2026-08-24T10:00:00.000Z",
+          message: { role: "user", content: "Check status and edit foo.ts" },
+        }),
+        encodeTranscriptRecord({
+          type: "message",
+          id: "a1",
+          parentId: "u1",
+          timestamp: "2026-08-24T10:00:01.000Z",
+          message: {
+            role: "assistant",
+            content: [
+              {
+                type: "toolCall",
+                id: "call-bash",
+                name: "bash",
+                arguments: { command: "git status" },
+              },
+              { type: "toolCall", id: "call-edit", name: "edit", arguments: { path: "foo.ts" } },
+              {
+                type: "toolCall",
+                id: "call-eval",
+                name: "eval",
+                arguments: { summary: "Check build" },
+              },
+            ],
+          },
+        }),
+        encodeTranscriptRecord({
+          type: "message",
+          id: "r1",
+          parentId: "a1",
+          timestamp: "2026-08-24T10:00:02.000Z",
+          message: {
+            role: "toolResult",
+            toolCallId: "call-bash",
+            toolName: "bash",
+            content: [{ type: "text", text: "On branch main" }],
+            details: { exitCode: 0 },
+          },
+        }),
+        encodeTranscriptRecord({
+          type: "message",
+          id: "r2",
+          parentId: "r1",
+          timestamp: "2026-08-24T10:00:03.000Z",
+          message: {
+            role: "toolResult",
+            toolCallId: "call-edit",
+            toolName: "edit",
+            content: [{ type: "text", text: "Edited foo.ts" }],
+            details: { path: "foo.ts", patch: "@@ -1 +1 @@\n-a\n+b" },
+          },
+        }),
+        encodeTranscriptRecord({
+          type: "message",
+          id: "r3",
+          parentId: "r2",
+          timestamp: "2026-08-24T10:00:04.000Z",
+          message: {
+            role: "toolResult",
+            toolCallId: "call-eval",
+            toolName: "eval",
+            isError: true,
+            content: [{ type: "text", text: "boom" }],
+          },
+        }),
+        encodeTranscriptRecord({
+          type: "message",
+          id: "a2",
+          parentId: "r3",
+          timestamp: "2026-08-24T10:00:05.000Z",
+          message: { role: "assistant", content: [{ type: "text", text: "All done." }] },
+        }),
+      ].join("\n"),
+      source: "omo",
+      providerInstanceId: ProviderInstanceId.make("omo"),
+      fallbackSessionId: "omo-tools",
+      lastActiveAtMs: Date.parse("2026-08-24T12:00:00.000Z"),
+    });
+
+    expect(thread?.messages.map(({ role, text }) => ({ role, text }))).toEqual([
+      { role: "user", text: "Check status and edit foo.ts" },
+      { role: "assistant", text: "All done." },
+    ]);
+    expect(thread?.toolCalls).toEqual([
+      {
+        toolCallId: "call-bash",
+        toolName: "bash",
+        input: { command: "git status" },
+        output: "On branch main",
+        exitCode: 0,
+        createdAt: "2026-08-24T10:00:01.000Z",
+        afterMessageIndex: 0,
+      },
+      {
+        toolCallId: "call-edit",
+        toolName: "edit",
+        input: { path: "foo.ts" },
+        output: "Edited foo.ts",
+        fileName: "foo.ts",
+        diffStr: "@@ -1 +1 @@\n-a\n+b",
+        createdAt: "2026-08-24T10:00:01.000Z",
+        afterMessageIndex: 0,
+      },
+      {
+        toolCallId: "call-eval",
+        toolName: "eval",
+        input: { summary: "Check build" },
+        output: "boom",
+        isError: true,
+        createdAt: "2026-08-24T10:00:01.000Z",
+        afterMessageIndex: 0,
+      },
+    ]);
+  });
 });

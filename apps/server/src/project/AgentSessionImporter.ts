@@ -107,8 +107,52 @@ function dateTime(value: string): DateTime.Utc {
 const messageEvents = (input: {
   readonly threadId: ThreadId;
   readonly index: number;
+  readonly ordinal?: number;
   readonly message: ImportedHistory.ImportedHistoryMessage;
 }) => ImportedHistory.importedMessageEvents({ prefix: IMPORT_EVENT_PREFIX, ...input });
+
+function threadHistoryEvents(input: {
+  readonly threadId: ThreadId;
+  readonly messages: ReadonlyArray<ImportedHistory.ImportedHistoryMessage>;
+  readonly toolCalls?: ReadonlyArray<AgentSessionScanner.AgentSessionThreadToolCall>;
+}): ReadonlyArray<OrchestrationV2DomainEvent> {
+  const toolCalls = input.toolCalls ?? [];
+  if (toolCalls.length === 0) {
+    return input.messages.flatMap((message, index) =>
+      messageEvents({ threadId: input.threadId, index, message }),
+    );
+  }
+  const byAfter = new Map<
+    number,
+    Array<{ readonly index: number; readonly call: AgentSessionScanner.AgentSessionThreadToolCall }>
+  >();
+  for (const [index, call] of toolCalls.entries()) {
+    const bucket = byAfter.get(call.afterMessageIndex) ?? [];
+    bucket.push({ index, call });
+    byAfter.set(call.afterMessageIndex, bucket);
+  }
+  const events: Array<OrchestrationV2DomainEvent> = [];
+  let ordinal = 1;
+  const emitTools = (afterIndex: number) => {
+    for (const entry of byAfter.get(afterIndex) ?? []) {
+      events.push(
+        ...ImportedHistory.importedToolCallEvents({
+          prefix: IMPORT_EVENT_PREFIX,
+          threadId: input.threadId,
+          index: entry.index,
+          ordinal: ordinal++,
+          toolCall: entry.call,
+        }),
+      );
+    }
+  };
+  emitTools(-1);
+  for (const [index, message] of input.messages.entries()) {
+    events.push(...messageEvents({ threadId: input.threadId, index, ordinal: ordinal++, message }));
+    emitTools(index);
+  }
+  return events;
+}
 
 function historyTruncatedEvent(input: {
   readonly threadId: ThreadId;
@@ -296,17 +340,42 @@ const make = Effect.gen(function* () {
             const current = yield* threadCommands.withLock(
               threadId,
               Effect.gen(function* () {
-                const { messages: stored, runs } = yield* orchestrator.getThreadRecords(threadId, [
+                const {
+                  messages: stored,
+                  runs,
+                  turnItems: storedTurnItems,
+                } = yield* orchestrator.getThreadRecords(threadId, [
                   "messages",
                   "runs",
+                  "turnItems",
                 ]);
-                const changed = thread.messages.flatMap((message, index) =>
-                  stored[index]?.role === message.role && stored[index]?.text === message.text
-                    ? []
-                    : messageEvents({ threadId, index, message }),
-                );
-                if (changed.length === 0 && stored.length === thread.messages.length) return true;
+                const toolCalls = thread.toolCalls ?? [];
+                const storedToolCount = storedTurnItems.filter(
+                  (item) =>
+                    item.type === "command_execution" ||
+                    item.type === "file_change" ||
+                    item.type === "dynamic_tool",
+                ).length;
+                const messagesUnchanged =
+                  stored.length === thread.messages.length &&
+                  thread.messages.every(
+                    (message, index) =>
+                      stored[index]?.role === message.role && stored[index]?.text === message.text,
+                  );
+                if (messagesUnchanged && storedToolCount >= toolCalls.length) return true;
                 if (runs.length > 0 || stored.length > thread.messages.length) return false;
+                const changed =
+                  toolCalls.length > 0
+                    ? threadHistoryEvents({
+                        threadId,
+                        messages: thread.messages,
+                        toolCalls,
+                      })
+                    : thread.messages.flatMap((message, index) =>
+                        stored[index]?.role === message.role && stored[index]?.text === message.text
+                          ? []
+                          : messageEvents({ threadId, index, message }),
+                      );
                 const events = [
                   ...(thread.omittedMessageCount > 0
                     ? [
@@ -423,9 +492,11 @@ const make = Effect.gen(function* () {
                   }),
                 ]
               : []),
-            ...thread.messages.flatMap((message, index) =>
-              messageEvents({ threadId, index, message }),
-            ),
+            ...threadHistoryEvents({
+              threadId,
+              messages: thread.messages,
+              ...(thread.toolCalls ? { toolCalls: thread.toolCalls } : {}),
+            }),
             {
               id: EventId.make(`${IMPORT_EVENT_PREFIX}:provider-thread:${providerThreadId}`),
               type: "provider-thread.updated",

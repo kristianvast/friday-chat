@@ -1,19 +1,33 @@
 import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  CommandId,
+  DEFAULT_MODEL_BY_PROVIDER,
   NonNegativeInt,
+  ORCHESTRATION_PROTOCOL_HEADER,
+  ORCHESTRATION_PROTOCOL_QUERY_PARAM,
+  ORCHESTRATION_PROTOCOL_VERSION_TEXT,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadListResult,
   OrchestratorMcpThreadReadResult,
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadWaitResult,
   ProjectId,
+  PROVIDER_DISPLAY_NAMES,
+  ProviderApprovalDecision,
+  ProviderUserInputAnswers,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   TrimmedNonEmptyString,
+  WS_METHODS,
+  WsRpcGroup,
   type OrchestratorMcpThreadDetail,
   type OrchestratorMcpThreadListItem,
   type OrchestratorMcpThreadRun,
   type OrchestratorMcpThreadStatus,
   type OrchestratorMcpThreadTimelineItem,
+  type ServerProvider,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Console from "effect/Console";
@@ -22,12 +36,16 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 import * as References from "effect/References";
 import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import { RpcClient, RpcClientError, RpcSerialization } from "effect/rpc";
+import { Socket } from "effect/socket";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
@@ -37,6 +55,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
 import { unsetInheritedRepositoryEnv } from "../vcs/VcsProcess.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
+import { serverClient, type ServerClient } from "./runningServer.ts";
 
 /**
  * Short enough that a run which stops to ask the user something is noticed
@@ -126,7 +145,7 @@ export class ThreadNeedsInputError extends Schema.TaggedError<ThreadNeedsInputEr
   override readonly [Runtime.errorExitCode] = 2;
 
   override get message(): string {
-    return `Thread ${this.threadId} is waiting for an answer. Open it in T3 Code to respond.`;
+    return `Thread ${this.threadId} is waiting for an answer. Use thread answer or open it in T3 Code.`;
   }
 }
 
@@ -250,13 +269,12 @@ export type ThreadTools = ReturnType<typeof makeThreadTools>;
  * Signs in as a short-lived MCP client of the running server, the same way an
  * outside agent does, and revokes that session when the command ends.
  */
-export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function* <A, E, R>(
+const withThreadServer = Effect.fn("cli.thread.withThreadServer")(function* <A, E, R>(
   flags: {
     readonly baseDir: Option.Option<string>;
     readonly json: boolean;
-    readonly clientLabel?: string;
   },
-  run: (tools: ThreadTools) => Effect.Effect<A, E, R>,
+  run: (origin: string) => Effect.Effect<A, E, R>,
 ) {
   const logLevel = yield* GlobalFlag.LogLevel;
   const config = yield* resolveCliAuthConfig(flags, logLevel, { quietLogs: flags.json });
@@ -266,26 +284,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
     if (Option.isNone(runtimeState)) {
       return yield* new ThreadServerNotRunningError({ baseDir: config.baseDir });
     }
-    const origin = runtimeState.value.origin;
-    const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
-    const issued = yield* Effect.acquireRelease(
-      environmentAuth.issueMcpClientSession({
-        label: flags.clientLabel ?? "t3 thread cli",
-        // The CLI runs as the machine's owner. New threads still start at
-        // the project's default mode, never at this ceiling by default.
-        access: "full-access",
-        peerLink: false,
-        client: { deviceType: "bot" },
-      }),
-      (session) =>
-        environmentAuth.revokeSession(session.sessionId).pipe(Effect.ignore({ log: true })),
-    );
-    const session = yield* mcpToolSession({
-      endpoint: new URL("/mcp", origin).href,
-      authorization: `Bearer ${issued.token}`,
-      clientName: "t3-thread-cli",
-    }).pipe(Effect.mapError((cause) => new ThreadServerUnreachableError({ origin, cause })));
-    return yield* run(makeThreadTools(session, origin));
+    return yield* run(runtimeState.value.origin);
   }).pipe(
     Effect.scoped,
     Effect.provideService(References.MinimumLogLevel, minimumLogLevel),
@@ -295,6 +294,163 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
         Layer.provide(Layer.succeed(References.MinimumLogLevel, minimumLogLevel)),
       ),
     ),
+  );
+});
+
+const threadHostFailure = (tool: string) => (cause: unknown) =>
+  new ThreadToolFailedError({
+    tool,
+    detail: `${tool}: ${cause instanceof Error ? cause.message : String(cause)}`,
+  });
+
+const threadHostClient = (origin: string, operate = false) =>
+  serverClient(origin, [
+    AuthOrchestrationReadScope,
+    ...(operate ? [AuthOrchestrationOperateScope] : []),
+  ]).pipe(Effect.mapError(threadHostFailure("Sign in to the server")));
+
+const withThreadRpc = Effect.fn("cli.thread.withThreadRpc")(
+  function* <A, E, R>(
+    origin: string,
+    http: ServerClient,
+    run: (
+      rpc: RpcClient.FromGroup<typeof WsRpcGroup, RpcClientError.RpcClientError>,
+    ) => Effect.Effect<A, E, R>,
+  ) {
+    const { ticket } = yield* http.auth.webSocketTicketFor({ params: { use: "rpc" }, headers: {} });
+    const socketUrl = new URL("/ws", origin);
+    socketUrl.protocol = socketUrl.protocol === "https:" ? "wss:" : "ws:";
+    socketUrl.searchParams.set("wsTicket", Redacted.value(ticket));
+    socketUrl.searchParams.set(
+      ORCHESTRATION_PROTOCOL_QUERY_PARAM,
+      ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+    );
+    return yield* RpcClient.make(WsRpcGroup).pipe(
+      Effect.flatMap(run),
+      Effect.provide(
+        RpcClient.layerProtocolSocket({ retryTransientErrors: false }).pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Socket.layerWebSocket(socketUrl.href, { openTimeout: "5 seconds" }).pipe(
+                Layer.provide(Socket.layerWebSocketConstructorGlobal),
+              ),
+              RpcSerialization.layerJson,
+            ),
+          ),
+        ),
+      ),
+    );
+  },
+  (effect) => effect.pipe(Effect.scoped, Effect.timeout("30 seconds")),
+);
+
+const readThreadSnapshot = (http: ServerClient, threadId: ThreadId) =>
+  http.orchestration
+    .threadBoundedSnapshot({
+      params: { threadId },
+      headers: { [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT },
+      query: {},
+    })
+    .pipe(Effect.timeout("30 seconds"), Effect.mapError(threadHostFailure("Read thread snapshot")));
+
+const readPendingRequests = Effect.fn("cli.thread.readPendingRequests")(function* (
+  http: ServerClient,
+  threadId: ThreadId,
+) {
+  const { projection } = yield* readThreadSnapshot(http, threadId);
+  const items = new Map(
+    projection.turnItems.flatMap((item) =>
+      item.type === "user_input_request" || item.type === "approval_request"
+        ? [[item.requestId, item] as const]
+        : [],
+    ),
+  );
+  const runs = new Map(projection.nodes.map((node) => [node.id, node.runId] as const));
+  return projection.runtimeRequests
+    .filter((request) => request.status === "pending")
+    .map((request) => {
+      const item = items.get(request.id);
+      const runId = item?.runId ?? runs.get(request.nodeId) ?? null;
+      const body =
+        request.kind === "user_input"
+          ? {
+              kind: request.kind,
+              questions:
+                item?.type === "user_input_request"
+                  ? item.questions.map((question) => ({
+                      ...question,
+                      multiSelect: question.multiSelect ?? false,
+                    }))
+                  : [],
+            }
+          : {
+              kind: request.kind,
+              summary:
+                item?.type === "approval_request"
+                  ? item.prompt?.trim() || item.reason?.trim() || `Approve ${request.kind}`
+                  : `Pending ${request.kind.replaceAll("_", " ")}`,
+            };
+      return {
+        runId,
+        responseCapability: request.responseCapability,
+        detail: { requestId: request.id, ...body },
+      };
+    });
+});
+
+type PendingRequest = Effect.Success<ReturnType<typeof readPendingRequests>>[number]["detail"];
+
+const printPendingRequests = (requests: ReadonlyArray<PendingRequest>) =>
+  Effect.forEach(
+    requests,
+    (request) =>
+      Effect.gen(function* () {
+        yield* Console.log(`\n${request.requestId} (${request.kind})`);
+        if ("summary" in request) {
+          yield* Console.log(`  ${request.summary}`);
+          return;
+        }
+        for (const question of request.questions) {
+          yield* Console.log(`  ${question.header} [${question.id}]: ${question.question}`);
+          for (const option of question.options) {
+            yield* Console.log(`    ${option.label}: ${option.description}`);
+          }
+        }
+      }),
+    { discard: true },
+  );
+
+export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function* <A, E, R>(
+  flags: {
+    readonly baseDir: Option.Option<string>;
+    readonly json: boolean;
+    readonly clientLabel?: string;
+  },
+  run: (tools: ThreadTools, origin: string) => Effect.Effect<A, E, R>,
+) {
+  return yield* withThreadServer(
+    flags,
+    Effect.fnUntraced(function* (origin) {
+      const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
+      const issued = yield* Effect.acquireRelease(
+        environmentAuth.issueMcpClientSession({
+          label: flags.clientLabel ?? "t3 thread cli",
+          // The CLI runs as the machine's owner. New threads still start at
+          // the project's default mode, never at this ceiling by default.
+          access: "full-access",
+          peerLink: false,
+          client: { deviceType: "bot" },
+        }),
+        (session) =>
+          environmentAuth.revokeSession(session.sessionId).pipe(Effect.ignore({ log: true })),
+      );
+      const session = yield* mcpToolSession({
+        endpoint: new URL("/mcp", origin).href,
+        authorization: `Bearer ${issued.token}`,
+        clientName: "t3-thread-cli",
+      }).pipe(Effect.mapError((cause) => new ThreadServerUnreachableError({ origin, cause })));
+      return yield* run(makeThreadTools(session, origin), origin);
+    }),
   );
 });
 
@@ -797,11 +953,18 @@ const finishRun = Effect.fn("cli.thread.finishRun")(function* (
     readonly runId: RunId;
     readonly json: boolean;
     readonly followWakes: boolean;
+    readonly origin: string;
   },
 ) {
   const outcome = yield* waitForRun(tools, input.threadId, input.runId, input.followWakes);
   const runId = outcome.type === "ended" ? (outcome.runId ?? input.runId) : input.runId;
   const status = outcome.type === "ended" ? outcome.status : "waiting";
+  const pendingRequests =
+    outcome.type === "needs_input"
+      ? (yield* readPendingRequests(yield* threadHostClient(input.origin), input.threadId)).map(
+          ({ detail }) => detail,
+        )
+      : undefined;
   const reply =
     status === "completed"
       ? yield* runResultText(tools, input.threadId, runId, "assistant_message")
@@ -818,10 +981,13 @@ const finishRun = Effect.fn("cli.thread.finishRun")(function* (
       status,
       reply,
       error,
+      ...(pendingRequests === undefined ? {} : { pendingRequests }),
       ...(output === undefined ? {} : { output }),
     });
   } else if (reply !== null) {
     yield* Console.log(reply);
+  } else if (pendingRequests !== undefined) {
+    yield* printPendingRequests(pendingRequests);
   }
   if (outcome.type === "needs_input") {
     return yield* new ThreadNeedsInputError({ threadId: input.threadId });
@@ -914,6 +1080,65 @@ export const launchModelSelection = Effect.fn("cli.thread.launchModelSelection")
     model: input.model.value,
     ...(options.length === 0 ? {} : { options }),
   };
+});
+
+export const providerEntries = (
+  providers: ReadonlyArray<
+    Pick<
+      ServerProvider,
+      | "instanceId"
+      | "driver"
+      | "displayName"
+      | "enabled"
+      | "status"
+      | "availability"
+      | "auth"
+      | "models"
+    >
+  >,
+) =>
+  providers
+    .filter((provider) => provider.enabled)
+    .map((provider) => ({
+      providerInstanceId: provider.instanceId,
+      driver: provider.driver,
+      displayName:
+        provider.displayName ?? PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver,
+      defaultModel:
+        provider.models.find(
+          (model) =>
+            model.isDefault === true ||
+            (provider.models.every((candidate) => candidate.isDefault !== true) &&
+              model.slug === DEFAULT_MODEL_BY_PROVIDER[provider.driver]),
+        )?.slug ??
+        (provider.models.length === 0
+          ? (DEFAULT_MODEL_BY_PROVIDER[provider.driver] ?? null)
+          : null),
+      ready:
+        provider.status === "ready" &&
+        provider.availability !== "unavailable" &&
+        provider.auth.status !== "unauthenticated",
+      authStatus: provider.auth.status,
+    }));
+
+export const appDefaultModelSelection = (entries: ReturnType<typeof providerEntries>) => {
+  for (const entry of entries) {
+    if (entry.ready && entry.defaultModel !== null) {
+      return { instanceId: entry.providerInstanceId, model: entry.defaultModel };
+    }
+  }
+  return undefined;
+};
+
+const readProviderEntries = Effect.fn("cli.thread.readProviderEntries")(function* (
+  origin: string,
+  action: string,
+) {
+  const http = yield* threadHostClient(origin);
+  const { providers } = yield* withThreadRpc(origin, http, (rpc) =>
+    rpc[WS_METHODS.serverGetConfig]({}),
+  ).pipe(Effect.mapError(threadHostFailure(action)));
+  return providerEntries(providers);
 });
 
 export const jsonFlag = Flag.Boolean("json").pipe(
@@ -1053,20 +1278,37 @@ const threadStartCommand = Command.make("start", {
       ).pipe(Effect.mapError(() => new ThreadUsageError({ detail: "The title is empty." })));
       yield* withThreadTools(
         flags,
-        Effect.fn("cli.thread.start")(function* (tools) {
+        Effect.fn("cli.thread.start")(function* (tools, origin) {
           const project = yield* resolveProject(tools, flags.project);
-          const launched = yield* tools.call(
-            "t3_thread_launch",
-            {
-              projectId: project.id,
-              title,
-              ...(flags.generateTitle ? { generateTitle: true } : {}),
-              message,
-              ...output,
-              ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
-              ...(modelSelection === undefined ? {} : { modelSelection }),
-            },
-            ThreadLaunchResult,
+          const launch = (selection: typeof modelSelection) =>
+            tools.call(
+              "t3_thread_launch",
+              {
+                projectId: project.id,
+                title,
+                ...(flags.generateTitle ? { generateTitle: true } : {}),
+                message,
+                ...output,
+                ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
+                ...(selection === undefined ? {} : { modelSelection: selection }),
+              },
+              ThreadLaunchResult,
+            );
+          // The server picks no model for a project without a default; the app's window would.
+          const launched = yield* launch(modelSelection).pipe(
+            Effect.catchIf(
+              (error) =>
+                modelSelection === undefined &&
+                error._tag === "ThreadToolFailedError" &&
+                error.detail.includes("no default model"),
+              (error) =>
+                readProviderEntries(origin, "Read the default model").pipe(
+                  Effect.map(appDefaultModelSelection),
+                  Effect.flatMap((selection) =>
+                    selection === undefined ? Effect.fail(error) : launch(selection),
+                  ),
+                ),
+            ),
           );
           if (flags.wait && launched.runId !== null) {
             if (!flags.json) yield* Console.error(`Thread ${launched.threadId}`);
@@ -1075,6 +1317,7 @@ const threadStartCommand = Command.make("start", {
               runId: launched.runId,
               json: flags.json,
               followWakes: true,
+              origin,
             });
           }
           yield* flags.json ? printJson(launched) : Console.log(launched.threadId);
@@ -1102,7 +1345,7 @@ const threadSendCommand = Command.make("send", {
       const output = yield* readOutputSchema(flags.outputSchema);
       yield* withThreadTools(
         flags,
-        Effect.fn("cli.thread.send")(function* (tools) {
+        Effect.fn("cli.thread.send")(function* (tools, origin) {
           // Work already running when this is sent is not this message's to wait for.
           const followWakes = flags.wait ? yield* threadIsIdle(tools, threadId) : false;
           const sent = yield* tools.call(
@@ -1116,6 +1359,7 @@ const threadSendCommand = Command.make("send", {
               runId: sent.runId,
               json: flags.json,
               followWakes,
+              origin,
             });
           }
           yield* flags.json
@@ -1143,7 +1387,7 @@ const threadShowCommand = Command.make("show", {
       const threadId = yield* decodeThreadId(flags.thread);
       yield* withThreadTools(
         flags,
-        Effect.fn("cli.thread.show")(function* (tools) {
+        Effect.fn("cli.thread.show")(function* (tools, origin) {
           const { thread, messages: latest } = yield* readLatestMessages(
             tools,
             threadId,
@@ -1164,8 +1408,14 @@ const threadShowCommand = Command.make("show", {
             ),
           );
           const error = yield* latestRunError(tools, thread);
+          const pendingRequests =
+            thread.pendingRequestCount > 0
+              ? (yield* readPendingRequests(yield* threadHostClient(origin), threadId)).map(
+                  ({ detail }) => detail,
+                )
+              : [];
           if (flags.json) {
-            return yield* printJson({ thread, messages, error });
+            return yield* printJson({ thread, messages, error, pendingRequests });
           }
           yield* Console.log(thread.title);
           yield* Console.log(
@@ -1176,9 +1426,7 @@ const threadShowCommand = Command.make("show", {
           if (thread.worktreePath !== null) {
             yield* Console.log(`${thread.branch ?? "(no branch)"}  ${thread.worktreePath}`);
           }
-          if (thread.pendingRequestCount > 0) {
-            yield* Console.log(`Waiting for ${thread.pendingRequestCount} answer(s).`);
-          }
+          yield* printPendingRequests(pendingRequests);
           if (error !== null) {
             yield* Console.log(`Error: ${error}`);
           }
@@ -1191,12 +1439,167 @@ const threadShowCommand = Command.make("show", {
   ),
 );
 
+const answerJson = Schema.decodeUnknownEffect(Schema.fromJsonString(ProviderUserInputAnswers));
+
+const threadAnswerCommand = Command.make("answer", {
+  ...projectLocationFlags,
+  thread: threadArgument,
+  request: Flag.String("request").pipe(
+    Flag.withSchema(RuntimeRequestId),
+    Flag.withDescription("Pending request id. May be omitted if exactly one request is open."),
+    Flag.optional,
+  ),
+  answers: Flag.String("answers").pipe(
+    Flag.withDescription(
+      "JSON object keyed by question id. Use a string or a string array for selections.",
+    ),
+    Flag.optional,
+  ),
+  decision: Flag.Literals("decision", ProviderApprovalDecision.literals).pipe(Flag.optional),
+  feedback: Flag.String("feedback").pipe(Flag.optional),
+  wait: waitFlag,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("Answer a pending question or approval in a thread."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const threadId = yield* decodeThreadId(flags.thread);
+      const answers = Option.isNone(flags.answers)
+        ? undefined
+        : yield* answerJson(flags.answers.value).pipe(
+            Effect.mapError(
+              () =>
+                new ThreadUsageError({
+                  detail: "--answers must be a JSON object keyed by question id.",
+                }),
+            ),
+          );
+      const decision = Option.getOrUndefined(flags.decision);
+      const feedback = Option.getOrUndefined(flags.feedback);
+      const respond = Effect.fn("cli.thread.answer")(function* (origin: string) {
+        const http = yield* threadHostClient(origin, true);
+        const pending = yield* readPendingRequests(http, threadId);
+        const explicitRequest = Option.getOrUndefined(flags.request);
+        const request =
+          explicitRequest !== undefined
+            ? pending.find(({ detail }) => detail.requestId === explicitRequest)
+            : pending.length === 1
+              ? pending[0]
+              : undefined;
+        if (request === undefined) {
+          return yield* new ThreadUsageError({
+            detail: Option.isSome(flags.request)
+              ? `Request ${flags.request.value} is not pending on thread ${threadId}.`
+              : pending.length === 0
+                ? `Thread ${threadId} has no pending requests.`
+                : "More than one request is pending. Use thread show and pass --request.",
+          });
+        }
+        const {
+          detail: { requestId, kind },
+          runId,
+          responseCapability,
+        } = request;
+        const response = kind === "user_input" ? { answers } : { decision, feedback };
+        if (
+          kind === "user_input"
+            ? answers === undefined || decision !== undefined || feedback !== undefined
+            : answers !== undefined || decision === undefined
+        ) {
+          return yield* new ThreadUsageError({
+            detail:
+              kind === "user_input"
+                ? "User input needs --answers only."
+                : "Approval needs --decision, with optional --feedback.",
+          });
+        }
+        if (kind === "dynamic_tool_call" || kind === "auth_refresh") {
+          return yield* new ThreadUsageError({
+            detail: `Request kind ${kind} cannot be answered by this command.`,
+          });
+        }
+        if (flags.wait && runId === null && responseCapability.type !== "message") {
+          return yield* new ThreadUsageError({
+            detail: "This request has no associated run. Omit --wait to answer it.",
+          });
+        }
+        const commandId = CommandId.make(yield* (yield* SecureRandom.SecureRandom).uuidV4());
+        const { sequence } = yield* withThreadRpc(origin, http, (rpc) =>
+          rpc["orchestration.dispatchCommand"]({
+            type: "runtime-request.respond",
+            threadId,
+            commandId,
+            requestId,
+            ...response,
+          }),
+        ).pipe(Effect.mapError(threadHostFailure("Answer pending request")));
+        if (flags.wait && responseCapability.type === "message") {
+          const { projection } = yield* readThreadSnapshot(http, threadId);
+          const answerRun = projection.runs.find(
+            (run) => run.userMessageId === `async-answer:${requestId}`,
+          );
+          const steered = projection.turnItems.find(
+            (item) =>
+              item.type === "user_message" && item.messageId === `async-answer:${requestId}`,
+          );
+          return { threadId, requestId, runId: answerRun?.id ?? steered?.runId ?? runId, sequence };
+        }
+        return { threadId, requestId, runId, sequence };
+      });
+      if (flags.wait) {
+        return yield* withThreadTools(
+          flags,
+          Effect.fnUntraced(function* (tools, origin) {
+            const { runId } = yield* respond(origin);
+            if (runId === null)
+              return yield* new ThreadUsageError({
+                detail: "The answer was recorded, but there is no run to wait for.",
+              });
+            yield* finishRun(tools, {
+              threadId,
+              runId,
+              origin,
+              json: flags.json,
+              followWakes: true,
+            });
+          }),
+        );
+      }
+      const result = yield* withThreadServer(flags, respond);
+      yield* flags.json ? printJson(result) : Console.log(`Answered ${result.requestId}.`);
+    }).pipe(reportThreadErrors),
+  ),
+);
+
+const threadProvidersCommand = Command.make("providers", {
+  ...projectLocationFlags,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("List enabled provider instances, their default model, and readiness."),
+  Command.withHandler((flags) =>
+    withThreadServer(
+      flags,
+      Effect.fnUntraced(function* (origin) {
+        const entries = yield* readProviderEntries(origin, "List providers");
+        if (flags.json) return yield* printJson(entries);
+        for (const entry of entries) {
+          yield* Console.log(
+            `${entry.providerInstanceId}  ${entry.displayName}  ${entry.defaultModel ?? "-"}  ${entry.ready ? "ready" : "not ready"}`,
+          );
+        }
+      }),
+    ).pipe(reportThreadErrors),
+  ),
+);
+
 export const threadCommand = Command.make("thread").pipe(
-  Command.withDescription("Start, message, and read threads on the running server."),
+  Command.withDescription("Start, message, read, and answer threads on the running server."),
   Command.withSubcommands([
     threadListCommand,
     threadStartCommand,
     threadSendCommand,
     threadShowCommand,
+    threadAnswerCommand,
+    threadProvidersCommand,
   ]),
 );

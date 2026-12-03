@@ -1317,3 +1317,83 @@ it.effect("repeated imports reach linked-worktree sessions behind the scan budge
     expect(oldest.worktreePath).toBe(worktree);
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(persistence, NodeServices.layer))),
 );
+
+it.effect("imports Pi/OmO tool calls as interleaved tool turn items", () =>
+  Effect.gen(function* () {
+    const omoInstance = ProviderInstanceId.make("omo");
+    const source = {
+      provider: "omo" as const,
+      providerInstanceId: omoInstance,
+      providerSessionId: "omo-tool-cards",
+      filePath: "/tmp/omo-tool-cards.jsonl",
+      size: 512,
+      mtimeMs: Date.parse("2026-08-24T12:00:00.000Z"),
+      device: 1,
+      inode: 42,
+      birthtimeMs: Date.parse("2026-08-24T11:59:00.000Z"),
+    };
+    const importer = yield* makeImporter([
+      {
+        _tag: "Importable",
+        source,
+        worktree: null,
+        thread: {
+          source: "omo",
+          providerInstanceId: omoInstance,
+          providerSessionId: "omo-tool-cards",
+          title: "Run checks",
+          model: "default",
+          createdAt: "2026-08-24T11:59:00.000Z",
+          updatedAt: "2026-08-24T12:00:00.000Z",
+          messages: [
+            { role: "user", text: "Run checks", createdAt: "2026-08-24T11:59:00.000Z" },
+            { role: "assistant", text: "Checks passed.", createdAt: "2026-08-24T12:00:00.000Z" },
+          ],
+          toolCalls: [
+            {
+              toolCallId: "call-1",
+              toolName: "bash",
+              input: { command: "git status" },
+              output: "clean",
+              exitCode: 0,
+              createdAt: "2026-08-24T11:59:10.000Z",
+              afterMessageIndex: 0,
+            },
+            {
+              toolCallId: "call-2",
+              toolName: "edit",
+              input: { path: "src/app.ts" },
+              fileName: "src/app.ts",
+              diffStr: "@@ -1 +1 @@\n-old\n+new",
+              createdAt: "2026-08-24T11:59:20.000Z",
+              afterMessageIndex: 0,
+            },
+            {
+              toolCallId: "call-3",
+              toolName: "eval",
+              input: { summary: "Inspect output" },
+              output: "ok",
+              createdAt: "2026-08-24T11:59:30.000Z",
+              afterMessageIndex: 0,
+            },
+          ],
+          omittedMessageCount: 0,
+        },
+      },
+    ]);
+
+    expect(yield* importer.run).toEqual({ importedCount: 1, skippedCount: 0 });
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const { turnItems } = yield* projections.getThreadRecords(
+      ThreadId.make("import:omo:omo-tool-cards"),
+      ["turnItems"],
+    );
+    expect(turnItems.map((item) => [item.ordinal, item.type, item.title])).toEqual([
+      [1, "user_message", null],
+      [2, "command_execution", "bash"],
+      [3, "file_change", "edit"],
+      [4, "dynamic_tool", "eval"],
+      [5, "assistant_message", null],
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);

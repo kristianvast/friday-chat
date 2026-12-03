@@ -44,6 +44,7 @@ import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { piHome, resolvePiSessionsDir } from "@t3tools/provider-pi/server/usage";
 import { createFridayPaths } from "../friday/fridayPaths.ts";
+import type { ImportedToolCall } from "../orchestration-v2/importedHistory.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import { parseGitfileTarget } from "./worktreeContainer.ts";
@@ -88,6 +89,8 @@ const RECENT_THREAD_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 // Screenshot-heavy transcripts can reach GiB; select fields while streaming to avoid allocating payloads.
 const MAX_IMPORTED_TRANSCRIPT_BYTES = 4 * 1024 * 1024 * 1024;
 const MAX_IMPORTED_MESSAGES = 200;
+const MAX_IMPORTED_TOOL_CALLS = 200;
+const MAX_IMPORTED_TOOL_CHARS = 4_000;
 const MAX_IMPORT_HISTORY_BYTES = 32 * 1024 * 1024;
 const MAX_IMPORT_BYTES = 4 * 1024 * 1024 * 1024;
 const MAX_IMPORT_TRANSCRIPTS = 100;
@@ -111,12 +114,25 @@ const MAX_BLOCKED_GIT_FILE_PATHS = 1024;
 const TranscriptContentBlock = Schema.Struct({
   type: Schema.optional(Schema.String),
   text: Schema.optional(Schema.String),
+  id: Schema.optional(Schema.String),
+  name: Schema.optional(Schema.String),
+  arguments: Schema.optional(Schema.Unknown),
+});
+
+const TranscriptToolDetails = Schema.Struct({
+  exitCode: Schema.optional(Schema.Number),
+  path: Schema.optional(Schema.String),
+  patch: Schema.optional(Schema.String),
 });
 
 const TranscriptMessage = Schema.Struct({
   role: Schema.optional(Schema.String),
   content: Schema.optional(Schema.Union([Schema.String, Schema.Array(TranscriptContentBlock)])),
   model: Schema.optional(Schema.String),
+  toolCallId: Schema.optional(Schema.String),
+  toolName: Schema.optional(Schema.String),
+  isError: Schema.optional(Schema.Boolean),
+  details: Schema.optional(TranscriptToolDetails),
 });
 
 const CodexTurnMetadata = Schema.Struct({
@@ -131,6 +147,7 @@ const TranscriptRecord = Schema.Struct({
   name: Schema.optional(Schema.String),
   timestamp: Schema.optional(Schema.String),
   cwd: Schema.optional(Schema.String),
+  entrypoint: Schema.optional(Schema.String),
   sessionId: Schema.optional(Schema.String),
   aiTitle: Schema.optional(Schema.String),
   customTitle: Schema.optional(Schema.String),
@@ -176,6 +193,7 @@ const selectCwdPath = createTranscriptJsonSelector(
   Schema.Struct({
     cwd: Schema.String,
     type: Schema.String,
+    entrypoint: Schema.String,
     payload: Schema.Struct({
       cwd: Schema.String,
       source: Schema.Struct({ subagent: Schema.Null, subAgent: Schema.Null }),
@@ -220,6 +238,10 @@ export interface AgentSessionThreadMessage {
   readonly createdAt: string;
 }
 
+export interface AgentSessionThreadToolCall extends ImportedToolCall {
+  readonly afterMessageIndex: number;
+}
+
 export interface AgentSessionThread {
   readonly source: AgentSessionSource;
   readonly providerInstanceId: ProviderInstanceId;
@@ -229,6 +251,7 @@ export interface AgentSessionThread {
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly messages: ReadonlyArray<AgentSessionThreadMessage>;
+  readonly toolCalls?: ReadonlyArray<AgentSessionThreadToolCall>;
   readonly omittedMessageCount: number;
 }
 
@@ -365,6 +388,7 @@ interface ClaudeFields {
   readonly title: string | undefined;
   readonly customTitle: string | null;
   readonly model: string | undefined;
+  readonly isSdkTranscript: boolean;
 }
 
 const emptyClaudeFields: ClaudeFields = {
@@ -372,13 +396,17 @@ const emptyClaudeFields: ClaudeFields = {
   title: undefined,
   customTitle: null,
   model: undefined,
+  isSdkTranscript: false,
 };
 
 // Claude Code's model name for its own local errors, such as "Invalid API key".
 const CLAUDE_SYNTHETIC_MODEL = "<synthetic>";
 
 function foldClaudeFields(fields: ClaudeFields, record: DecodedTranscriptRecord): ClaudeFields {
-  if (isHiddenClaudeRecord(record)) return fields;
+  const isSdkTranscript = fields.isSdkTranscript || record.entrypoint === "sdk-ts";
+  if (isHiddenClaudeRecord(record)) {
+    return isSdkTranscript === fields.isSdkTranscript ? fields : { ...fields, isSdkTranscript };
+  }
   const model = record.message?.model?.trim();
   return {
     sessionId: record.sessionId?.trim() || fields.sessionId,
@@ -390,6 +418,7 @@ function foldClaudeFields(fields: ClaudeFields, record: DecodedTranscriptRecord)
         : (claudeTitle(record.customTitle) ?? null),
     // Not a model ID that can be selected when the imported session resumes.
     model: model && model !== CLAUDE_SYNTHETIC_MODEL ? model : fields.model,
+    isSdkTranscript,
   };
 }
 
@@ -577,12 +606,83 @@ export function parseAgentSessionTranscript(
   return thread === "empty" ? null : thread;
 }
 
+function truncateToolString(value: string): string {
+  return value.length <= MAX_IMPORTED_TOOL_CHARS
+    ? value
+    : `${value.slice(0, MAX_IMPORTED_TOOL_CHARS)}\n…`;
+}
+
+function boundToolInput(value: unknown): unknown {
+  if (typeof value === "string") return truncateToolString(value);
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    out[k] = typeof v === "string" ? truncateToolString(v) : v;
+  }
+  return out;
+}
+
+function recordObj(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function stringField(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function boundPiToolRecord(record: DecodedTranscriptRecord): DecodedTranscriptRecord {
+  const message = record.message;
+  if (!message) return record;
+  if (message.role === "toolResult") {
+    const text = extractText(message.content);
+    const details = message.details
+      ? {
+          ...(message.details.exitCode === undefined ? {} : { exitCode: message.details.exitCode }),
+          ...(message.details.path === undefined ? {} : { path: message.details.path }),
+          ...(message.details.patch === undefined
+            ? {}
+            : { patch: truncateToolString(message.details.patch) }),
+        }
+      : undefined;
+    return {
+      ...record,
+      message: {
+        role: "toolResult",
+        ...(message.toolCallId === undefined ? {} : { toolCallId: message.toolCallId }),
+        ...(message.toolName === undefined ? {} : { toolName: message.toolName }),
+        ...(message.isError === undefined ? {} : { isError: message.isError }),
+        ...(text.length === 0 ? {} : { content: truncateToolString(text) }),
+        ...(details === undefined ? {} : { details }),
+      },
+    };
+  }
+  if (message.role === "assistant" && Array.isArray(message.content)) {
+    return {
+      ...record,
+      message: {
+        ...message,
+        content: message.content.map((block) =>
+          block.type === "toolCall" && block.arguments !== undefined
+            ? { ...block, arguments: boundToolInput(block.arguments) }
+            : block,
+        ),
+      },
+    };
+  }
+  return record;
+}
+
 function parseAgentSessionRecords(
   input: AgentSessionTranscriptMetadata,
   records: ReadonlyArray<DecodedTranscriptRecord>,
   claudeFields: ClaudeFields,
   droppedMessageCount: number,
 ): AgentSessionThread | "empty" | null {
+  if (input.source === "claudeAgent" && claudeFields.isSdkTranscript) {
+    return "empty";
+  }
   const fallbackTimestamp = DateTime.formatIso(DateTime.makeUnsafe(input.lastActiveAtMs));
   // Claude filenames are session IDs. Codex rollout filenames include extra
   // timestamp text, so only transcript metadata can provide a resumable ID.
@@ -662,6 +762,22 @@ function parseAgentSessionRecords(
   }
 
   let conversationMessageCount = 0;
+  interface MutableToolCall {
+    toolCallId: string;
+    toolName: string;
+    input: unknown;
+    output?: string;
+    isError?: boolean;
+    exitCode?: number;
+    fileName?: string;
+    diffStr?: string;
+    newStr?: string;
+    createdAt: string;
+    afterMessageIndex: number;
+  }
+  const toolCalls: Array<MutableToolCall> = [];
+  const toolCallById = new Map<string, MutableToolCall>();
+
   const retainMessage = (
     message: AgentSessionThreadMessage & { readonly codexResponseUser: boolean },
     titleText = message.text,
@@ -676,7 +792,16 @@ function parseAgentSessionRecords(
     hasAssistantMessage ||= message.role === "assistant";
     conversationMessageCount += 1;
     messages.push(message);
-    if (messages.length > MAX_IMPORTED_MESSAGES) messages.shift();
+    if (messages.length > MAX_IMPORTED_MESSAGES) {
+      messages.shift();
+      for (let i = toolCalls.length - 1; i >= 0; i--) {
+        toolCalls[i]!.afterMessageIndex -= 1;
+        if (toolCalls[i]!.afterMessageIndex < 0) {
+          toolCallById.delete(toolCalls[i]!.toolCallId);
+          toolCalls.splice(i, 1);
+        }
+      }
+    }
   };
 
   const hasMatchingCodexEventInTurn = (text: string) => {
@@ -699,15 +824,58 @@ function parseAgentSessionRecords(
   for (const record of usesPiFormat(input.source) ? activePiBranch(records) : records) {
     recordIndex += 1;
     if (usesPiFormat(input.source)) {
+      if (record.type === "message" && record.message?.role === "toolResult") {
+        const callId = record.message.toolCallId;
+        const target = callId ? toolCallById.get(callId) : undefined;
+        if (target) {
+          const output = extractText(record.message.content);
+          if (output.length > 0) target.output = truncateToolString(output);
+          if (record.message.isError) target.isError = true;
+          const details = record.message.details;
+          if (details?.exitCode !== undefined && Number.isInteger(details.exitCode)) {
+            target.exitCode = details.exitCode;
+          }
+          if (details?.path && !target.fileName) target.fileName = details.path;
+          if (details?.patch) target.diffStr = truncateToolString(details.patch);
+        }
+        continue;
+      }
       if (!isPiConversationRecord(record)) continue;
+      const createdAt = normalizeTimestamp(record.timestamp, fallbackTimestamp);
       const text = extractText(record.message.content);
-      if (text.length === 0) continue;
-      retainMessage({
-        role: record.message.role,
-        text,
-        createdAt: normalizeTimestamp(record.timestamp, fallbackTimestamp),
-        codexResponseUser: false,
-      });
+      if (text.length > 0) {
+        retainMessage({
+          role: record.message.role,
+          text,
+          createdAt,
+          codexResponseUser: false,
+        });
+      }
+      if (record.message.role === "assistant" && Array.isArray(record.message.content)) {
+        for (const block of record.message.content) {
+          if (block.type !== "toolCall" || !block.id || !block.name) continue;
+          const args = recordObj(boundToolInput(block.arguments));
+          const fileName = stringField(args.path) ?? stringField(args.file_path);
+          const diffStr = block.name === "apply_patch" ? stringField(args.patch) : undefined;
+          const newStr = block.name === "write" ? stringField(args.content) : undefined;
+          const entry: MutableToolCall = {
+            toolCallId: block.id,
+            toolName: block.name,
+            input: args,
+            ...(fileName ? { fileName } : {}),
+            ...(diffStr ? { diffStr } : {}),
+            ...(newStr ? { newStr } : {}),
+            createdAt,
+            afterMessageIndex: messages.length - 1,
+          };
+          toolCalls.push(entry);
+          toolCallById.set(block.id, entry);
+          if (toolCalls.length > MAX_IMPORTED_TOOL_CALLS) {
+            const evicted = toolCalls.shift();
+            if (evicted) toolCallById.delete(evicted.toolCallId);
+          }
+        }
+      }
       continue;
     }
     if (input.source === "claudeAgent") {
@@ -812,6 +980,9 @@ function parseAgentSessionRecords(
   const retainedMessages = firstUserMessageRetained
     ? visibleMessages
     : [visibleFirstUserMessage, ...visibleMessages.slice(-(MAX_IMPORTED_MESSAGES - 1))];
+  const retainedToolCalls = firstUserMessageRetained
+    ? toolCalls
+    : toolCalls.filter((call) => call.afterMessageIndex > 0);
 
   return {
     source: input.source,
@@ -823,6 +994,7 @@ function parseAgentSessionRecords(
     createdAt: retainedMessages[0]?.createdAt ?? fallbackTimestamp,
     updatedAt: fallbackTimestamp,
     messages: retainedMessages,
+    ...(retainedToolCalls.length > 0 ? { toolCalls: retainedToolCalls } : {}),
     omittedMessageCount: conversationMessageCount + droppedMessageCount - retainedMessages.length,
   };
 }
@@ -907,6 +1079,9 @@ function extractCwd(parsed: unknown, source: AgentSessionSource): string | null 
     return record.type === "session" && typeof record.cwd === "string"
       ? record.cwd.trim() || null
       : null;
+  }
+  if (source === "claudeAgent" && record.entrypoint === "sdk-ts") {
+    return false;
   }
   if (typeof record.cwd === "string" && record.cwd.trim().length > 0) {
     return record.cwd;
@@ -1311,11 +1486,15 @@ export const make = Effect.gen(function* () {
             // Claude writes cwd before message, so a record with a large image need not be read to its end.
             // Pi uses a small header, which must be complete before its cwd is trusted.
             let topLevelCwd: string | null = null;
+            let isClaudeSdk = false;
             const createReader = () =>
               createTranscriptJsonReader(reserveSelected, selectCwdPath, {
                 onTopLevelString: (key, value) => {
                   if (!usesPiFormat(source) && key === "cwd" && value.trim().length > 0) {
                     topLevelCwd ??= value;
+                  }
+                  if (source === "claudeAgent" && key === "entrypoint" && value === "sdk-ts") {
+                    isClaudeSdk = true;
                   }
                 },
               });
@@ -1351,6 +1530,7 @@ export const make = Effect.gen(function* () {
                 if (end > start) {
                   recordStarted = true;
                   reader.write(decoder.decode(chunk.subarray(start, end), { stream: true }));
+                  if (isClaudeSdk) return false;
                   if (topLevelCwd !== null) return reserveRecord() ? topLevelCwd : null;
                 }
                 if (newline === -1) return undefined;
@@ -1432,6 +1612,8 @@ export const make = Effect.gen(function* () {
             const readChunk = yield* transcriptChunkReader(file, filePath);
             const records: Array<DecodedTranscriptRecord> = [];
             const claudeHistory = createClaudeHistoryWindow();
+            const piToolResultWindow: Array<{ readonly index: number; readonly bytes: number }> =
+              [];
             let cwd = Option.none<string>();
             let claudeFields = emptyClaudeFields;
             let historyBytes = prefix?.historyBytes ?? 0;
@@ -1474,9 +1656,36 @@ export const make = Effect.gen(function* () {
                     decoded.value.type === "message" &&
                     !isPiConversationRecord(decoded.value)
                   ) {
-                    // Tool output can dwarf the conversation; keep only the tree links.
-                    const { message: _message, ...links } = decoded.value;
-                    records.push(links);
+                    if (
+                      decoded.value.message?.role === "toolResult" &&
+                      decoded.value.message.toolCallId
+                    ) {
+                      const bounded = boundPiToolRecord(decoded.value);
+                      const bytes = Math.min(recordBytes, MAX_IMPORTED_TOOL_CHARS * 4);
+                      const index = records.length;
+                      records.push(bounded);
+                      historyBytes += bytes;
+                      piToolResultWindow.push({ index, bytes });
+                      if (piToolResultWindow.length > MAX_IMPORTED_TOOL_CALLS) {
+                        const evicted = piToolResultWindow.shift();
+                        if (evicted !== undefined) {
+                          const { message: _message, ...links } = records[evicted.index]!;
+                          records[evicted.index] = links;
+                          historyBytes -= evicted.bytes;
+                        }
+                      }
+                    } else {
+                      // Non-conversation records can dwarf the conversation; keep only the tree links.
+                      const { message: _message, ...links } = decoded.value;
+                      records.push(links);
+                    }
+                  } else if (
+                    usesPiFormat(source) &&
+                    decoded.value.type === "message" &&
+                    decoded.value.message?.role === "assistant"
+                  ) {
+                    records.push(boundPiToolRecord(decoded.value));
+                    historyBytes += recordBytes;
                   } else {
                     records.push(decoded.value);
                     historyBytes += recordBytes;

@@ -4,7 +4,14 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { AuthSessionId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
+import {
+  AuthSessionId,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -19,7 +26,8 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
 import * as TestConsole from "effect/testing/TestConsole";
 import { CliError, Command } from "effect/cli";
-import { vi } from "vite-plus/test";
+import { RpcClient, RpcSerialization } from "effect/rpc";
+import { expect, vi } from "vite-plus/test";
 
 import * as McpBridge from "../mcp/AcpMcpStdioBridge.ts";
 import {
@@ -27,8 +35,10 @@ import {
   persistServerRuntimeState,
 } from "../serverRuntimeState.ts";
 import {
+  appDefaultModelSelection,
   latestRunError,
   launchModelSelection,
+  providerEntries,
   readLatestMessages,
   readOutputSchema,
   resolveProject,
@@ -43,6 +53,16 @@ vi.mock("../auth/EnvironmentAuth.ts", async (importOriginal) => {
   return {
     ...actual,
     layerRuntime: Layer.mock(actual.EnvironmentAuth)({
+      issueSession: () =>
+        Effect.map(DateTime.now, (expiresAt) => ({
+          sessionId: AuthSessionId.make("host-session"),
+          token: "host-token",
+          method: "bearer-access-token" as const,
+          scopes: [],
+          subject: "cli",
+          client: { deviceType: "bot" as const },
+          expiresAt,
+        })),
       issueMcpClientSession: () =>
         Effect.map(DateTime.now, (expiresAt) => ({
           sessionId: AuthSessionId.make("test-session"),
@@ -54,8 +74,252 @@ vi.mock("../auth/EnvironmentAuth.ts", async (importOriginal) => {
   };
 });
 
+vi.mock("effect/rpc", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("effect/rpc")>();
+  return { ...actual, RpcClient: { ...actual.RpcClient } };
+});
+
 const threadId = ThreadId.make("thread-1");
 const runId = RunId.make("run-1");
+
+const pendingQuestion = {
+  id: "color",
+  header: "Color",
+  question: "Which color?",
+  options: [{ label: "Blue", description: "Use blue" }],
+};
+
+const withPendingThread = <A, E, R>(
+  ids: ReadonlyArray<string>,
+  run: (input: { readonly baseDir: string; readonly replies: unknown[] }) => Effect.Effect<A, E, R>,
+) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-thread-pending-" });
+    yield* persistServerRuntimeState({
+      path: path.join(baseDir, "userdata", "server-runtime.json"),
+      state: yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3_773,
+      }),
+    });
+    const now = "2026-01-01T00:00:00.000Z";
+    const thread = {
+      threadId,
+      projectId: "project-1",
+      title: "Test thread",
+      createdBy: "user",
+      creationSource: "web",
+      status: "running",
+      latestRunId: runId,
+      activeRunId: runId,
+      providerInstanceId: "codex",
+      model: "test",
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      linkedPullRequest: null,
+      titleRegeneration: null,
+      branch: null,
+      worktreePath: null,
+      parentThreadId: null,
+      relationshipToParent: null,
+      runCount: 1,
+      itemCount: 0,
+      pendingRequestCount: ids.length,
+      archived: false,
+      settled: false,
+      settledAt: null,
+      snoozed: false,
+      snoozedUntil: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    using _mcp = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
+      Effect.succeed({
+        call: (tool) =>
+          tool === "t3_thread_read"
+            ? Effect.succeed({
+                structuredContent: {
+                  thread,
+                  recentRuns: [],
+                  items: [],
+                  nextPosition: null,
+                  hasMore: false,
+                },
+              })
+            : Effect.die(`unexpected ${tool} call`),
+      }),
+    );
+    using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.pathname === "/api/auth/websocket-ticket/rpc") {
+        return Response.json({ ticket: "test-ticket", expiresAt: now });
+      }
+      if (url.pathname !== `/api/orchestration/threads/${threadId}/bounded`) {
+        throw new Error(`Unexpected request: ${url.pathname}`);
+      }
+      return Response.json({
+        snapshotSequence: 1,
+        historyCursor: null,
+        hasMoreHistory: false,
+        latestLocalTurnOrdinal: null,
+        projection: {
+          thread: {
+            ...thread,
+            id: threadId,
+            modelSelection: { instanceId: "codex", model: "test" },
+            activeProviderThreadId: null,
+            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+            forkedFrom: null,
+            archivedAt: null,
+            deletedAt: null,
+          },
+          runtimeRequests: ids.map((id) => ({
+            id,
+            nodeId: `node-${id}`,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "user_input",
+            status: "pending",
+            responseCapability: { type: "message" },
+            createdAt: now,
+            resolvedAt: null,
+          })),
+          turnItems: ids.map((id, ordinal) => ({
+            id: `item-${id}`,
+            threadId,
+            runId,
+            nodeId: `node-${id}`,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal,
+            status: "running",
+            title: null,
+            startedAt: null,
+            completedAt: null,
+            updatedAt: now,
+            type: "user_input_request",
+            requestId: id,
+            questions: [pendingQuestion],
+          })),
+          updatedAt: now,
+          runs: [],
+          attempts: [],
+          nodes: [],
+          subagents: [],
+          providerSessions: [],
+          providerThreads: [],
+          providerTurns: [],
+          messages: [],
+          plans: [],
+          checkpointScopes: [],
+          checkpoints: [],
+          contextHandoffs: [],
+          contextTransfers: [],
+          visibleTurnItems: [],
+        },
+      });
+    });
+    const replies: unknown[] = [];
+    using _rpc = vi.spyOn(RpcClient, "layerProtocolSocket").mockReturnValue(
+      Layer.effect(
+        RpcClient.Protocol,
+        Effect.gen(function* () {
+          const serialization = yield* RpcSerialization.RpcSerialization;
+          return yield* RpcClient.Protocol.make((reply) =>
+            Effect.succeed({
+              supportsAck: false,
+              supportsTransferables: false,
+              codecFor: serialization.codecFor,
+              send: (clientId, request) => {
+                if (request._tag !== "Request") return Effect.void;
+                replies.push({ tag: request.tag, payload: request.payload });
+                return reply(clientId, {
+                  _tag: "Exit",
+                  requestId: request.id,
+                  exit: { _tag: "Success", value: { sequence: 7 } },
+                });
+              },
+            }),
+          );
+        }),
+      ),
+    );
+    return yield* run({ baseDir, replies });
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer)),
+  );
+
+it.effect.each([
+  { name: "the sole pending request", ids: ["only"], explicit: [], selected: "only" },
+  {
+    name: "the explicit request among several",
+    ids: ["first", "second"],
+    explicit: ["--request", "second"],
+    selected: "second",
+  },
+])("answer responds to $name", ({ ids, explicit, selected }) =>
+  withPendingThread(ids, ({ baseDir, replies }) =>
+    Effect.gen(function* () {
+      yield* Command.runWith(threadCommand, { version: "0.0.0" })([
+        "answer",
+        threadId,
+        "--answers",
+        '{"color":"Blue"}',
+        ...explicit,
+        "--json",
+        "--base-dir",
+        baseDir,
+      ]);
+      expect(replies).toEqual([
+        {
+          tag: "orchestration.dispatchCommand",
+          payload: {
+            type: "runtime-request.respond",
+            threadId,
+            requestId: selected,
+            commandId: expect.any(String),
+            answers: { color: "Blue" },
+          },
+        },
+      ]);
+      assert.strictEqual(
+        (yield* TestConsole.logLines).at(-1),
+        JSON.stringify({ threadId, requestId: selected, runId, sequence: 7 }),
+      );
+    }),
+  ),
+);
+
+it.effect("show JSON exposes question ids and options from open requests", () =>
+  withPendingThread(["question-1"], ({ baseDir }) =>
+    Effect.gen(function* () {
+      yield* Command.runWith(threadCommand, { version: "0.0.0" })([
+        "show",
+        threadId,
+        "--messages",
+        "0",
+        "--json",
+        "--base-dir",
+        baseDir,
+      ]);
+      const shown: unknown = JSON.parse(String((yield* TestConsole.logLines).at(-1)));
+      expect(shown).toMatchObject({
+        pendingRequests: [
+          {
+            requestId: "question-1",
+            kind: "user_input",
+            questions: [{ ...pendingQuestion, multiSelect: false }],
+          },
+        ],
+      });
+    }),
+  ),
+);
 
 it.effect("list includes delegated threads across pages and still leaves out subagents", () =>
   Effect.gen(function* () {
@@ -578,6 +842,49 @@ it.effect("start rejects a repeated --option before reaching the server", () =>
     ),
   ),
 );
+
+it("start falls back to the first ready provider that names a default model", () => {
+  const provider = (
+    id: string,
+    input: {
+      readonly auth: "authenticated" | "unauthenticated" | "unknown";
+      readonly models: ReadonlyArray<{ readonly slug: string; readonly isDefault?: boolean }>;
+    },
+  ) => ({
+    instanceId: ProviderInstanceId.make(id),
+    driver: ProviderDriverKind.make(id),
+    enabled: true,
+    status: "ready" as const,
+    auth: { status: input.auth },
+    models: input.models.map((model) => ({
+      ...model,
+      name: model.slug,
+      isCustom: false,
+      capabilities: null,
+    })),
+  });
+  const signedOut = provider("claudeAgent", {
+    auth: "unauthenticated",
+    models: [{ slug: "claude-opus-5-5", isDefault: true }],
+  });
+  const withoutDefault = provider("codex", {
+    auth: "authenticated",
+    models: [{ slug: "some-model" }],
+  });
+  const omo = provider("omo", {
+    auth: "unknown",
+    models: [{ slug: "default", isDefault: true }, { slug: "google/gemini-4-neon" }],
+  });
+
+  assert.deepStrictEqual(
+    appDefaultModelSelection(providerEntries([signedOut, withoutDefault, omo])),
+    { instanceId: "omo", model: "default" },
+  );
+  assert.strictEqual(
+    appDefaultModelSelection(providerEntries([signedOut, withoutDefault])),
+    undefined,
+  );
+});
 
 it.effect("--output-schema reads a ~/ path from the home directory", () =>
   Effect.gen(function* () {

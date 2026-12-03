@@ -47,9 +47,14 @@ On the server machine itself, drive threads directly without OAuth:
 ```sh
 id=$(t3 thread start . "Find why the tests are slow")
 t3 thread send "$id" "Now fix it" --wait
-t3 thread show "$id"
+t3 thread show "$id" --json
+t3 thread answer "$id" --answers '{"color":"Blue"}' --wait --json
+t3 thread providers --json
 t3 thread list
 ```
 
 - Pass `--worktree <base-branch>`, `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.
-- `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
+- `--wait` prints the reply and exits `1` on failure/stop or `2` when it needs another answer. With `--json`, a waiting result includes `threadId` and `pendingRequests`, also available from `show --json`.
+- For user input, `--answers` is a JSON object keyed by question ID. Use a string for text or a single choice, and an array of strings for multiple choices (`{"answers":["Blue"]}` is also accepted as a value). For an option, send its `value` if present, otherwise its `label`. For approval, use `--decision accept|acceptForSession|acceptAlways|decline|cancel`. Add `--feedback` only when declining an approval that supports feedback. Pass `--request <id>` if more than one request is open.
+- Use `providers --json` to find enabled provider instances, their default model, and readiness. Pass the returned `providerInstanceId` to `start --provider`.
+- Without `--provider` and `--model`, `start` uses the project's default model. If the project has none, it uses the first ready provider that has a default model.
