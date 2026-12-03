@@ -54,6 +54,7 @@ const layerElectronApp = Layer.succeed(ElectronApp.ElectronApp, {
   setAsDefaultProtocolClient: () => Effect.succeed(true),
   setDesktopName: () => Effect.void,
   setDockIcon: () => Effect.void,
+  hideDock: Effect.void,
   appendCommandLineSwitch: () => Effect.void,
   onBeforeQuitForUpdate: () => Effect.void,
   removeCommandLineSwitch: () => Effect.void,
@@ -200,11 +201,7 @@ const checkForUpdatesFromMacMenu = (state: Partial<DesktopUpdateState>) =>
       {} as Electron.BrowserWindow,
       {} as KeyboardEvent,
     );
-    const dialog = yield* Deferred.poll(shownMessageBox);
-    if (Option.isNone(dialog)) {
-      throw new Error("Check for Updates... finished without showing any dialog.");
-    }
-    return yield* dialog.value;
+    return yield* Deferred.poll(shownMessageBox);
   });
 
 const pressPasteAsText = (
@@ -395,25 +392,12 @@ describe("DesktopApplicationMenu", () => {
       assert.equal(yield* Deferred.await(selectedAction), "main-reload");
     }),
   );
-  it.effect("tells the user which update the menu check found", () =>
+  it.effect("delegates Check for Updates... to Friday without showing a T3 dialog", () =>
     Effect.gen(function* () {
       const dialog = yield* checkForUpdatesFromMacMenu({
-        status: "available",
-        availableVersion: "0.1.7",
+        status: "idle",
       });
-      assert.include(`${dialog.title ?? ""} ${dialog.message} ${dialog.detail ?? ""}`, "0.1.7");
-    }),
-  );
-
-  it.effect("tells the user a downloaded update is ready when the menu check runs", () =>
-    Effect.gen(function* () {
-      const dialog = yield* checkForUpdatesFromMacMenu({
-        status: "downloaded",
-        availableVersion: "0.1.7",
-        downloadedVersion: "0.1.7",
-        downloadPercent: 100,
-      });
-      assert.include(`${dialog.title ?? ""} ${dialog.message} ${dialog.detail ?? ""}`, "0.1.7");
+      assert.isTrue(Option.isNone(dialog));
     }),
   );
 

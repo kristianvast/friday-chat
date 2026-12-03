@@ -49,6 +49,15 @@ const isRemoteEditorUrl = (url: URL) =>
         url.pathname.startsWith("/ssh-remote+") &&
         url.pathname.length > "/ssh-remote+".length);
 
+const isFridayUpdatesUrl = (url: URL) =>
+  url.protocol === "friday:" &&
+  url.host === "updates" &&
+  (url.pathname === "" || url.pathname === "/") &&
+  url.search === "" &&
+  url.hash === "" &&
+  url.username === "" &&
+  url.password === "";
+
 export function parseSafeExternalUrl(rawUrl: unknown): Option.Option<string> {
   if (typeof rawUrl !== "string") {
     return Option.none();
@@ -58,6 +67,7 @@ export function parseSafeExternalUrl(rawUrl: unknown): Option.Option<string> {
     const url = new URL(rawUrl);
     return SAFE_WEB_PROTOCOLS.has(url.protocol) ||
       isAppLaunchUrl(url) ||
+      isFridayUpdatesUrl(url) ||
       isRemoteEditorUrl(url) ||
       isLocalEditorFileUrl(url)
       ? Option.some(url.href)
