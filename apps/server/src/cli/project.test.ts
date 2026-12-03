@@ -29,6 +29,7 @@ import { Command } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
+import * as TestConsole from "effect/testing/TestConsole";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { cli } from "../binCli.ts";
@@ -158,6 +159,53 @@ it.live("uses the literal folder when a relative project path starts with a spac
       ],
     );
   }).pipe(Effect.provide(layerCliRuntime)),
+);
+
+it.effect("lists active projects as JSON, most recently updated first", () =>
+  Effect.gen(function* () {
+    const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-v2-project-list-"));
+    const alpha = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-v2-project-alpha-"));
+    const beta = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-v2-project-beta-"));
+    const gone = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-v2-project-gone-"));
+    NodeFS.mkdirSync(NodePath.join(beta, "public"));
+    NodeFS.writeFileSync(NodePath.join(beta, "public", "favicon.svg"), "<svg/>");
+    yield* runCli(["project", "add", alpha, "--title", "Alpha", "--base-dir", baseDir]);
+    yield* TestClock.adjust("1 second");
+    yield* runCli(["project", "add", beta, "--title", "Beta", "--base-dir", baseDir]);
+    yield* TestClock.adjust("1 second");
+    yield* runCli(["project", "add", gone, "--title", "Gone", "--base-dir", baseDir]);
+    yield* runCli(["project", "remove", gone, "--base-dir", baseDir]);
+    yield* TestClock.adjust("1 second");
+    yield* runCli(["project", "rename", beta, "Beta 2", "--base-dir", baseDir]);
+
+    const printedBefore = (yield* TestConsole.logLines).length;
+    yield* runCli(["project", "list", "--json", "--base-dir", baseDir]);
+    const printed = (yield* TestConsole.logLines).slice(printedBefore);
+    const listed = JSON.parse(printed.join("\n")) as Array<{
+      readonly id: string;
+      readonly title: string;
+      readonly workspaceRoot: string;
+      readonly faviconPath: string | null;
+      readonly projectIcon: unknown;
+    }>;
+    assert.deepEqual(
+      listed.map(({ title, workspaceRoot, faviconPath, projectIcon }) => ({
+        title,
+        workspaceRoot,
+        faviconPath,
+        projectIcon,
+      })),
+      [
+        {
+          title: "Beta 2",
+          workspaceRoot: beta,
+          faviconPath: NodePath.join(beta, "public", "favicon.svg"),
+          projectIcon: null,
+        },
+        { title: "Alpha", workspaceRoot: alpha, faviconPath: null, projectIcon: null },
+      ],
+    );
+  }).pipe(Effect.provide(Layer.mergeAll(layerCliRuntime, Layer.fresh(TestConsole.layer)))),
 );
 
 it.effect.each(["", "   "])(

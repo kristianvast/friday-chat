@@ -596,7 +596,55 @@ const projectRenameCommand = Command.make("rename", {
   ),
 );
 
+const encodeProjectListJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
+const projectListCommand = Command.make("list", {
+  ...projectLocationFlags,
+  json: Flag.Boolean("json").pipe(Flag.withDescription("Print the projects as JSON.")),
+}).pipe(
+  Command.withDescription("List projects, most recently updated first."),
+  Command.withHandler((flags) =>
+    runProjectMutation(
+      flags,
+      Effect.fn("projectListQuery")(
+        function* ({ snapshot }: { readonly snapshot: ProjectSnapshot }) {
+          const favicons = yield* ProjectFaviconResolver.ProjectFaviconResolver;
+          const projects = yield* Effect.forEach(
+            snapshot.projects
+              .filter((project) => project.archivedAt == null)
+              .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt)),
+            (project) =>
+              favicons.resolvePath(project.workspaceRoot, project.faviconPath ?? undefined).pipe(
+                Effect.catchIf(ProjectFaviconResolver.isMissingWorkspaceRoot, () =>
+                  Effect.succeed(null),
+                ),
+                Effect.map((faviconPath) => ({
+                  id: project.id,
+                  title: project.title,
+                  workspaceRoot: project.workspaceRoot,
+                  faviconPath,
+                  projectIcon: project.projectIcon ?? null,
+                })),
+              ),
+          );
+          return flags.json
+            ? encodeProjectListJson(projects)
+            : projects
+                .map((project) => `${project.id}  ${project.title}  ${project.workspaceRoot}`)
+                .join("\n");
+        },
+        Effect.provide(ProjectFaviconResolver.layer.pipe(Layer.provide(T3ProjectFileLoader.layer))),
+      ),
+    ),
+  ),
+);
+
 export const projectCommand = Command.make("project").pipe(
   Command.withDescription("Manage projects."),
-  Command.withSubcommands([projectAddCommand, projectRemoveCommand, projectRenameCommand]),
+  Command.withSubcommands([
+    projectAddCommand,
+    projectListCommand,
+    projectRemoveCommand,
+    projectRenameCommand,
+  ]),
 );
