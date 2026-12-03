@@ -110,12 +110,11 @@ export function activeTurn(
             retryable: null,
           },
         });
-      else
-        publish({
-          ...base,
-          status: interrupted || stop === "aborted" ? "interrupted" : "completed",
-          failure: null,
-        });
+      else {
+        const completed = !interrupted && stop !== "aborted";
+        if (completed) ctx.markAnswer();
+        publish({ ...base, status: completed ? "completed" : "interrupted", failure: null });
+      }
     },
   };
 }

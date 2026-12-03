@@ -26,6 +26,9 @@ export const contentText = (v: unknown, kind = "text") =>
 
 export type Publish = (e: Adapter.ProviderAdapterV2Event) => void;
 
+// Calls that only record progress; text the agent writes around them still belongs to its answer.
+const BOOKKEEPING_TOOLS = new Set(["todo", "create_goal", "update_goal", "memory"]);
+
 export function turnContext(
   input: Adapter.ProviderAdapterV2TurnInput,
   turn: OrchestrationV2ProviderTurn,
@@ -52,7 +55,13 @@ export function turnContext(
   };
   const item = (turnItem: OrchestrationV2TurnItem) =>
     publish({ type: "turn_item.updated", driver, turnItem });
-  return { input, turn, publish, base, item };
+  // Everything written after the last real tool call is the turn's answer.
+  const answer = new Map<string, Extract<OrchestrationV2TurnItem, { type: "assistant_message" }>>();
+  const markAnswer = () => {
+    for (const message of answer.values())
+      item({ ...message, phase: "final_answer", updatedAt: now() });
+  };
+  return { input, turn, publish, base, item, answer, markAnswer };
 }
 
 export type TurnContext = ReturnType<typeof turnContext>;
@@ -79,7 +88,9 @@ export function turnStream(ctx: TurnContext) {
       item({ ...fields, type: "reasoning" });
     } else {
       const id = MessageId.make(row.id);
-      item({ ...fields, type: "assistant_message", messageId: id });
+      const message = { ...fields, type: "assistant_message" as const, messageId: id };
+      item(message);
+      if (!streaming) ctx.answer.set(row.id, message);
       publish({
         type: "message.updated",
         driver,
@@ -149,6 +160,7 @@ export function nativeActivity(ctx: TurnContext) {
         String(e.type),
       )
     ) {
+      if (e.type === "tool_execution_start" && !BOOKKEEPING_TOOLS.has(name)) ctx.answer.clear();
       const input = e.args ? record(e.args) : (args.get(id) ?? {});
       args.set(id, input);
       const completed = e.type === "tool_execution_end";

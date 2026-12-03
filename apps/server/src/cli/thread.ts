@@ -602,7 +602,10 @@ const readFullText = Effect.fn("cli.thread.readFullText")(function* (
   return text;
 });
 
-/** The run's last assistant message, or its last error when it did not complete. */
+/**
+ * The run's answer: its messages marked final, else its last assistant message.
+ * With `error`, the run's last error when it did not complete.
+ */
 const runResultText = Effect.fn("cli.thread.runResultText")(function* (
   tools: ThreadTools,
   threadId: ThreadId,
@@ -614,8 +617,12 @@ const runResultText = Effect.fn("cli.thread.runResultText")(function* (
     threadId,
     type === "assistant_message" ? "messages" : "activity",
   );
-  const item = items.findLast((candidate) => candidate.runId === runId && candidate.type === type);
-  return item === undefined ? null : yield* readFullText(tools, threadId, item);
+  const own = items.filter((candidate) => candidate.runId === runId && candidate.type === type);
+  const final = own.filter((candidate) => candidate.phase === "final_answer");
+  const answer = final.length > 0 ? final : own.slice(-1);
+  if (answer.length === 0) return null;
+  const texts = yield* Effect.forEach(answer, (item) => readFullText(tools, threadId, item));
+  return texts.join("\n\n");
 });
 
 /** The latest run's last error once it ended without completing, else null. */

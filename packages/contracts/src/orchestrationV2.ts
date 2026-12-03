@@ -1839,7 +1839,11 @@ export const OrchestrationV2ModelSwitch = Schema.Struct({
 });
 export type OrchestrationV2ModelSwitch = typeof OrchestrationV2ModelSwitch.Type;
 
-const AssistantMessagePhase = Schema.Literals(["commentary", "partial_answer", "final_answer"]);
+export const AssistantMessagePhase = Schema.Literals([
+  "commentary",
+  "partial_answer",
+  "final_answer",
+]);
 
 const OrchestrationV2TurnItemBaseFields = {
   /** Wire-only cursor for collapsed work; persisted items keep their complete history. */
