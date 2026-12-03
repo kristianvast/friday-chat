@@ -43,6 +43,14 @@ it("gives Casual its own folder on OmO's sign-ins and leaves the user's files al
     await NodeFSP.writeFile(NodePath.join(casual, "SYSTEM.md"), "mine");
     await NodeFSP.writeFile(NodePath.join(casual, "extensions", "ask.ts"), "");
     ensureAgentFolders(homeDir);
+    const settingsPath = NodePath.join(casual, "settings.json");
+    await NodeFSP.writeFile(
+      settingsPath,
+      JSON.stringify({
+        ...JSON.parse(await NodeFSP.readFile(settingsPath, "utf8")),
+        packages: ["npm:@pi/ask@1.2.0", { source: "../local-tool" }, "git:github.com/x/y"],
+      }),
+    );
 
     expect(await NodeFSP.readlink(NodePath.join(casual, "auth.json"))).toBe(
       NodePath.join(shared, "auth.json"),
@@ -71,6 +79,10 @@ it("gives Casual its own folder on OmO's sign-ins and leaves the user's files al
       NodePath.join(casual, "SYSTEM.md"),
       "--extension",
       NodePath.join(casual, "extensions", "ask.ts"),
+      "--extension",
+      NodePath.join(casual, "npm", "node_modules", "@pi", "ask"),
+      "--extension",
+      NodePath.join(homeDir, ".friday", "agents", "local-tool"),
     ]);
     expect(plainEngineArgs(withOmoAgentDirectory({}))).toEqual([]);
   } finally {

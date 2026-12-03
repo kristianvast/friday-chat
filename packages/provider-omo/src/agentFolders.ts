@@ -16,6 +16,7 @@ const SHARED_SIGN_INS = [
 const CASUAL_OFF = [
   "rules",
   "goal",
+  "loop",
   "ttsr",
   "btw",
   "nested-agents-md",

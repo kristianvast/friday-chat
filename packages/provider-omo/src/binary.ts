@@ -24,9 +24,34 @@ export function withOmoAgentDirectory(
   };
 }
 
+function installedPackageFolders(folder: string): string[] {
+  let settings: unknown;
+  try {
+    settings = JSON.parse(NodeFS.readFileSync(NodePath.join(folder, "settings.json"), "utf8"));
+  } catch (error) {
+    if (error instanceof SyntaxError || (error instanceof Error && "code" in error)) return [];
+    throw error;
+  }
+  const packages =
+    typeof settings === "object" && settings !== null && "packages" in settings
+      ? settings.packages
+      : [];
+  return (Array.isArray(packages) ? packages : []).flatMap((entry: unknown) => {
+    const source =
+      typeof entry === "object" && entry !== null && "source" in entry ? entry.source : entry;
+    if (typeof source !== "string" || /^(?:git|https?):/.test(source)) return [];
+    if (!source.startsWith("npm:")) return [NodePath.resolve(folder, source)];
+    const spec = source.slice("npm:".length);
+    const version = spec.lastIndexOf("@");
+    const name = version > 0 ? spec.slice(0, version) : spec;
+    return [NodePath.join(folder, "npm", "node_modules", name)];
+  });
+}
+
 /**
- * A plain engine skips extension discovery, so the agent folder's own extensions are named.
- * Its SYSTEM.md is passed explicitly: only then do the engine's per-model prompts step aside.
+ * A plain engine skips extension discovery, so the agent folder's own extensions and installed
+ * packages are named. Its SYSTEM.md is passed explicitly: only then do the engine's per-model
+ * prompts step aside.
  */
 export function plainEngineArgs(env: NodeJS.ProcessEnv): string[] {
   if (env[OMO_PLAIN_ENV] !== "1") return [];
@@ -37,11 +62,14 @@ export function plainEngineArgs(env: NodeJS.ProcessEnv): string[] {
   return [
     "--no-extensions",
     ...(NodeFS.existsSync(systemPrompt) ? ["--system-prompt", systemPrompt] : []),
-    ...(NodeFS.existsSync(extensions)
-      ? NodeFS.readdirSync(extensions).flatMap((name) =>
-          name.startsWith(".") ? [] : ["--extension", NodePath.join(extensions, name)],
-        )
-      : []),
+    ...[
+      ...(NodeFS.existsSync(extensions)
+        ? NodeFS.readdirSync(extensions).flatMap((name) =>
+            name.startsWith(".") ? [] : [NodePath.join(extensions, name)],
+          )
+        : []),
+      ...installedPackageFolders(folder),
+    ].flatMap((path) => ["--extension", path]),
   ];
 }
 
