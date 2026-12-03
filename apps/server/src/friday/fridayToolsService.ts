@@ -6,8 +6,27 @@ import * as NodeUtil from "node:util";
 import { z } from "zod";
 import { omoEngineSyncCommand } from "../../../../packages/provider-omo/src/binary.ts";
 
+import {
+  addonToggleInput,
+  createAddonPreferences,
+  skillToggleInput,
+} from "./fridayAddonPreferences.ts";
 import { FridayError, hasCode, isObject, object, readJson, updateJson } from "./fridayFiles.ts";
 import type { FridayPaths } from "./fridayPaths.ts";
+import {
+  createFridayPiPackagesService,
+  piPackageInstallInput,
+  piPackageRemoveInput,
+  piPackageSearchQuery,
+} from "./fridayPiPackages.ts";
+
+export {
+  addonToggleInput,
+  piPackageInstallInput,
+  piPackageRemoveInput,
+  piPackageSearchQuery,
+  skillToggleInput,
+};
 
 const exec = NodeUtil.promisify(NodeChildProcess.execFile);
 const name = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/);
@@ -21,17 +40,20 @@ const mcpConfig = z.union([
     args: z.array(z.string().max(8192)).max(100).optional(),
     cwd: text.optional(),
     env: headers.optional(),
+    enabled: z.boolean().optional(),
     disabled: z.boolean().optional(),
   }),
   z.strictObject({
     type: z.enum(["http", "sse", "streamable-http"]).optional(),
     url: z.url({ protocol: /^https?$/ }).max(8192),
     headers: headers.optional(),
+    enabled: z.boolean().optional(),
     disabled: z.boolean().optional(),
   }),
 ]);
 export const mcpTarget = z.strictObject({ scope, projectCwd: text.optional(), name });
 export const mcpUpsert = mcpTarget.extend({ config: mcpConfig });
+export const mcpToggle = mcpTarget.extend({ enabled: z.boolean() });
 
 async function exists(path: string, type: "directory" | "file") {
   try {
@@ -55,13 +77,11 @@ async function entries(path: string) {
 function publicMcpConfig(value: unknown) {
   const config = object(value);
   const result: Record<string, unknown> = {};
-  for (const key of ["type", "disabled"] as const) {
-    if (
-      key === "type"
-        ? ["stdio", "http", "sse", "streamable-http"].includes(String(config[key]))
-        : typeof config[key] === "boolean"
-    )
-      result[key] = config[key];
+  if (["stdio", "http", "sse", "streamable-http"].includes(String(config["type"]))) {
+    result["type"] = config["type"];
+  }
+  if (typeof config["disabled"] === "boolean" || typeof config["enabled"] === "boolean") {
+    result["disabled"] = config["disabled"] === true || config["enabled"] === false;
   }
   if (typeof config["command"] === "string")
     result["command"] = NodePath.basename(config["command"]).split(/\s/, 1)[0];
@@ -109,6 +129,8 @@ async function projectRoot(path: string | undefined) {
 
 export function createFridayToolsService(paths: FridayPaths) {
   let syncing = false;
+  const addons = createAddonPreferences(paths);
+  const piPackages = createFridayPiPackagesService(paths);
   async function getEngineStatus() {
     const manifest = await readJson(paths.engineManifestPath);
     const binaryPath = paths.engineBinary();
@@ -165,27 +187,46 @@ export function createFridayToolsService(paths: FridayPaths) {
           ? [{ path: NodePath.join(root, ".mcp.json"), source: "project", scope: "project" }]
           : []),
       ];
-      const [mcp, skills, extensions] = await Promise.all([
-        Promise.all(
-          mcpSources.map(async ({ path, ...source }) =>
-            Object.entries(servers(await readJson(path))).map(([name, config]) => ({
-              ...source,
-              name,
-              config: publicMcpConfig(config),
-            })),
+      const [mcp, localSkills, bundledSkills, extensions, addonState, installedPackages] =
+        await Promise.all([
+          Promise.all(
+            mcpSources.map(async ({ path, ...source }) =>
+              Object.entries(servers(await readJson(path))).map(([name, config]) => ({
+                ...source,
+                name,
+                config: publicMcpConfig(config),
+              })),
+            ),
           ),
-        ),
-        Promise.all([
-          skillEntries(NodePath.join(paths.omoAgentDir, "skills"), "omo"),
-          skillEntries(NodePath.join(paths.homeDir, ".agents", "skills"), "user"),
-          ...(root ? [skillEntries(NodePath.join(root, ".agents", "skills"), "project")] : []),
-          ...Array.from(pluginRoots, (directory) => skillEntries(directory, "plugin")),
-        ]),
-        entries(NodePath.join(paths.omoAgentDir, "extensions")),
-      ]);
+          Promise.all([
+            skillEntries(NodePath.join(paths.omoAgentDir, "skills"), "omo"),
+            skillEntries(NodePath.join(paths.homeDir, ".agents", "skills"), "user"),
+            ...(root ? [skillEntries(NodePath.join(root, ".agents", "skills"), "project")] : []),
+            ...Array.from(pluginRoots, (directory) => skillEntries(directory, "plugin")),
+          ]),
+          addons.listBundledSkills(),
+          entries(NodePath.join(paths.omoAgentDir, "extensions")),
+          addons.readState(),
+          piPackages.listInstalled(),
+        ]);
+      const skills = [
+        ...bundledSkills.map((skill) => ({
+          ...skill,
+          enabled: !addonState.disabledSkills.has(skill.name),
+          toggleable: !addonState.configState.omoConfigReadOnly,
+        })),
+        ...localSkills.flat().map((skill) => ({
+          ...skill,
+          enabled:
+            skill.source === "plugin"
+              ? true
+              : addons.isLocalSkillEnabled(skill.path, addonState.excludedSkillSpecs),
+          toggleable: skill.source !== "plugin" && !addonState.configState.agentSettingsReadOnly,
+        })),
+      ];
       return {
         mcpServers: mcp.flat(),
-        skills: skills.flat(),
+        skills,
         extensions: extensions
           .filter(
             (entry) =>
@@ -196,8 +237,33 @@ export function createFridayToolsService(paths: FridayPaths) {
             name: entry.name,
             path: NodePath.join(paths.omoAgentDir, "extensions", entry.name),
           })),
+        addons: addonState.addons,
+        piPackages: installedPackages,
+        configState: addonState.configState,
       };
     },
+    async toggleMcpServer(input: z.infer<typeof mcpToggle>) {
+      const parsed = mcpToggle.safeParse(input);
+      if (!parsed.success)
+        throw new FridayError({ status: 400, detail: "Invalid MCP server toggle request." });
+      const { name, scope, enabled } = parsed.data;
+      const path = await target(parsed.data);
+      let updated: Record<string, unknown> = {};
+      await updateJson(path, (current) => {
+        const existing = servers(current);
+        const currentEntry = existing[name];
+        if (!Object.hasOwn(existing, name) || !isObject(currentEntry))
+          throw new FridayError({ status: 404, detail: "MCP server not found." });
+        updated = { ...currentEntry, enabled, disabled: !enabled };
+        return { ...current, mcpServers: { ...existing, [name]: updated } };
+      });
+      return { name, scope, config: publicMcpConfig(updated) };
+    },
+    toggleAddon: addons.toggleAddon,
+    toggleSkill: addons.toggleSkill,
+    searchPiPackages: piPackages.search,
+    installPiPackage: piPackages.install,
+    removePiPackage: piPackages.remove,
     async upsertMcpServer(input: z.infer<typeof mcpUpsert>) {
       const parsed = mcpUpsert.safeParse(input);
       if (!parsed.success)

@@ -26,7 +26,17 @@ import { FridayError, isFridayError } from "./fridayFiles.ts";
 import { createFridayMemoryService } from "./fridayMemoryService.ts";
 import { createFridayModelsService, modelRoutingPatch } from "./fridayModelsService.ts";
 import { createFridayPaths } from "./fridayPaths.ts";
-import { createFridayToolsService, mcpTarget, mcpUpsert } from "./fridayToolsService.ts";
+import {
+  addonToggleInput,
+  createFridayToolsService,
+  mcpTarget,
+  mcpToggle,
+  mcpUpsert,
+  piPackageInstallInput,
+  piPackageRemoveInput,
+  piPackageSearchQuery,
+  skillToggleInput,
+} from "./fridayToolsService.ts";
 
 const str = z.string().min(1).max(8192);
 const storeId = z.string().min(1).max(256);
@@ -245,7 +255,28 @@ function buildFridayRoutes(
       ),
     ),
     route("POST", "/tools/mcp", hostScope, body(mcpUpsert, tools.upsertMcpServer)),
+    route("PUT", "/tools/mcp/toggle", hostScope, body(mcpToggle, tools.toggleMcpServer)),
     route("DELETE", "/tools/mcp", hostScope, body(mcpTarget, tools.deleteMcpServer)),
+    route("PUT", "/tools/addons", hostScope, body(addonToggleInput, tools.toggleAddon)),
+    route("PUT", "/tools/skills", hostScope, body(skillToggleInput, tools.toggleSkill)),
+    route(
+      "GET",
+      "/tools/packages/search",
+      hostScope,
+      query(piPackageSearchQuery, ({ query }) => tools.searchPiPackages(query)),
+    ),
+    route(
+      "POST",
+      "/tools/packages/install",
+      hostScope,
+      body(piPackageInstallInput, tools.installPiPackage),
+    ),
+    route(
+      "DELETE",
+      "/tools/packages",
+      hostScope,
+      body(piPackageRemoveInput, tools.removePiPackage),
+    ),
     route("GET", "/engine/status", hostScope, tools.getEngineStatus),
     route(
       "POST",

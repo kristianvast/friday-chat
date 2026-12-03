@@ -19,12 +19,19 @@ export function createFridayPaths({
       env["PI_CODING_AGENT_DIR"]?.trim() ||
       NodePath.join(homeDir, ".omo", "agent"),
   );
+  const engineEnv: NodeJS.ProcessEnv = {
+    ...env,
+    HOME: homeDir,
+    OMO_CODING_AGENT_DIR: omoAgentDir,
+  };
   return {
     homeDir,
     repoRoot,
     env,
     omoAgentDir,
     omoConfigPath: NodePath.join(homeDir, ".omo", "omo.json"),
+    agentSettingsPath: NodePath.join(omoAgentDir, "settings.json"),
+    omoNpmDir: NodePath.join(omoAgentDir, "npm"),
     authJsonPath: NodePath.join(omoAgentDir, "auth.json"),
     modelsJsonPath: NodePath.join(omoAgentDir, "models.json"),
     mcpJsonPath: NodePath.join(omoAgentDir, "mcp.json"),
@@ -33,7 +40,7 @@ export function createFridayPaths({
       omoAgents: NodePath.join(homeDir, ".omo", "memory", "agents"),
       friday: NodePath.join(homeDir, "Library", "Application Support", "Friday", "memory"),
     },
-    engineEnv: { ...env, HOME: homeDir, OMO_CODING_AGENT_DIR: omoAgentDir },
+    engineEnv,
     engineBinary: () => resolveOmoBinary({ repoRoot, homeDir, env }),
   };
 }

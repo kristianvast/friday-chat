@@ -204,16 +204,32 @@ printf '{"type":"response","id":"%s","success":true,"data":{"models":[{"id":"mod
         config: { command: "program", env: { TOKEN: "secret-value" } },
       };
       expect((await fetch("/tools/mcp", "POST", request)).status).toBe(200);
+      expect(
+        (
+          await fetch("/tools/mcp/toggle", "PUT", {
+            name: "test",
+            scope: "project",
+            projectCwd,
+            enabled: false,
+          })
+        ).status,
+      ).toBe(200);
       const overview = await (
         await fetch(`/tools/overview?${new URLSearchParams({ projectCwd })}`)
       ).json();
       expect(overview).toMatchObject({
-        mcpServers: [{ name: "test", scope: "project", config: { env: { TOKEN: "••••" } } }],
+        mcpServers: [
+          {
+            name: "test",
+            scope: "project",
+            config: { disabled: true, env: { TOKEN: "••••" } },
+          },
+        ],
       });
       expect(
         JSON.parse(await NodeFSP.readFile(NodePath.join(projectCwd, ".mcp.json"), "utf8")),
       ).toMatchObject({
-        mcpServers: { test: { env: { TOKEN: "secret-value" } } },
+        mcpServers: { test: { enabled: false, disabled: true, env: { TOKEN: "secret-value" } } },
       });
       const { config: _config, ...target } = request;
       expect((await fetch("/tools/mcp", "DELETE", target)).status).toBe(200);
@@ -221,6 +237,194 @@ printf '{"type":"response","id":"%s","success":true,"data":{"models":[{"id":"mod
         await (await fetch(`/tools/overview?${new URLSearchParams({ projectCwd })}`)).json(),
       ).toMatchObject({ mcpServers: [] });
     });
+  });
+
+  it("toggles OmO and engine add-ons plus bundled and local skills while preserving unrelated config", async () => {
+    await fixture(async (paths, fetch) => {
+      const pluginRoot = NodePath.join(paths.homeDir, "plugin");
+      const bundledSkillDir = NodePath.join(pluginRoot, "skills", "frontend");
+      const localSkillDir = NodePath.join(paths.omoAgentDir, "skills", "local-helper");
+      await NodeFSP.mkdir(bundledSkillDir, { recursive: true });
+      await NodeFSP.mkdir(localSkillDir, { recursive: true });
+      await NodeFSP.writeFile(NodePath.join(bundledSkillDir, "SKILL.md"), "# frontend\n");
+      const localSkillPath = NodePath.join(localSkillDir, "SKILL.md");
+      await NodeFSP.writeFile(localSkillPath, "# local\n");
+      await NodeFSP.mkdir(NodePath.dirname(paths.omoConfigPath), { recursive: true });
+      await NodeFSP.writeFile(paths.omoConfigPath, JSON.stringify({ keepMe: 42 }));
+      await NodeFSP.writeFile(paths.agentSettingsPath, JSON.stringify({ theme: "dark" }));
+      paths.env["OMO_PLUGIN_ROOT"] = pluginRoot;
+
+      expect((await fetch("/tools/addons", "PUT", { id: "memory", enabled: false })).status).toBe(
+        200,
+      );
+      expect(
+        (await fetch("/tools/addons", "PUT", { id: "formatOnMutation", enabled: false })).status,
+      ).toBe(200);
+      expect((await fetch("/tools/addons", "PUT", { id: "mcp", enabled: false })).status).toBe(200);
+      expect(
+        (await fetch("/tools/addons", "PUT", { id: "unknown-id", enabled: false })).status,
+      ).toBe(400);
+      expect(
+        (
+          await fetch("/tools/skills", "PUT", {
+            name: "frontend",
+            source: "bundled",
+            enabled: false,
+          })
+        ).status,
+      ).toBe(200);
+      expect(
+        (
+          await fetch("/tools/skills", "PUT", {
+            name: "local-helper",
+            source: "omo",
+            path: localSkillPath,
+            enabled: false,
+          })
+        ).status,
+      ).toBe(200);
+
+      expect(JSON.parse(await NodeFSP.readFile(paths.omoConfigPath, "utf8"))).toEqual({
+        keepMe: 42,
+        memory: { enabled: false },
+        formatOnMutation: { mode: "off" },
+        disabled_skills: ["frontend"],
+      });
+      expect(JSON.parse(await NodeFSP.readFile(paths.agentSettingsPath, "utf8"))).toEqual({
+        theme: "dark",
+        disabledBuiltinExtensions: ["mcp"],
+        skills: [`-${localSkillPath}`],
+      });
+
+      const overview = await (await fetch("/tools/overview")).json();
+      expect(overview).toMatchObject({
+        addons: expect.arrayContaining([
+          expect.objectContaining({ id: "memory", enabled: false }),
+          expect.objectContaining({ id: "mcp", enabled: false }),
+        ]),
+        skills: expect.arrayContaining([
+          expect.objectContaining({ name: "frontend", source: "bundled", enabled: false }),
+          expect.objectContaining({ name: "local-helper", source: "omo", enabled: false }),
+        ]),
+      });
+
+      await NodeFSP.writeFile(`${paths.omoConfigPath}c`, "{}\n");
+      expect((await fetch("/tools/addons", "PUT", { id: "memory", enabled: true })).status).toBe(
+        409,
+      );
+    });
+  });
+
+  it("searches the npm Pi package catalog and installs or removes packages inside the agent dir", async () => {
+    const registry = NodeHttp.createServer((request, response) => {
+      const url = new URL(request.url ?? "/", "http://127.0.0.1");
+      if (url.pathname === "/-/v1/search") {
+        response.writeHead(200, { "content-type": "application/json" }).end(
+          JSON.stringify({
+            total: 1,
+            objects: [
+              {
+                package: {
+                  name: "@fixture/pi-demo",
+                  version: "1.2.0",
+                  description: "Fixture Pi extension package",
+                  keywords: ["pi-package"],
+                  publisher: { username: "tester" },
+                  links: { npm: "https://www.npmjs.com/package/@fixture/pi-demo" },
+                },
+              },
+            ],
+          }),
+        );
+        return;
+      }
+      response.writeHead(404).end();
+    });
+    await new Promise<void>((resolve) => registry.listen(0, "127.0.0.1", resolve));
+    const binDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "friday-npm-bin-"));
+    try {
+      const address = registry.address();
+      if (!address || typeof address === "string") throw new Error("Missing registry port.");
+      const fakeNpm = NodePath.join(binDir, "npm");
+      await NodeFSP.writeFile(
+        fakeNpm,
+        `#!/bin/sh
+set -eu
+cmd="$1"
+shift
+prefix=""
+ignore_scripts="0"
+pkg=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --prefix) prefix="$2"; shift 2 ;;
+    --ignore-scripts) ignore_scripts="1"; shift ;;
+    --) shift; pkg="$1"; shift ;;
+    -*) shift ;;
+    *) pkg="$1"; shift ;;
+  esac
+done
+[ "$ignore_scripts" = "1" ] || exit 2
+if [ "$cmd" = "install" ]; then
+  dir="$prefix/node_modules/$pkg"
+  mkdir -p "$dir/extensions"
+  printf '{"name":"%s","version":"1.2.0","description":"Installed fixture","pi":{"extensions":["./extensions"]}}\\n' "$pkg" > "$dir/package.json"
+elif [ "$cmd" = "uninstall" ]; then
+  rm -rf "$prefix/node_modules/$pkg"
+fi
+`,
+        { mode: 0o700 },
+      );
+
+      await fixture(async (paths, fetch) => {
+        paths.env["FRIDAY_NPM_REGISTRY"] = `http://127.0.0.1:${address.port}`;
+        paths.engineEnv["PATH"] = `${binDir}:${process.env["PATH"] ?? ""}`;
+
+        const beforeSearch = await (await fetch("/tools/packages/search?query=demo")).json();
+        expect(beforeSearch).toMatchObject({
+          total: 1,
+          packages: [{ name: "@fixture/pi-demo", installed: false }],
+        });
+
+        expect(
+          (await fetch("/tools/packages/install", "POST", { packageName: "../escape" })).status,
+        ).toBe(400);
+
+        const installed = await fetch("/tools/packages/install", "POST", {
+          packageName: "@fixture/pi-demo",
+        });
+        expect(installed.status).toBe(200);
+        expect(await installed.json()).toMatchObject({
+          source: "npm:@fixture/pi-demo",
+          name: "@fixture/pi-demo",
+          version: "1.2.0",
+          installedOnDisk: true,
+          resources: ["extensions"],
+        });
+        expect(JSON.parse(await NodeFSP.readFile(paths.agentSettingsPath, "utf8"))).toMatchObject({
+          packages: ["npm:@fixture/pi-demo"],
+        });
+
+        const afterSearch = await (await fetch("/tools/packages/search?query=demo")).json();
+        expect(afterSearch).toMatchObject({
+          packages: [expect.objectContaining({ name: "@fixture/pi-demo", installed: true })],
+        });
+
+        const removed = await fetch("/tools/packages", "DELETE", {
+          source: "npm:@fixture/pi-demo",
+        });
+        expect(removed.status).toBe(200);
+        expect(JSON.parse(await NodeFSP.readFile(paths.agentSettingsPath, "utf8"))).toMatchObject({
+          packages: [],
+        });
+      });
+    } finally {
+      await NodeFSP.rm(binDir, { recursive: true, force: true });
+      registry.closeAllConnections();
+      await new Promise<void>((resolve, reject) =>
+        registry.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
   });
 
   it("reads, edits and searches Markdown without permitting traversal or symlink paths", async () => {
