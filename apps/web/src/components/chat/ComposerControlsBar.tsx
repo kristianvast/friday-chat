@@ -5,6 +5,7 @@ import { type AppModelOption } from "../../modelSelection";
 import { useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, CircleAlertIcon } from "lucide-react";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
+import { ComposerAgentSwitch } from "./ComposerAgentSwitch";
 import { ComposerControl } from "./ComposerControl";
 import {
   ComposerFooterModeControls,
@@ -344,6 +345,19 @@ export function ComposerControlsBar(props: {
         />
       </div>
       {!composerControlsCollapsed ? <div className="min-w-0 flex-1" aria-hidden="true" /> : null}
+      {!composerControlsCollapsed && multipleModelSelections === null ? (
+        <ComposerAgentSwitch
+          instanceEntries={providerInstanceEntries}
+          modelOptionsByInstance={modelOptionsByInstance}
+          selectedInstanceId={selectedInstanceId}
+          selectedModel={selectedModel}
+          lockedInstanceId={
+            routeKind === "server" ? (activeThreadModelSelection?.instanceId ?? null) : null
+          }
+          disabled={providerCatalogPending || isSendBusy}
+          onPick={onProviderModelSelect}
+        />
+      ) : null}
       {composerModelPicker}
       {effortTrigger}
     </>

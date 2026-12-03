@@ -1,4 +1,5 @@
 import {
+  CASUAL_PROVIDER_INSTANCE_ID,
   defaultInstanceIdForDriver,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -128,15 +129,14 @@ export const seedDevReplayInstance = Effect.fn(
   });
 });
 
-export const CASUAL_INSTANCE_ID = ProviderInstanceId.make("casual");
-
 export const seedCasualInstance = Effect.fn("ProviderInstanceRegistryHydration.seedCasualInstance")(
   function* () {
     const serverSettings = yield* Settings.ServerSettingsService;
-    if (CASUAL_INSTANCE_ID in (yield* serverSettings.getSettings).providerInstances) return;
+    if (CASUAL_PROVIDER_INSTANCE_ID in (yield* serverSettings.getSettings).providerInstances)
+      return;
     yield* serverSettings.updateProviderInstance({
       operation: "upsert",
-      instanceId: CASUAL_INSTANCE_ID,
+      instanceId: CASUAL_PROVIDER_INSTANCE_ID,
       instance: {
         driver: ProviderDriverKind.make("omo"),
         displayName: "Casual",

@@ -3341,10 +3341,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "(이 페이지를 연 컴퓨터)"
-      ]
+      "c": [" ", "(이 페이지를 연 컴퓨터)"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3356,10 +3353,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· 실행하는 사람이 이 액세스 권한을 얻습니다"
-      ]
+      "c": [" ", "· 실행하는 사람이 이 액세스 권한을 얻습니다"]
     }
   ],
   "c54cc9c75db9dc58": "방금 시작한 로그인만 승인하세요.",
@@ -13612,5 +13606,7 @@
   "dbc1787e96efac17": "Could not save note",
   "24998ca4a1f60288": "Created {path}.",
   "ab14a7612e47b916": "Could not create note",
-  "f0e319193732653e": "Ensure the parent directory exists and path ends in .md."
+  "f0e319193732653e": "Ensure the parent directory exists and path ends in .md.",
+  "2fb983b47d156336": "Casual",
+  "656710c8abd7cc6e": "Complex"
 }

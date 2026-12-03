@@ -1,4 +1,5 @@
 import {
+  CASUAL_PROVIDER_INSTANCE_ID,
   DEFAULT_SERVER_SETTINGS,
   ProjectId,
   ProviderDriverKind,
@@ -23,7 +24,6 @@ import * as ServerConfig from "../config.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import {
-  CASUAL_INSTANCE_ID,
   DEV_REPLAY_INSTANCE_ID,
   deriveProviderInstanceConfigMap,
   layerSettingsWatcher,
@@ -162,7 +162,7 @@ describe("seedCasualInstance", () => {
     Effect.gen(function* () {
       yield* seedCasualInstance();
       const settings = yield* ServerSettingsService;
-      return (yield* settings.getSettings).providerInstances[CASUAL_INSTANCE_ID];
+      return (yield* settings.getSettings).providerInstances[CASUAL_PROVIDER_INSTANCE_ID];
     }).pipe(
       Effect.provide(
         ServerSettingsService.layerTest({ providerInstances }).pipe(
@@ -184,7 +184,7 @@ describe("seedCasualInstance", () => {
 
   effectIt.effect("keeps a Casual entry the user changed", () =>
     seed({
-      [CASUAL_INSTANCE_ID]: { driver: ProviderDriverKind.make("omo"), enabled: false },
+      [CASUAL_PROVIDER_INSTANCE_ID]: { driver: ProviderDriverKind.make("omo"), enabled: false },
     }).pipe(Effect.map((instance) => expect(instance).toEqual({ driver: "omo", enabled: false }))),
   );
 });

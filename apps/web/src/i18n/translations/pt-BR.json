@@ -13673,5 +13673,7 @@
   "dbc1787e96efac17": "Could not save note",
   "24998ca4a1f60288": "Created {path}.",
   "ab14a7612e47b916": "Could not create note",
-  "f0e319193732653e": "Ensure the parent directory exists and path ends in .md."
+  "f0e319193732653e": "Ensure the parent directory exists and path ends in .md.",
+  "2fb983b47d156336": "Casual",
+  "656710c8abd7cc6e": "Complex"
 }
