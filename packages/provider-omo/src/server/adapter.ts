@@ -83,7 +83,7 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
         ).pipe(
           Effect.provideService(FileSystem.FileSystem, fs),
           Effect.provideService(Path.Path, path),
-          Effect.mapError(() => invalid("Could not prepare OmO MCP bridge")),
+          Effect.mapError((cause) => invalid(`Could not prepare OmO MCP bridge: ${cause.message}`)),
         );
         const sessionFile = input.initialNativeThreadId;
         if (
