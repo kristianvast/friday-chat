@@ -2,14 +2,12 @@ import { EnvironmentId, type PersistedSavedEnvironmentRecord } from "@t3tools/co
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Base64 from "effect/encoding/Base64";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
-import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 
 type PersistedSavedEnvironmentDesktopSsh = NonNullable<
   PersistedSavedEnvironmentRecord["desktopSsh"]
@@ -203,30 +201,10 @@ function readRegistryDocument(
   );
 }
 
-function decodeSecretBytes(
-  environmentId: string,
-  registryPath: string,
-  encoded: string,
-): Effect.Effect<Uint8Array, DesktopSavedEnvironmentSecretDecodeError> {
-  return Effect.fromResult(Base64.decode(encoded)).pipe(
-    Effect.mapError(
-      (cause) =>
-        new DesktopSavedEnvironmentSecretDecodeError({
-          environmentId,
-          registryPath,
-          field: "encryptedBearerToken",
-          cause,
-        }),
-    ),
-  );
-}
-
 /** @public */
 export const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
-
-  const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
 
   return DesktopSavedEnvironments.of({
     getRegistry: readRegistryDocument(fileSystem, environment.savedEnvironmentRegistryPath).pipe(
@@ -236,52 +214,10 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("desktop.savedEnvironments.getRegistry"),
     ),
 
+    // Legacy tokens were encrypted via OS Keychain; skip decryption to avoid Keychain prompts.
     getSecret: Effect.fn("desktop.savedEnvironments.getSecret")(function* (environmentId) {
       yield* Effect.annotateCurrentSpan({ environmentId });
-      const document = yield* readRegistryDocument(
-        fileSystem,
-        environment.savedEnvironmentRegistryPath,
-      );
-      const encoded = Option.fromNullishOr(
-        document.records.find((record) => record.environmentId === environmentId)
-          ?.encryptedBearerToken,
-      );
-      if (Option.isNone(encoded)) {
-        return Option.none<string>();
-      }
-      const encryptionAvailable = yield* safeStorage.isEncryptionAvailable.pipe(
-        Effect.mapError(
-          (cause) =>
-            new DesktopSavedEnvironmentSecretProtectionError({
-              operation: "check-encryption-availability",
-              environmentId,
-              registryPath: environment.savedEnvironmentRegistryPath,
-              cause,
-            }),
-        ),
-      );
-      if (!encryptionAvailable) {
-        return Option.none<string>();
-      }
-
-      const secretBytes = yield* decodeSecretBytes(
-        environmentId,
-        environment.savedEnvironmentRegistryPath,
-        encoded.value,
-      );
-      return Option.some(
-        yield* safeStorage.decryptString(secretBytes).pipe(
-          Effect.mapError(
-            (cause) =>
-              new DesktopSavedEnvironmentSecretProtectionError({
-                operation: "decrypt-secret",
-                environmentId,
-                registryPath: environment.savedEnvironmentRegistryPath,
-                cause,
-              }),
-          ),
-        ),
-      );
+      return Option.none<string>();
     }),
   });
 });

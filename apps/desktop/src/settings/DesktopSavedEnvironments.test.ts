@@ -10,10 +10,8 @@ import * as Schema from "effect/Schema";
 
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
-import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 import * as DesktopSavedEnvironments from "./DesktopSavedEnvironments.ts";
 
-const textDecoder = new TextDecoder();
 const textEncoder = new TextEncoder();
 
 const savedRegistryRecord: PersistedSavedEnvironmentRecord = {
@@ -58,51 +56,8 @@ const seedSavedEnvironmentRegistry = Effect.fn(function* (encryptedBearerToken?:
   yield* fileSystem.writeFileString(environment.savedEnvironmentRegistryPath, `${encoded}\n`);
 });
 
-function layerSafeStorageFor(input: {
-  readonly available: boolean;
-  readonly availabilityError?: unknown;
-  readonly decryptError?: unknown;
-}) {
-  return Layer.succeed(ElectronSafeStorage.ElectronSafeStorage, {
-    isEncryptionAvailable:
-      input.availabilityError === undefined
-        ? Effect.succeed(input.available)
-        : Effect.fail(
-            new ElectronSafeStorage.ElectronSafeStorageAvailabilityError({
-              cause: input.availabilityError,
-            }),
-          ),
-    encryptString: (value) => Effect.succeed(textEncoder.encode(`enc:${value}`)),
-    decryptString: (value) => {
-      if (input.decryptError !== undefined) {
-        return Effect.fail(
-          new ElectronSafeStorage.ElectronSafeStorageDecryptError({
-            cause: input.decryptError,
-          }),
-        );
-      }
-
-      const decoded = textDecoder.decode(value);
-      if (!decoded.startsWith("enc:")) {
-        return Effect.fail(
-          new ElectronSafeStorage.ElectronSafeStorageDecryptError({
-            cause: new Error("invalid secret"),
-          }),
-        );
-      }
-      return Effect.succeed(decoded.slice("enc:".length));
-    },
-    selectedStorageBackend: Effect.succeedNone,
-  } satisfies ElectronSafeStorage.ElectronSafeStorage["Service"]);
-}
-
 function layer(
   baseDir: string,
-  options?: {
-    readonly availableSecretStorage?: boolean;
-    readonly availabilityError?: unknown;
-    readonly decryptError?: unknown;
-  },
   fileSystemLayer: Layer.Layer<FileSystem.FileSystem> = NodeServices.layer,
 ) {
   const layerEnvironment = DesktopEnvironment.layer({
@@ -121,35 +76,20 @@ function layer(
     ),
   );
 
-  const layerSafeStorage = layerSafeStorageFor({
-    available: options?.availableSecretStorage ?? true,
-    availabilityError: options?.availabilityError,
-    decryptError: options?.decryptError,
-  });
-  const layerDependencies = Layer.mergeAll(
-    layerEnvironment,
-    layerSafeStorage,
-    NodeServices.layer,
-    fileSystemLayer,
-  );
+  const layerDependencies = Layer.mergeAll(layerEnvironment, NodeServices.layer, fileSystemLayer);
 
   return DesktopSavedEnvironments.layer.pipe(Layer.provideMerge(layerDependencies));
 }
 
 const withSavedEnvironments = <A, E, R>(
   effect: Effect.Effect<A, E, R | DesktopSavedEnvironments.DesktopSavedEnvironments>,
-  options?: {
-    readonly availableSecretStorage?: boolean;
-    readonly availabilityError?: unknown;
-    readonly decryptError?: unknown;
-  },
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const baseDir = yield* fileSystem.makeTempDirectoryScoped({
       prefix: "t3-desktop-saved-environments-test-",
     });
-    return yield* effect.pipe(Effect.provide(layer(baseDir, options)));
+    return yield* effect.pipe(Effect.provide(layer(baseDir)));
   }).pipe(Effect.provide(NodeServices.layer));
 
 describe("DesktopSavedEnvironments", () => {
@@ -189,21 +129,7 @@ describe("DesktopSavedEnvironments", () => {
     ),
   );
 
-  it.effect("reads encrypted saved environment secrets when encryption is available", () =>
-    withSavedEnvironments(
-      Effect.gen(function* () {
-        const savedEnvironments = yield* DesktopSavedEnvironments.DesktopSavedEnvironments;
-        yield* seedSavedEnvironmentRegistry(Base64.encode(textEncoder.encode("enc:bearer-token")));
-
-        assert.deepEqual(
-          yield* savedEnvironments.getSecret(savedRegistryRecord.environmentId),
-          Option.some("bearer-token"),
-        );
-      }),
-    ),
-  );
-
-  it.effect("returns no secret while encryption is unavailable", () =>
+  it.effect("skips legacy Keychain-encrypted secrets without prompting", () =>
     withSavedEnvironments(
       Effect.gen(function* () {
         const savedEnvironments = yield* DesktopSavedEnvironments.DesktopSavedEnvironments;
@@ -214,7 +140,6 @@ describe("DesktopSavedEnvironments", () => {
           Option.none(),
         );
       }),
-      { availableSecretStorage: false },
     ),
   );
 });
