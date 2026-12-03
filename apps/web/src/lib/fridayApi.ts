@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import { readDesktopPrimaryBearerToken } from "../environments/primary/desktopAuth";
+import { isSameOriginBrowserPrimary } from "../environments/primary/httpLayer";
 import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary/target";
 
 export class FridayApiError extends Schema.TaggedError<FridayApiError>()("FridayApiError", {
@@ -237,7 +238,7 @@ async function requestJson<T>(
   const response = await fetch(url, {
     method,
     headers,
-    credentials: "include",
+    credentials: isSameOriginBrowserPrimary() ? "include" : "omit",
     ...(options?.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
   });
   const text = await response.text();
