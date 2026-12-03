@@ -79,6 +79,7 @@ export interface FridayMcpServerView {
   readonly source: string;
   readonly scope: "global" | "project";
   readonly config: Readonly<Record<string, unknown>>;
+  readonly shared?: boolean;
 }
 
 export interface FridaySkillEntry {
@@ -258,6 +259,66 @@ async function requestJson<T>(
   return parsed as T;
 }
 
+export type FridayAgent = "complex" | "casual";
+
+export const fridayToolsApi = (agent: FridayAgent) => {
+  const base = agent === "casual" ? "/casual" : "";
+  return {
+    getToolsOverview: (projectCwd?: string) =>
+      requestJson<FridayToolsOverview>(
+        "GET",
+        `${base}/tools/overview`,
+        projectCwd ? { query: { projectCwd } } : {},
+      ),
+    upsertMcpServer: (input: {
+      readonly scope: "global" | "project";
+      readonly projectCwd?: string;
+      readonly name: string;
+      readonly config: Readonly<Record<string, unknown>>;
+    }) => requestJson<FridayMcpServerView>("POST", `${base}/tools/mcp`, { body: input }),
+    toggleMcpServer: (input: {
+      readonly scope: "global" | "project";
+      readonly projectCwd?: string;
+      readonly name: string;
+      readonly enabled: boolean;
+    }) => requestJson<FridayMcpServerView>("PUT", `${base}/tools/mcp/toggle`, { body: input }),
+    deleteMcpServer: (input: {
+      readonly scope: "global" | "project";
+      readonly projectCwd?: string;
+      readonly name: string;
+    }) => requestJson<{ readonly ok: true }>("DELETE", `${base}/tools/mcp`, { body: input }),
+    toggleAddon: (input: { readonly id: string; readonly enabled: boolean }) =>
+      requestJson<FridayAddonEntry>("PUT", `${base}/tools/addons`, { body: input }),
+    toggleSkill: (input: {
+      readonly name: string;
+      readonly source: "bundled" | "omo" | "user" | "project";
+      readonly path?: string;
+      readonly enabled: boolean;
+    }) =>
+      requestJson<{ readonly name: string; readonly source: string; readonly enabled: boolean }>(
+        "PUT",
+        `${base}/tools/skills`,
+        { body: input },
+      ),
+    searchPiPackages: (query?: string) =>
+      requestJson<FridayPiPackageSearchResult>(
+        "GET",
+        `${base}/tools/packages/search`,
+        query?.trim() ? { query: { query: query.trim() } } : {},
+      ),
+    installPiPackage: (input: { readonly packageName: string; readonly version?: string }) =>
+      requestJson<FridayPiPackageEntry>("POST", `${base}/tools/packages/install`, { body: input }),
+    removePiPackage: (input: { readonly source: string }) =>
+      requestJson<{ readonly ok: true }>("DELETE", `${base}/tools/packages`, { body: input }),
+    shareMcpServer: (input: { readonly name: string; readonly shared: boolean }) =>
+      requestJson<{ readonly name: string; readonly shared: boolean }>(
+        "PUT",
+        `${base}/tools/mcp/share`,
+        { body: input },
+      ),
+  };
+};
+
 export const fridayApi = {
   listAuthProviders: () => requestJson<readonly FridayAuthProvider[]>("GET", "/auth/providers"),
   saveApiKey: (input: {
@@ -310,52 +371,6 @@ export const fridayApi = {
       body: patch,
     }),
 
-  getToolsOverview: (projectCwd?: string) =>
-    requestJson<FridayToolsOverview>(
-      "GET",
-      "/tools/overview",
-      projectCwd ? { query: { projectCwd } } : {},
-    ),
-  upsertMcpServer: (input: {
-    readonly scope: "global" | "project";
-    readonly projectCwd?: string;
-    readonly name: string;
-    readonly config: Readonly<Record<string, unknown>>;
-  }) => requestJson<FridayMcpServerView>("POST", "/tools/mcp", { body: input }),
-  toggleMcpServer: (input: {
-    readonly scope: "global" | "project";
-    readonly projectCwd?: string;
-    readonly name: string;
-    readonly enabled: boolean;
-  }) => requestJson<FridayMcpServerView>("PUT", "/tools/mcp/toggle", { body: input }),
-  deleteMcpServer: (input: {
-    readonly scope: "global" | "project";
-    readonly projectCwd?: string;
-    readonly name: string;
-  }) => requestJson<{ readonly ok: true }>("DELETE", "/tools/mcp", { body: input }),
-  toggleAddon: (input: { readonly id: string; readonly enabled: boolean }) =>
-    requestJson<FridayAddonEntry>("PUT", "/tools/addons", { body: input }),
-  toggleSkill: (input: {
-    readonly name: string;
-    readonly source: "bundled" | "omo" | "user" | "project";
-    readonly path?: string;
-    readonly enabled: boolean;
-  }) =>
-    requestJson<{ readonly name: string; readonly source: string; readonly enabled: boolean }>(
-      "PUT",
-      "/tools/skills",
-      { body: input },
-    ),
-  searchPiPackages: (query?: string) =>
-    requestJson<FridayPiPackageSearchResult>(
-      "GET",
-      "/tools/packages/search",
-      query?.trim() ? { query: { query: query.trim() } } : {},
-    ),
-  installPiPackage: (input: { readonly packageName: string; readonly version?: string }) =>
-    requestJson<FridayPiPackageEntry>("POST", "/tools/packages/install", { body: input }),
-  removePiPackage: (input: { readonly source: string }) =>
-    requestJson<{ readonly ok: true }>("DELETE", "/tools/packages", { body: input }),
   getEngineStatus: () => requestJson<FridayEngineStatus>("GET", "/engine/status"),
   syncEngine: (updateUpstream: boolean) =>
     requestJson<FridayEngineStatus>("POST", "/engine/sync", { body: { updateUpstream } }),

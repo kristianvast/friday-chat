@@ -239,6 +239,46 @@ printf '{"type":"response","id":"%s","success":true,"data":{"models":[{"id":"mod
     });
   });
 
+  it("keeps Casual's add-ons and MCP servers in its own folder and shares a server with secrets", async () => {
+    await fixture(async (paths, fetch) => {
+      const casual = NodePath.join(paths.homeDir, ".friday", "agents", "casual");
+      const read = async (path: string) => JSON.parse(await NodeFSP.readFile(path, "utf8"));
+      const config = { command: "program", args: ["--mcp"], env: { TOKEN: "secret-value" } };
+      expect(
+        (await fetch("/casual/tools/mcp", "POST", { name: "notes", scope: "global", config }))
+          .status,
+      ).toBe(200);
+      expect(
+        (await fetch("/casual/tools/addons", "PUT", { id: "mcp", enabled: false })).status,
+      ).toBe(200);
+      expect(
+        (await fetch("/casual/tools/addons", "PUT", { id: "memory", enabled: false })).status,
+      ).toBe(404);
+      expect(await read(NodePath.join(casual, "settings.json"))).toEqual({
+        disabledBuiltinExtensions: ["mcp"],
+      });
+
+      expect(await (await fetch("/casual/tools/overview")).json()).toMatchObject({
+        mcpServers: [{ name: "notes", source: "casual", shared: false }],
+        addons: expect.not.arrayContaining([expect.objectContaining({ group: "omo" })]),
+      });
+      expect(await (await fetch("/tools/overview")).json()).toMatchObject({ mcpServers: [] });
+
+      const share = (shared: boolean) =>
+        fetch("/casual/tools/mcp/share", "PUT", { name: "notes", shared });
+      expect((await share(true)).status).toBe(200);
+      expect(await read(paths.mcpJsonPath)).toEqual({ mcpServers: { notes: config } });
+      expect(await (await fetch("/tools/overview")).json()).toMatchObject({
+        mcpServers: [{ name: "notes", source: "omo", shared: true }],
+      });
+      expect((await share(false)).status).toBe(200);
+      expect(await read(paths.mcpJsonPath)).toEqual({ mcpServers: {} });
+      expect(await read(NodePath.join(casual, "mcp.json"))).toEqual({
+        mcpServers: { notes: config },
+      });
+    });
+  });
+
   it("toggles OmO and engine add-ons plus bundled and local skills while preserving unrelated config", async () => {
     await fixture(async (paths, fetch) => {
       const pluginRoot = NodePath.join(paths.homeDir, "plugin");

@@ -3345,10 +3345,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "на компьютере, который открыл эту страницу"
-      ]
+      "c": [" ", "на компьютере, который открыл эту страницу"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3360,10 +3357,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· этот доступ получит любой, кто это запустит"
-      ]
+      "c": [" ", "· этот доступ получит любой, кто это запустит"]
     }
   ],
   "c54cc9c75db9dc58": "Подтверждайте только тот вход, который вы только что начали.",
@@ -13684,5 +13678,6 @@
   "dbc1787e96efac17": "Could not save note",
   "24998ca4a1f60288": "Created {path}.",
   "ab14a7612e47b916": "Could not create note",
-  "f0e319193732653e": "Ensure the parent directory exists and path ends in .md."
+  "f0e319193732653e": "Ensure the parent directory exists and path ends in .md.",
+  "d3b175ec158ae456": "Also in {agent}"
 }

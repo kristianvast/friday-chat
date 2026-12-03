@@ -66,6 +66,7 @@ export interface AddonConfigState {
 export function createAddonPreferences(paths: FridayPaths) {
   const omoJsoncPath = `${paths.omoConfigPath}c`;
   const settingsJsoncPath = `${paths.agentSettingsPath}c`;
+  const omoAddons = paths.agent === "casual" ? [] : OMO_ADDON_DEFINITIONS;
 
   async function readConfigState(): Promise<AddonConfigState> {
     const [omoConfigReadOnly, agentSettingsReadOnly] = await Promise.all([
@@ -81,7 +82,7 @@ export function createAddonPreferences(paths: FridayPaths) {
   }
 
   return {
-    listBundledSkills: () => listBundledSkills(paths),
+    listBundledSkills: async () => (paths.agent === "casual" ? [] : listBundledSkills(paths)),
 
     async readState() {
       const [configState, rawOmo, rawSettings] = await Promise.all([
@@ -101,7 +102,7 @@ export function createAddonPreferences(paths: FridayPaths) {
         telemetry: omo.telemetry?.enabled ?? true,
       };
       const addons: AddonView[] = [
-        ...OMO_ADDON_DEFINITIONS.map((def) => ({
+        ...omoAddons.map((def) => ({
           ...def,
           enabled: omoEnabledById[def.id] ?? true,
           editable: !configState.omoConfigReadOnly,
@@ -128,7 +129,7 @@ export function createAddonPreferences(paths: FridayPaths) {
       if (!parsed.success)
         throw new FridayError({ status: 400, detail: "Invalid add-on toggle request." });
       const { id, enabled } = parsed.data;
-      const omoDef = OMO_ADDON_DEFINITIONS.find((item) => item.id === id);
+      const omoDef = omoAddons.find((item) => item.id === id);
       if (omoDef) {
         if (await fileExists(omoJsoncPath)) {
           throw new FridayError({

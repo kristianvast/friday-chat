@@ -54,6 +54,7 @@ const mcpConfig = z.union([
 export const mcpTarget = z.strictObject({ scope, projectCwd: text.optional(), name });
 export const mcpUpsert = mcpTarget.extend({ config: mcpConfig });
 export const mcpToggle = mcpTarget.extend({ enabled: z.boolean() });
+export const mcpShare = z.strictObject({ name, shared: z.boolean() });
 
 async function exists(path: string, type: "directory" | "file") {
   try {
@@ -169,10 +170,11 @@ export function createFridayToolsService(paths: FridayPaths) {
       const pluginRegistry = await readJson(
         NodePath.join(paths.homeDir, ".claude", "plugins", "installed_plugins.json"),
       );
-      const pluginRoots = new Set([
-        NodePath.join(paths.repoRoot, ".friday-runtime", "omo", "plugin", "skills"),
-      ]);
-      for (const installations of Object.values(object(pluginRegistry["plugins"]))) {
+      const plain = paths.agent === "casual";
+      const pluginRoots = new Set(
+        plain ? [] : [NodePath.join(paths.repoRoot, ".friday-runtime", "omo", "plugin", "skills")],
+      );
+      for (const installations of plain ? [] : Object.values(object(pluginRegistry["plugins"]))) {
         if (!Array.isArray(installations)) continue;
         for (const installation of installations) {
           const path = object(installation)["installPath"];
@@ -180,9 +182,10 @@ export function createFridayToolsService(paths: FridayPaths) {
             pluginRoots.add(NodePath.join(path, "skills"));
         }
       }
+      const otherAgentServers = servers(await readJson(paths.otherAgentMcpJsonPath));
       const mcpSources = [
-        { path: paths.mcpJsonPath, source: "omo", scope: "global" },
-        { path: claude, source: "claude", scope: "global" },
+        { path: paths.mcpJsonPath, source: plain ? "casual" : "omo", scope: "global" },
+        ...(plain ? [] : [{ path: claude, source: "claude", scope: "global" }]),
         ...(root
           ? [{ path: NodePath.join(root, ".mcp.json"), source: "project", scope: "project" }]
           : []),
@@ -195,6 +198,9 @@ export function createFridayToolsService(paths: FridayPaths) {
                 ...source,
                 name,
                 config: publicMcpConfig(config),
+                ...(path === paths.mcpJsonPath
+                  ? { shared: Object.hasOwn(otherAgentServers, name) }
+                  : {}),
               })),
             ),
           ),
@@ -258,6 +264,20 @@ export function createFridayToolsService(paths: FridayPaths) {
         return { ...current, mcpServers: { ...existing, [name]: updated } };
       });
       return { name, scope, config: publicMcpConfig(updated) };
+    },
+    async shareMcpServer(input: z.infer<typeof mcpShare>) {
+      const parsed = mcpShare.safeParse(input);
+      if (!parsed.success)
+        throw new FridayError({ status: 400, detail: "Invalid MCP server share request." });
+      const { name, shared } = parsed.data;
+      const config = servers(await readJson(paths.mcpJsonPath))[name];
+      if (!isObject(config))
+        throw new FridayError({ status: 404, detail: "MCP server not found." });
+      await updateJson(paths.otherAgentMcpJsonPath, (current) => {
+        const { [name]: _removed, ...rest } = servers(current);
+        return { ...current, mcpServers: shared ? { ...rest, [name]: config } : rest };
+      });
+      return { name, shared };
     },
     toggleAddon: addons.toggleAddon,
     toggleSkill: addons.toggleSkill,

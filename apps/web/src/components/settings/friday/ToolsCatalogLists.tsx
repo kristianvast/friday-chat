@@ -1,12 +1,13 @@
 import { T, useGT } from "gt-react";
-import { useState } from "react";
+import { use, useState } from "react";
 
-import { fridayApi, type FridaySkillEntry } from "../../../lib/fridayApi";
+import { type FridaySkillEntry } from "../../../lib/fridayApi";
 import { Badge } from "../../ui/badge";
 import { Switch } from "../../ui/switch";
 import { toastManager } from "../../ui/toast";
 import { SettingsRow } from "../settingsLayout";
 import { errorMessage, FridayEmptyRow } from "./fridayShared";
+import { FridayToolsApiContext } from "./fridayToolsApiContext";
 
 function sourceBadgeVariant(source: string) {
   if (source === "bundled" || source === "omo") return "success" as const;
@@ -25,6 +26,7 @@ export function SkillsListTab({
   readonly onChanged: () => void;
 }) {
   const gt = useGT();
+  const api = use(FridayToolsApiContext);
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const toggleSkill = async (skill: FridaySkillEntry, enabled: boolean) => {
@@ -32,7 +34,7 @@ export function SkillsListTab({
     const rowKey = `${skill.source}:${skill.path}`;
     setBusyKey(rowKey);
     try {
-      await fridayApi.toggleSkill({
+      await api.toggleSkill({
         name: skill.name,
         source: skill.source,
         ...(skill.source === "bundled" ? {} : { path: skill.path }),

@@ -29,6 +29,7 @@ import { createFridayPaths } from "./fridayPaths.ts";
 import {
   addonToggleInput,
   createFridayToolsService,
+  mcpShare,
   mcpTarget,
   mcpToggle,
   mcpUpsert,
@@ -137,6 +138,14 @@ function buildFridayRoutes(
 ) {
   const models = createFridayModelsService(paths);
   const tools = createFridayToolsService(paths);
+  const casualTools = createFridayToolsService(
+    createFridayPaths({
+      homeDir: paths.homeDir,
+      repoRoot: paths.repoRoot,
+      env: paths.env,
+      agent: "casual",
+    }),
+  );
   const memory = createFridayMemoryService(paths);
   const computer = createFridayComputerUseService();
 
@@ -195,6 +204,67 @@ function buildFridayRoutes(
   const id = (handler: (id: string) => unknown | Promise<unknown>) => (input: RouteInput) =>
     handler(decode(routeId, input.params).id);
 
+  const agentToolRoutes = (prefix: "" | "/casual", agentTools: typeof tools) =>
+    Layer.mergeAll(
+      route(
+        "GET",
+        `${prefix}/tools/overview`,
+        hostScope,
+        query(z.strictObject({ projectCwd: str.optional() }), ({ projectCwd }) =>
+          agentTools.getToolsOverview(projectCwd),
+        ),
+      ),
+      route("POST", `${prefix}/tools/mcp`, hostScope, body(mcpUpsert, agentTools.upsertMcpServer)),
+      route(
+        "PUT",
+        `${prefix}/tools/mcp/toggle`,
+        hostScope,
+        body(mcpToggle, agentTools.toggleMcpServer),
+      ),
+      route(
+        "PUT",
+        `${prefix}/tools/mcp/share`,
+        hostScope,
+        body(mcpShare, agentTools.shareMcpServer),
+      ),
+      route(
+        "DELETE",
+        `${prefix}/tools/mcp`,
+        hostScope,
+        body(mcpTarget, agentTools.deleteMcpServer),
+      ),
+      route(
+        "PUT",
+        `${prefix}/tools/addons`,
+        hostScope,
+        body(addonToggleInput, agentTools.toggleAddon),
+      ),
+      route(
+        "PUT",
+        `${prefix}/tools/skills`,
+        hostScope,
+        body(skillToggleInput, agentTools.toggleSkill),
+      ),
+      route(
+        "GET",
+        `${prefix}/tools/packages/search`,
+        hostScope,
+        query(piPackageSearchQuery, ({ query }) => agentTools.searchPiPackages(query)),
+      ),
+      route(
+        "POST",
+        `${prefix}/tools/packages/install`,
+        hostScope,
+        body(piPackageInstallInput, agentTools.installPiPackage),
+      ),
+      route(
+        "DELETE",
+        `${prefix}/tools/packages`,
+        hostScope,
+        body(piPackageRemoveInput, agentTools.removePiPackage),
+      ),
+    );
+
   return Layer.mergeAll(
     route("GET", "/auth/providers", providersScope, auth.listAuthProviders),
     route(
@@ -246,37 +316,8 @@ function buildFridayRoutes(
       settingsScope,
       body(modelRoutingPatch, models.saveModelRouting),
     ),
-    route(
-      "GET",
-      "/tools/overview",
-      hostScope,
-      query(z.strictObject({ projectCwd: str.optional() }), ({ projectCwd }) =>
-        tools.getToolsOverview(projectCwd),
-      ),
-    ),
-    route("POST", "/tools/mcp", hostScope, body(mcpUpsert, tools.upsertMcpServer)),
-    route("PUT", "/tools/mcp/toggle", hostScope, body(mcpToggle, tools.toggleMcpServer)),
-    route("DELETE", "/tools/mcp", hostScope, body(mcpTarget, tools.deleteMcpServer)),
-    route("PUT", "/tools/addons", hostScope, body(addonToggleInput, tools.toggleAddon)),
-    route("PUT", "/tools/skills", hostScope, body(skillToggleInput, tools.toggleSkill)),
-    route(
-      "GET",
-      "/tools/packages/search",
-      hostScope,
-      query(piPackageSearchQuery, ({ query }) => tools.searchPiPackages(query)),
-    ),
-    route(
-      "POST",
-      "/tools/packages/install",
-      hostScope,
-      body(piPackageInstallInput, tools.installPiPackage),
-    ),
-    route(
-      "DELETE",
-      "/tools/packages",
-      hostScope,
-      body(piPackageRemoveInput, tools.removePiPackage),
-    ),
+    agentToolRoutes("", tools),
+    agentToolRoutes("/casual", casualTools),
     route("GET", "/engine/status", hostScope, tools.getEngineStatus),
     route(
       "POST",

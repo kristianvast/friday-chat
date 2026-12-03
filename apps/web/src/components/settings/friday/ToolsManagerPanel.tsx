@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
-import { fridayApi } from "../../../lib/fridayApi";
+import type { FridayAgent } from "../../../lib/fridayApi";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../../ui/input-group";
@@ -22,6 +22,7 @@ import { Toggle, ToggleGroup } from "../../ui/toggle-group";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "../settingsLayout";
 import { AddonsListTab } from "./AddonsListTab";
 import { asyncResultError, FridayErrorRow, FridayLoadingRow, useFridayRead } from "./fridayShared";
+import { FRIDAY_TOOLS_API, FridayToolsApiContext } from "./fridayToolsApiContext";
 import { McpServersTab } from "./McpServersTab";
 import { PiPackagesTab } from "./PiPackagesTab";
 import { SkillsListTab } from "./ToolsCatalogLists";
@@ -30,15 +31,20 @@ type AddonsTab = "addons" | "packages" | "skills" | "mcp";
 
 export function ToolsManagerPanel() {
   const gt = useGT();
+  const [agent, setAgent] = useState<FridayAgent>("complex");
   const [tab, setTab] = useState<AddonsTab>("addons");
   const [projectDraft, setProjectDraft] = useState("");
   const [projectCwd, setProjectCwd] = useState("");
   const [showAddMcp, setShowAddMcp] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
-  const [overviewResult, refresh] = useFridayRead(projectCwd, () =>
-    fridayApi.getToolsOverview(projectCwd.trim() || undefined),
+  const [overviewResult, refresh] = useFridayRead(`${agent}:${projectCwd}`, () =>
+    FRIDAY_TOOLS_API[agent].getToolsOverview(projectCwd.trim() || undefined),
   );
+  const agentLabels = {
+    casual: gt("Casual", { $context: "agent mode for quick, small jobs" }),
+    complex: gt("Complex", { $context: "agent mode for big, long jobs" }),
+  };
   const overview = AsyncResult.isSuccess(overviewResult) ? overviewResult.value : null;
   const loading = overviewResult.waiting || AsyncResult.isInitial(overviewResult);
   const error = asyncResultError(overviewResult, gt("Could not load add-ons overview."));
@@ -104,6 +110,16 @@ export function ToolsManagerPanel() {
         icon={<BlocksIcon className="size-4 text-muted-foreground" aria-hidden />}
         headerAction={
           <div className="flex flex-wrap items-center gap-2">
+            <ToggleGroup
+              aria-label={gt("Agent")}
+              value={[agent]}
+              onValueChange={(next) => {
+                if (next[0] === "casual" || next[0] === "complex") setAgent(next[0]);
+              }}
+            >
+              <Toggle value="casual">{agentLabels.casual}</Toggle>
+              <Toggle value="complex">{agentLabels.complex}</Toggle>
+            </ToggleGroup>
             {tab === "mcp" ? (
               <Button size="xs" variant="outline" onClick={() => setShowAddMcp((prev) => !prev)}>
                 <PlusIcon className="size-3" aria-hidden />
@@ -184,36 +200,45 @@ export function ToolsManagerPanel() {
           ) : null}
         </div>
 
-        {loading && !overview ? (
-          <FridayLoadingRow label={gt("Scanning add-ons, packages, skills, and MCP servers...")} />
-        ) : error && !overview ? (
-          <FridayErrorRow message={error} onRetry={refresh} />
-        ) : tab === "addons" ? (
-          <AddonsListTab
-            addons={filteredAddons}
-            configState={overview?.configState ?? null}
-            filtered={query.length > 0}
-            onChanged={refresh}
-          />
-        ) : tab === "packages" ? (
-          <PiPackagesTab
-            packages={filteredPackages}
-            extensions={filteredExtensions}
-            settingsReadOnly={overview?.configState.agentSettingsReadOnly ?? false}
-            filtered={query.length > 0}
-            onChanged={refresh}
-          />
-        ) : tab === "skills" ? (
-          <SkillsListTab skills={filteredSkills} filtered={query.length > 0} onChanged={refresh} />
-        ) : (
-          <McpServersTab
-            servers={overview?.mcpServers ?? []}
-            projectCwd={projectCwd}
-            showAdd={showAddMcp}
-            onCloseAdd={() => setShowAddMcp(false)}
-            onChanged={refresh}
-          />
-        )}
+        <FridayToolsApiContext value={FRIDAY_TOOLS_API[agent]}>
+          {loading && !overview ? (
+            <FridayLoadingRow
+              label={gt("Scanning add-ons, packages, skills, and MCP servers...")}
+            />
+          ) : error && !overview ? (
+            <FridayErrorRow message={error} onRetry={refresh} />
+          ) : tab === "addons" ? (
+            <AddonsListTab
+              addons={filteredAddons}
+              configState={overview?.configState ?? null}
+              filtered={query.length > 0}
+              onChanged={refresh}
+            />
+          ) : tab === "packages" ? (
+            <PiPackagesTab
+              packages={filteredPackages}
+              extensions={filteredExtensions}
+              settingsReadOnly={overview?.configState.agentSettingsReadOnly ?? false}
+              filtered={query.length > 0}
+              onChanged={refresh}
+            />
+          ) : tab === "skills" ? (
+            <SkillsListTab
+              skills={filteredSkills}
+              filtered={query.length > 0}
+              onChanged={refresh}
+            />
+          ) : (
+            <McpServersTab
+              servers={overview?.mcpServers ?? []}
+              otherAgentLabel={agentLabels[agent === "casual" ? "complex" : "casual"]}
+              projectCwd={projectCwd}
+              showAdd={showAddMcp}
+              onCloseAdd={() => setShowAddMcp(false)}
+              onChanged={refresh}
+            />
+          )}
+        </FridayToolsApiContext>
       </SettingsSection>
 
       <SettingsSection

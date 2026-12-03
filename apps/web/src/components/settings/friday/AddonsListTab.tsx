@@ -1,16 +1,13 @@
 import { T, useGT } from "gt-react";
-import { useState } from "react";
+import { use, useState } from "react";
 
-import {
-  fridayApi,
-  type FridayAddonEntry,
-  type FridayToolsConfigState,
-} from "../../../lib/fridayApi";
+import { type FridayAddonEntry, type FridayToolsConfigState } from "../../../lib/fridayApi";
 import { Badge } from "../../ui/badge";
 import { Switch } from "../../ui/switch";
 import { toastManager } from "../../ui/toast";
 import { SettingsRow } from "../settingsLayout";
 import { errorMessage, FridayEmptyRow } from "./fridayShared";
+import { FridayToolsApiContext } from "./fridayToolsApiContext";
 
 function AddonRowGroup({
   heading,
@@ -87,12 +84,13 @@ export function AddonsListTab({
   readonly onChanged: () => void;
 }) {
   const gt = useGT();
+  const api = use(FridayToolsApiContext);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const toggleAddon = async (addon: FridayAddonEntry, enabled: boolean) => {
     setBusyId(addon.id);
     try {
-      await fridayApi.toggleAddon({ id: addon.id, enabled });
+      await api.toggleAddon({ id: addon.id, enabled });
       toastManager.add({
         type: "success",
         title: enabled

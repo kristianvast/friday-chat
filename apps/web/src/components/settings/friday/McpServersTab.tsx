@@ -1,16 +1,18 @@
 import { useGT } from "gt-react";
 import { Trash2Icon } from "lucide-react";
-import { useState } from "react";
+import { use, useState } from "react";
 
-import { fridayApi, type FridayMcpServerView } from "../../../lib/fridayApi";
+import { type FridayMcpServerView } from "../../../lib/fridayApi";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { Spinner } from "../../ui/spinner";
 import { Switch } from "../../ui/switch";
+import { Toggle } from "../../ui/toggle";
 import { toastManager } from "../../ui/toast";
 import { SettingsRow } from "../settingsLayout";
 import { AddMcpServerForm, type McpTransport } from "./AddMcpServerForm";
 import { errorMessage, FridayEmptyRow } from "./fridayShared";
+import { FridayToolsApiContext } from "./fridayToolsApiContext";
 
 function transportOf(config: Readonly<Record<string, unknown>>): McpTransport {
   const raw = config["type"];
@@ -26,25 +28,28 @@ function keyNames(value: unknown): string[] {
 
 export function McpServersTab({
   servers,
+  otherAgentLabel,
   projectCwd,
   showAdd,
   onCloseAdd,
   onChanged,
 }: {
   readonly servers: readonly FridayMcpServerView[];
+  readonly otherAgentLabel: string;
   readonly projectCwd: string;
   readonly showAdd: boolean;
   readonly onCloseAdd: () => void;
   readonly onChanged: () => void;
 }) {
   const gt = useGT();
+  const api = use(FridayToolsApiContext);
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const toggleServer = async (server: FridayMcpServerView, enabled: boolean) => {
     const rowKey = `${server.scope}:${server.source}:${server.name}`;
     setBusyKey(rowKey);
     try {
-      await fridayApi.toggleMcpServer({
+      await api.toggleMcpServer({
         name: server.name,
         scope: server.scope,
         ...(server.scope === "project" && projectCwd.trim()
@@ -69,11 +74,26 @@ export function McpServersTab({
     setBusyKey(null);
   };
 
+  const shareServer = async (server: FridayMcpServerView, shared: boolean) => {
+    setBusyKey(`${server.scope}:${server.source}:${server.name}`);
+    try {
+      await api.shareMcpServer({ name: server.name, shared });
+      onChanged();
+    } catch (error) {
+      toastManager.add({
+        type: "error",
+        title: gt("Could not update {name}", { name: server.name }),
+        description: errorMessage(error, gt("Toggle failed.")),
+      });
+    }
+    setBusyKey(null);
+  };
+
   const removeServer = async (server: FridayMcpServerView) => {
     const rowKey = `${server.scope}:${server.source}:${server.name}`;
     setBusyKey(rowKey);
     try {
-      await fridayApi.deleteMcpServer({
+      await api.deleteMcpServer({
         name: server.name,
         scope: server.scope,
         ...(server.scope === "project" && projectCwd.trim()
@@ -160,6 +180,17 @@ export function McpServersTab({
               }
               control={
                 <div className="flex items-center gap-2">
+                  {server.shared === undefined ? null : (
+                    <Toggle
+                      size="xs"
+                      variant="outline"
+                      pressed={server.shared}
+                      disabled={busy}
+                      onPressedChange={(pressed) => void shareServer(server, pressed)}
+                    >
+                      {gt("Also in {agent}", { agent: otherAgentLabel })}
+                    </Toggle>
+                  )}
                   <Switch
                     size="sm"
                     checked={!disabled}

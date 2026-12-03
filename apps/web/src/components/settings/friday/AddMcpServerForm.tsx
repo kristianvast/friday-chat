@@ -1,14 +1,14 @@
 import { T, useGT } from "gt-react";
 import { PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { use, useState } from "react";
 
-import { fridayApi } from "../../../lib/fridayApi";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../../ui/select";
 import { Spinner } from "../../ui/spinner";
 import { toastManager } from "../../ui/toast";
 import { errorMessage } from "./fridayShared";
+import { FridayToolsApiContext } from "./fridayToolsApiContext";
 
 export type McpTransport = "stdio" | "http" | "sse" | "streamable-http";
 
@@ -22,6 +22,7 @@ export function AddMcpServerForm({
   readonly onAdded: () => void;
 }) {
   const gt = useGT();
+  const api = use(FridayToolsApiContext);
   const [name, setName] = useState("");
   const [scope, setScope] = useState<"global" | "project">("global");
   const [transport, setTransport] = useState<McpTransport>("stdio");
@@ -68,7 +69,7 @@ export function AddMcpServerForm({
 
     setSaving(true);
     try {
-      await fridayApi.upsertMcpServer({
+      await api.upsertMcpServer({
         name: trimmedName,
         scope,
         ...(scope === "project" ? { projectCwd: projectCwd.trim() } : {}),

@@ -1,9 +1,8 @@
 import { T, useGT } from "gt-react";
 import { Trash2Icon } from "lucide-react";
-import { useState } from "react";
+import { use, useState } from "react";
 
 import {
-  fridayApi,
   type FridayExtensionEntry,
   type FridayPiPackageEntry,
   type FridayPiPackageSearchResult,
@@ -15,6 +14,7 @@ import { toastManager } from "../../ui/toast";
 import { SettingsRow } from "../settingsLayout";
 import { errorMessage, FridayEmptyRow } from "./fridayShared";
 import { PiPackageCatalogSection } from "./PiPackageCatalogSection";
+import { FridayToolsApiContext } from "./fridayToolsApiContext";
 
 export function PiPackagesTab({
   packages,
@@ -30,6 +30,7 @@ export function PiPackagesTab({
   readonly onChanged: () => void;
 }) {
   const gt = useGT();
+  const api = use(FridayToolsApiContext);
   const [catalogQuery, setCatalogQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -40,7 +41,7 @@ export function PiPackagesTab({
     setSearching(true);
     setSearchError(null);
     try {
-      const result = await fridayApi.searchPiPackages(catalogQuery.trim() || undefined);
+      const result = await api.searchPiPackages(catalogQuery.trim() || undefined);
       setCatalog(result);
     } catch (error) {
       setSearchError(errorMessage(error, gt("Could not search the npm Pi package catalog.")));
@@ -51,7 +52,7 @@ export function PiPackagesTab({
   const installPackage = async (packageName: string) => {
     setBusyKey(`install:${packageName}`);
     try {
-      await fridayApi.installPiPackage({ packageName });
+      await api.installPiPackage({ packageName });
       toastManager.add({
         type: "success",
         title: gt("Installed {name}.", { name: packageName }),
@@ -81,7 +82,7 @@ export function PiPackagesTab({
   const removePackage = async (pkg: FridayPiPackageEntry) => {
     setBusyKey(`remove:${pkg.source}`);
     try {
-      await fridayApi.removePiPackage({ source: pkg.source });
+      await api.removePiPackage({ source: pkg.source });
       toastManager.add({
         type: "success",
         title: gt("Removed {name}.", { name: pkg.name }),

@@ -74,6 +74,11 @@ OAuth tokens are returned.
 | `GET /engine/status`           | —                                                                                      | `EngineStatus`                                                                                                                                  |
 | `POST /engine/sync`            | `{ updateUpstream: boolean }`                                                          | `EngineStatus`                                                                                                                                  |
 
+- Every `/tools/...` route also exists under `/casual/tools/...`, where it reads and writes the
+  Casual agent's folder (`~/.friday/agents/casual`) and lists no OmO add-ons or bundled skills.
+- `PUT /tools/mcp/share` takes `{ name, shared: boolean }` and copies that global server, secrets
+  included, into the other agent's `mcp.json` or removes it there. An entry from the agent's own
+  `mcp.json` carries `shared`.
 - `McpTarget`: `{ scope: "global" | "project", projectCwd?, name }`; `projectCwd`
   is an absolute existing directory and is required for project scope.
 - `McpConfig`: `{ type?: "stdio", command, args?: string[], cwd?, env?: Record<string, string>, enabled?: boolean, disabled?: boolean }`
