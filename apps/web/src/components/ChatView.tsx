@@ -1767,6 +1767,7 @@ export default function ChatView(props: ChatViewProps) {
   });
   const onCancelWorktreeSetupStable = useStableCallback(() => void cancelWorktreeSetup());
   const [dockedDraftHeroThreadKey, setDockedDraftHeroThreadKey] = useState<string | null>(null);
+  const [heroAgentSlot, setHeroAgentSlot] = useState<HTMLElement | null>(null);
   const draftHeroDockRequested =
     activeThreadKey !== null && dockedDraftHeroThreadKey === activeThreadKey;
   const isDraftHeroState = resolveDraftHeroState({
@@ -3855,6 +3856,11 @@ export default function ChatView(props: ChatViewProps) {
                   {isDraftHeroState ? (
                     <div className="absolute inset-x-0 bottom-full">
                       <div
+                        ref={setHeroAgentSlot}
+                        data-draft-hero-agent-slot
+                        className="flex justify-center pb-4 empty:hidden"
+                      />
+                      <div
                         className="pb-4 group-has-data-[composer-shoulder-tab]/composer-stack:pb-0"
                         style={
                           forceExpandedMobileComposer
@@ -3914,6 +3920,7 @@ export default function ChatView(props: ChatViewProps) {
                             {!composerMounted ? null : (
                               <ChatComposer
                                 canOperateThread={canOperateThread}
+                                heroAgentSlot={isDraftHeroState ? heroAgentSlot : null}
                                 reportedModelSelection={reportedModelSelection}
                                 multipleModelSelections={multipleModelSelections}
                                 supportsMultipleModels={

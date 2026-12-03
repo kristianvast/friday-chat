@@ -3,6 +3,7 @@ import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { type AppModelOption } from "../../modelSelection";
 import { useGT, useMessages } from "gt-react";
+import { createPortal } from "react-dom";
 import { ChevronDownIcon, CircleAlertIcon } from "lucide-react";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
 import { ComposerAgentSwitch } from "./ComposerAgentSwitch";
@@ -71,6 +72,7 @@ export function ComposerControlsBar(props: {
   isSendBusy: boolean;
   multipleModelsEnabled: boolean;
   multipleModelSelections: ChatComposerProps["multipleModelSelections"];
+  heroAgentSlot: ChatComposerProps["heroAgentSlot"];
   onMultipleModelSelectionsChange: ChatComposerProps["onMultipleModelSelectionsChange"];
   selectedModelSelection: ModelSelection;
   onProviderModelSelect: ChatComposerProps["onProviderModelSelect"];
@@ -130,7 +132,21 @@ export function ComposerControlsBar(props: {
     onModelPickerOpenChange,
     modelPickerIconClassName,
     getModelDisabledReason,
+    heroAgentSlot,
   } = props;
+  const agentSwitch = (
+    <ComposerAgentSwitch
+      instanceEntries={providerInstanceEntries}
+      modelOptionsByInstance={modelOptionsByInstance}
+      selectedInstanceId={selectedInstanceId}
+      selectedModel={selectedModel}
+      lockedInstanceId={
+        routeKind === "server" ? (activeThreadModelSelection?.instanceId ?? null) : null
+      }
+      disabled={providerCatalogPending || isSendBusy}
+      onPick={onProviderModelSelect}
+    />
+  );
   const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
   const {
     accessDisplay,
@@ -345,19 +361,12 @@ export function ComposerControlsBar(props: {
         />
       </div>
       {!composerControlsCollapsed ? <div className="min-w-0 flex-1" aria-hidden="true" /> : null}
-      {!composerControlsCollapsed && multipleModelSelections === null ? (
-        <ComposerAgentSwitch
-          instanceEntries={providerInstanceEntries}
-          modelOptionsByInstance={modelOptionsByInstance}
-          selectedInstanceId={selectedInstanceId}
-          selectedModel={selectedModel}
-          lockedInstanceId={
-            routeKind === "server" ? (activeThreadModelSelection?.instanceId ?? null) : null
-          }
-          disabled={providerCatalogPending || isSendBusy}
-          onPick={onProviderModelSelect}
-        />
-      ) : null}
+      {multipleModelSelections === null && heroAgentSlot
+        ? createPortal(agentSwitch, heroAgentSlot)
+        : null}
+      {!composerControlsCollapsed && multipleModelSelections === null && !heroAgentSlot
+        ? agentSwitch
+        : null}
       {composerModelPicker}
       {effortTrigger}
     </>
