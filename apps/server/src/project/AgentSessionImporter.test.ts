@@ -659,6 +659,43 @@ it.effect("re-import brings a continued transcript into an import thread with no
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
+it.effect("re-import takes the session's later name unless the thread was renamed", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const sink = yield* EventSink.EventSinkV2;
+    const first = candidate(PI_MODEL_SELECTION, "named-later", "pi");
+    first.thread.title = "Fix it";
+    const threadId = importId(first);
+    yield* (yield* makeImporter([first])).run;
+
+    const named = candidate(PI_MODEL_SELECTION, first.source.providerSessionId, "pi");
+    named.thread.title = "Fix the login bug";
+    named.source.size = 200;
+    named.source.mtimeMs = 3;
+    yield* (yield* makeImporter([named])).run;
+    const { thread } = yield* projections.getThreadRecords(threadId, []);
+    expect(thread.title).toBe("Fix the login bug");
+
+    yield* sink.write({
+      events: [
+        {
+          id: EventId.make(`${threadId}:renamed`),
+          type: "thread.metadata-updated",
+          threadId,
+          occurredAt: now,
+          payload: { ...thread, title: "Mine", titleRenamed: true },
+        },
+      ],
+    });
+    const renamedAgain = candidate(PI_MODEL_SELECTION, first.source.providerSessionId, "pi");
+    renamedAgain.thread.title = "Login bug fix";
+    renamedAgain.source.size = 300;
+    renamedAgain.source.mtimeMs = 4;
+    yield* (yield* makeImporter([renamedAgain])).run;
+    expect((yield* projections.getThreadRecords(threadId, [])).thread.title).toBe("Mine");
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
 it.effect("re-import brings back a deleted import thread with its continued transcript", () =>
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;

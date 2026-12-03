@@ -341,6 +341,7 @@ const make = Effect.gen(function* () {
               threadId,
               Effect.gen(function* () {
                 const {
+                  thread: storedThread,
                   messages: stored,
                   runs,
                   turnItems: storedTurnItems,
@@ -362,10 +363,23 @@ const make = Effect.gen(function* () {
                     (message, index) =>
                       stored[index]?.role === message.role && stored[index]?.text === message.text,
                   );
-                if (messagesUnchanged && storedToolCount >= toolCalls.length) return true;
-                if (runs.length > 0 || stored.length > thread.messages.length) return false;
-                const changed =
-                  toolCalls.length > 0
+                const historyCurrent = messagesUnchanged && storedToolCount >= toolCalls.length;
+                if (
+                  !historyCurrent &&
+                  (runs.length > 0 || stored.length > thread.messages.length)
+                ) {
+                  return false;
+                }
+                // Pi and OmO name a session a little after it starts, often after its first import.
+                const title = thread.title.trim();
+                const retitled =
+                  title !== "" &&
+                  title !== storedThread.title &&
+                  storedThread.titleRenamed !== true &&
+                  (storedThread.titleRegeneration ?? null) === null;
+                const changed = historyCurrent
+                  ? []
+                  : toolCalls.length > 0
                     ? threadHistoryEvents({
                         threadId,
                         messages: thread.messages,
@@ -376,8 +390,20 @@ const make = Effect.gen(function* () {
                           ? []
                           : messageEvents({ threadId, index, message }),
                       );
-                const events = [
-                  ...(thread.omittedMessageCount > 0
+                const events: Array<OrchestrationV2DomainEvent> = [
+                  ...(retitled
+                    ? [
+                        {
+                          id: EventId.make(`${IMPORT_EVENT_PREFIX}:thread:${threadId}:title`),
+                          type: "thread.metadata-updated" as const,
+                          threadId,
+                          providerInstanceId: storedThread.providerInstanceId,
+                          occurredAt: yield* DateTime.now,
+                          payload: { ...storedThread, title },
+                        },
+                      ]
+                    : []),
+                  ...(!historyCurrent && thread.omittedMessageCount > 0
                     ? [
                         historyTruncatedEvent({
                           threadId,
@@ -388,6 +414,7 @@ const make = Effect.gen(function* () {
                     : []),
                   ...changed,
                 ];
+                if (events.length === 0) return true;
                 // Import event ids name a message slot, and a slot's later revisions need their own.
                 yield* eventSink.write({
                   events: yield* Effect.forEach(events, (event) =>
