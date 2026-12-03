@@ -25,5 +25,6 @@ export function createInitialDesktopUpdateState(
     errorContext: null,
     canRetry: false,
     releaseNotes: [],
+    omittedReleaseCount: 0,
   };
 }
