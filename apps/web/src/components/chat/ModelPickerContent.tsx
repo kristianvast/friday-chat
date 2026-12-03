@@ -37,6 +37,7 @@ import {
   isSubProviderSelection,
 } from "./ModelPickerSidebar";
 import { subProviderBadgeLetters, subProviderDisplayName } from "./modelPickerLanes";
+import { Kbd } from "../ui/kbd";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
 import { getProviderStatusMessage, hasProviderSetup } from "./ProviderStatusBanner";
 import {
@@ -498,6 +499,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   );
   const serverKeybindings = useAtomValue(primaryServerKeybindingsAtom);
   const keybindings = providedKeybindings ?? serverKeybindings;
+  const nextFavoriteLabel = shortcutLabelForCommand(keybindings, "composer.nextFavoriteModel");
+  const previousFavoriteLabel = shortcutLabelForCommand(
+    keybindings,
+    "composer.previousFavoriteModel",
+  );
   const [searchHeight, setSearchHeight] = useState(0);
   const toggleFavorite = useToggleEnvironmentModelFavorite(props.environmentId);
 
@@ -1398,6 +1404,15 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               onRequestClose={onRequestClose}
               onOpenProviderSetup={onOpenProviderSetup}
             />
+            {favoritesCount > 0 && nextFavoriteLabel && previousFavoriteLabel ? (
+              <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border/60 px-3 py-2 text-xs text-muted-foreground">
+                <span>{gt("Cycle favorites")}</span>
+                <span className="flex items-center gap-1">
+                  <Kbd>{nextFavoriteLabel}</Kbd>
+                  <Kbd>{previousFavoriteLabel}</Kbd>
+                </span>
+              </div>
+            ) : null}
             {props.listFooter}
           </div>
         </Combobox>

@@ -1,4 +1,5 @@
 import { copySnapshot } from "./copySnapshot";
+import { useEnvironmentModelPreferences } from "../../hooks/useSettings";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
 import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
@@ -366,6 +367,7 @@ export interface ChatComposerHandle {
   replyToResponse: (response: ResponseContextRecord) => boolean;
   openModelPicker: () => void;
   stepReasoningEffort: (direction: 1 | -1) => void;
+  cycleFavoriteModel: (direction: 1 | -1) => void;
   toggleModelPicker: () => void;
   openControl: (command: KeybindingCommand) => void;
   isModelPickerOpen: () => boolean;
@@ -1116,6 +1118,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedModelOptionsForDispatch,
   );
   const selectedModelForPicker = selectedModel;
+  const { favorites: favoriteModels } = useEnvironmentModelPreferences(environmentId);
   const modelOptionsByInstance = new Map<ProviderInstanceId, ReadonlyArray<AppModelOption>>();
   for (const entry of providerInstanceEntries) {
     modelOptionsByInstance.set(
@@ -3588,6 +3591,35 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           });
         }
       },
+      cycleFavoriteModel: (direction) => {
+        if (noProviderAvailable || pendingUserInputs.length > 0 || isEditingQueuedMessage) {
+          return;
+        }
+        const usable = favoriteModels
+          .flatMap((favorite) => {
+            const option = modelOptionsByInstance
+              .get(favorite.provider)
+              ?.find((candidate) => candidate.slug === favorite.model);
+            return option && getModelDisabledReason(favorite.provider, favorite.model) === null
+              ? [{ ...favorite, name: option.name }]
+              : [];
+          })
+          .toSorted((a, b) => a.name.localeCompare(b.name));
+        if (usable.length === 0) return;
+        const index = usable.findIndex(
+          (favorite) =>
+            favorite.provider === selectedInstanceId && favorite.model === selectedModel,
+        );
+        const next =
+          usable[
+            index < 0
+              ? direction === 1
+                ? 0
+                : usable.length - 1
+              : (index + direction + usable.length) % usable.length
+          ];
+        if (next) onProviderModelSelect(next.provider, next.model);
+      },
       toggleModelPicker: () => {
         if (isComposerModelPickerOpen) {
           setIsComposerModelPickerOpen(false);
@@ -3790,6 +3822,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       selectedProvider,
       selectedProviderModels,
       compactThreadContextStable,
+      favoriteModels,
+      getModelDisabledReason,
+      modelOptionsByInstance,
+      onProviderModelSelect,
     ],
   );
 

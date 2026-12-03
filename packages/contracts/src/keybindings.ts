@@ -100,6 +100,8 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "composer.effort",
   "composer.increaseEffort",
   "composer.decreaseEffort",
+  "composer.nextFavoriteModel",
+  "composer.previousFavoriteModel",
   "composer.mode",
   "composer.workspace",
   "composer.previousWorktree",

@@ -3876,6 +3876,7 @@
   "aaae02e050a73bc2": "还没有收藏",
   "656e11e9444ed41e": "正在搜索项目模型…",
   "4a1b2d720142a885": "未找到模型",
+  "5b9b2db83fd86a58": "Cycle favorites",
   "1b4fa45dbaca4b1d": "提供方设置",
   "bf0e4a5fe151e72c": "Could not load the lanes.",
   "af702af5a038aa72": "Loading lanes...",
@@ -8011,6 +8012,8 @@
   "39f444a5bf0623a8": "输入框：选择推理强度",
   "bf6eef292d6cfa22": "输入框：提高推理强度",
   "421e661861eddace": "输入框：降低推理强度",
+  "3957c97f545c84c3": "Composer: Next Favorite Model",
+  "4e79bd7990a00463": "Composer: Previous Favorite Model",
   "53f3cdb399f7fc18": "输入框：选择模式",
   "7a9feb7e4cc4d7c8": "输入框：选择工作区",
   "a3aae3ba94ead98a": "输入框：上一个工作树",
@@ -12061,7 +12064,7 @@
     },
     ". If it becomes unavailable, OmO continues through its fallback chain instead of stopping at the first model."
   ],
-  "40e6fb71bb47b7bf": [
+  "09b9f0f66b033749": [
     {
       "i": 1,
       "k": "_gt_value_1",
@@ -12078,7 +12081,8 @@
         "v": "v"
       }
     },
-    " (",
+    " ",
+    "(",
     {
       "i": 4,
       "k": "_gt_value_4",

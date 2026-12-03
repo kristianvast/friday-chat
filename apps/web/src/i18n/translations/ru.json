@@ -3872,6 +3872,7 @@
   "aaae02e050a73bc2": "В избранном пока пусто",
   "656e11e9444ed41e": "Поиск моделей проекта...",
   "4a1b2d720142a885": "Модели не найдены",
+  "5b9b2db83fd86a58": "Cycle favorites",
   "1b4fa45dbaca4b1d": "Настройки провайдера",
   "bf0e4a5fe151e72c": "Could not load the lanes.",
   "af702af5a038aa72": "Loading lanes...",
@@ -7995,6 +7996,8 @@
   "39f444a5bf0623a8": "Поле ввода: усилие",
   "bf6eef292d6cfa22": "Поле ввода: увеличить усилие",
   "421e661861eddace": "Поле ввода: уменьшить усилие",
+  "3957c97f545c84c3": "Composer: Next Favorite Model",
+  "4e79bd7990a00463": "Composer: Previous Favorite Model",
   "53f3cdb399f7fc18": "Поле ввода: режим",
   "7a9feb7e4cc4d7c8": "Поле ввода: рабочая область",
   "a3aae3ba94ead98a": "Поле ввода: предыдущее рабочее дерево",
@@ -12050,7 +12053,7 @@
     },
     ". If it becomes unavailable, OmO continues through its fallback chain instead of stopping at the first model."
   ],
-  "40e6fb71bb47b7bf": [
+  "09b9f0f66b033749": [
     {
       "i": 1,
       "k": "_gt_value_1",
@@ -12067,7 +12070,8 @@
         "v": "v"
       }
     },
-    " (",
+    " ",
+    "(",
     {
       "i": 4,
       "k": "_gt_value_4",

@@ -3863,6 +3863,7 @@
   "aaae02e050a73bc2": "아직 즐겨찾기가 없습니다",
   "656e11e9444ed41e": "프로젝트 모델을 검색하는 중...",
   "4a1b2d720142a885": "모델을 찾을 수 없음",
+  "5b9b2db83fd86a58": "Cycle favorites",
   "1b4fa45dbaca4b1d": "제공자 설정",
   "bf0e4a5fe151e72c": "Could not load the lanes.",
   "af702af5a038aa72": "Loading lanes...",
@@ -7961,6 +7962,8 @@
   "39f444a5bf0623a8": "입력창: 추론 수준",
   "bf6eef292d6cfa22": "입력창: 추론 수준 높이기",
   "421e661861eddace": "입력창: 추론 수준 낮추기",
+  "3957c97f545c84c3": "Composer: Next Favorite Model",
+  "4e79bd7990a00463": "Composer: Previous Favorite Model",
   "53f3cdb399f7fc18": "입력창: 모드",
   "7a9feb7e4cc4d7c8": "입력창: 작업 영역",
   "a3aae3ba94ead98a": "입력창: 이전 워크트리",
@@ -11991,7 +11994,7 @@
     },
     ". If it becomes unavailable, OmO continues through its fallback chain instead of stopping at the first model."
   ],
-  "40e6fb71bb47b7bf": [
+  "09b9f0f66b033749": [
     {
       "i": 1,
       "k": "_gt_value_1",
@@ -12008,7 +12011,8 @@
         "v": "v"
       }
     },
-    " (",
+    " ",
+    "(",
     {
       "i": 4,
       "k": "_gt_value_4",
