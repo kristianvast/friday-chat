@@ -84,7 +84,9 @@ export interface FridayMcpServerView {
 export interface FridaySkillEntry {
   readonly name: string;
   readonly path: string;
-  readonly source: string;
+  readonly source: "bundled" | "omo" | "user" | "project" | "plugin";
+  readonly enabled: boolean;
+  readonly toggleable: boolean;
 }
 
 export interface FridayExtensionEntry {
@@ -92,10 +94,58 @@ export interface FridayExtensionEntry {
   readonly path: string;
 }
 
+export interface FridayAddonEntry {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly group: "omo" | "engine";
+  readonly enabled: boolean;
+  readonly configKey: string;
+  readonly editable: boolean;
+  readonly restartRequired: boolean;
+}
+
+export interface FridayPiPackageEntry {
+  readonly source: string;
+  readonly kind: "npm" | "git" | "local";
+  readonly name: string;
+  readonly version: string | null;
+  readonly description: string | null;
+  readonly installedOnDisk: boolean;
+  readonly resources: readonly string[];
+}
+
+export interface FridayPiPackageSearchItem {
+  readonly name: string;
+  readonly version: string;
+  readonly description: string;
+  readonly keywords: readonly string[];
+  readonly publisher: string | null;
+  readonly date: string | null;
+  readonly npmUrl: string | null;
+  readonly repositoryUrl: string | null;
+  readonly installed: boolean;
+}
+
+export interface FridayPiPackageSearchResult {
+  readonly total: number;
+  readonly packages: readonly FridayPiPackageSearchItem[];
+}
+
+export interface FridayToolsConfigState {
+  readonly omoConfigPath: string;
+  readonly omoConfigReadOnly: boolean;
+  readonly agentSettingsPath: string;
+  readonly agentSettingsReadOnly: boolean;
+}
+
 export interface FridayToolsOverview {
   readonly mcpServers: readonly FridayMcpServerView[];
   readonly skills: readonly FridaySkillEntry[];
   readonly extensions: readonly FridayExtensionEntry[];
+  readonly addons: readonly FridayAddonEntry[];
+  readonly piPackages: readonly FridayPiPackageEntry[];
+  readonly configState: FridayToolsConfigState;
 }
 
 export interface FridayEngineStatus {
@@ -272,11 +322,40 @@ export const fridayApi = {
     readonly name: string;
     readonly config: Readonly<Record<string, unknown>>;
   }) => requestJson<FridayMcpServerView>("POST", "/tools/mcp", { body: input }),
+  toggleMcpServer: (input: {
+    readonly scope: "global" | "project";
+    readonly projectCwd?: string;
+    readonly name: string;
+    readonly enabled: boolean;
+  }) => requestJson<FridayMcpServerView>("PUT", "/tools/mcp/toggle", { body: input }),
   deleteMcpServer: (input: {
     readonly scope: "global" | "project";
     readonly projectCwd?: string;
     readonly name: string;
   }) => requestJson<{ readonly ok: true }>("DELETE", "/tools/mcp", { body: input }),
+  toggleAddon: (input: { readonly id: string; readonly enabled: boolean }) =>
+    requestJson<FridayAddonEntry>("PUT", "/tools/addons", { body: input }),
+  toggleSkill: (input: {
+    readonly name: string;
+    readonly source: "bundled" | "omo" | "user" | "project";
+    readonly path?: string;
+    readonly enabled: boolean;
+  }) =>
+    requestJson<{ readonly name: string; readonly source: string; readonly enabled: boolean }>(
+      "PUT",
+      "/tools/skills",
+      { body: input },
+    ),
+  searchPiPackages: (query?: string) =>
+    requestJson<FridayPiPackageSearchResult>(
+      "GET",
+      "/tools/packages/search",
+      query?.trim() ? { query: { query: query.trim() } } : {},
+    ),
+  installPiPackage: (input: { readonly packageName: string; readonly version?: string }) =>
+    requestJson<FridayPiPackageEntry>("POST", "/tools/packages/install", { body: input }),
+  removePiPackage: (input: { readonly source: string }) =>
+    requestJson<{ readonly ok: true }>("DELETE", "/tools/packages", { body: input }),
   getEngineStatus: () => requestJson<FridayEngineStatus>("GET", "/engine/status"),
   syncEngine: (updateUpstream: boolean) =>
     requestJson<FridayEngineStatus>("POST", "/engine/sync", { body: { updateUpstream } }),

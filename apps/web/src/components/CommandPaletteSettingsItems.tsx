@@ -55,9 +55,19 @@ export function useCommandPaletteSettingsItems(
     {
       kind: "action",
       value: "friday:tools",
-      title: gt("Friday: Tools, MCP & Skills"),
-      description: gt("Manage MCP servers, skills, extensions, and engine status"),
-      searchTerms: ["friday", "tools", "mcp", "skills", "extensions", "engine"],
+      title: gt("Friday: Add-ons"),
+      description: gt("Enable or disable add-ons, Pi packages, skills, and MCP servers"),
+      searchTerms: [
+        "friday",
+        "add-ons",
+        "addons",
+        "plugins",
+        "packages",
+        "tools",
+        "mcp",
+        "skills",
+        "extensions",
+      ],
       icon: <BlocksIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({

@@ -41,24 +41,16 @@ export function McpServersTab({
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const toggleServer = async (server: FridayMcpServerView, enabled: boolean) => {
-    const transportType = transportOf(server.config);
-    const commandValue =
-      typeof server.config["command"] === "string" ? server.config["command"] : "";
-    const urlValue = typeof server.config["url"] === "string" ? server.config["url"] : "";
-    const nextConfig: Record<string, unknown> =
-      transportType === "stdio"
-        ? { type: "stdio", command: commandValue, disabled: !enabled }
-        : { type: transportType, url: urlValue, disabled: !enabled };
     const rowKey = `${server.scope}:${server.source}:${server.name}`;
     setBusyKey(rowKey);
     try {
-      await fridayApi.upsertMcpServer({
+      await fridayApi.toggleMcpServer({
         name: server.name,
         scope: server.scope,
         ...(server.scope === "project" && projectCwd.trim()
           ? { projectCwd: projectCwd.trim() }
           : {}),
-        config: nextConfig,
+        enabled,
       });
       toastManager.add({
         type: "success",

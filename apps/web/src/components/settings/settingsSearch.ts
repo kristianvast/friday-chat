@@ -93,7 +93,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/keybindings": msg("Keybindings"),
   "/settings/models": msg("Models & providers"),
   "/settings/runtime": msg("Runtime"),
-  "/settings/tools": msg("Tools"),
+  "/settings/tools": msg("Add-ons"),
   "/settings/memory": msg("Memory"),
   "/settings/integrations": msg("Integrations"),
   "/settings/connections": msg("Connections"),
