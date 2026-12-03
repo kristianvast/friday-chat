@@ -44,6 +44,9 @@ export function createFridayPaths({
     ),
     omoConfigPath: NodePath.join(homeDir, ".omo", "omo.json"),
     agentSettingsPath: NodePath.join(omoAgentDir, "settings.json"),
+    startupSettingsPaths: [agentDirs.complex, agentDirs.casual].map((dir) =>
+      NodePath.join(dir, "settings.json"),
+    ),
     omoNpmDir: NodePath.join(omoAgentDir, "npm"),
     authJsonPath: NodePath.join(omoAgentDir, "auth.json"),
     modelsJsonPath: NodePath.join(omoAgentDir, "models.json"),

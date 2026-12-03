@@ -190,14 +190,68 @@ printf '{"type":"response","id":"%s","success":true,"data":{"models":[{"id":"mod
       expect(JSON.parse(await NodeFSP.readFile(paths.omoConfigPath, "utf8"))).toEqual({
         unknownFutureKey: { enabled: true },
         profiles: { "omo-desktop": { telemetry: { enabled: false } } },
-        ...patch,
+        categories: patch.categories,
         model_profile: "daily-heavy",
       });
+      for (const settingsPath of paths.startupSettingsPaths) {
+        expect(JSON.parse(await NodeFSP.readFile(settingsPath, "utf8"))).toEqual({
+          defaultProvider: "fixture",
+          defaultModel: "model",
+        });
+      }
       const read = await fetch("/models/routing?forceRefresh=true");
       expect(await read.json()).toEqual({
         ...patch,
+        thinkingLevel: null,
         activeProfile: "daily-heavy",
         models: [{ id: "model", provider: "fixture", name: "Fixture", reasoning: true }],
+        resolvedProfiles: {
+          "daily-normal": {
+            provider: "anthropic-subscription",
+            model: "claude-opus-5-5",
+            slug: "anthropic-subscription/claude-opus-5-5",
+            name: "claude-opus-5-5",
+            variant: "medium",
+          },
+          "daily-heavy": {
+            provider: "anthropic-subscription",
+            model: "claude-fable-5-2",
+            slug: "anthropic-subscription/claude-fable-5-2",
+            name: "claude-fable-5-2",
+            variant: "high",
+          },
+          "geeky-normal": {
+            provider: "chatgpt-subscription",
+            model: "gpt-6.2-astra",
+            slug: "chatgpt-subscription/gpt-6.2-astra",
+            name: "gpt-6.2-astra",
+            variant: "medium",
+          },
+          "geeky-heavy": {
+            provider: "chatgpt-subscription",
+            model: "gpt-6.2-astra",
+            slug: "chatgpt-subscription/gpt-6.2-astra",
+            name: "gpt-6.2-astra",
+            variant: "high",
+          },
+        },
+      });
+      expect(
+        (
+          await fetch("/models/routing", "PUT", {
+            profiles: { "daily-normal": { models: [{ model: "fixture/model", variant: "high" }] } },
+          })
+        ).status,
+      ).toBe(200);
+      const overridden = (await (await fetch("/models/routing")).json()) as {
+        readonly resolvedProfiles: Record<string, unknown>;
+      };
+      expect(overridden.resolvedProfiles["daily-normal"]).toEqual({
+        provider: "fixture",
+        model: "model",
+        slug: "fixture/model",
+        name: "Fixture",
+        variant: "high",
       });
     });
   });

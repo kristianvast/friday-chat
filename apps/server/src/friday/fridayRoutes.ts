@@ -17,6 +17,7 @@ import {
   customServerInput,
   verifyKeyInput,
 } from "./fridayAuthService.ts";
+import { createFridayCodexBarService } from "./fridayCodexBarService.ts";
 import {
   createFridayComputerUseService,
   safetyGatesPatch,
@@ -148,6 +149,7 @@ function buildFridayRoutes(
   );
   const memory = createFridayMemoryService(paths);
   const computer = createFridayComputerUseService();
+  const codexBar = createFridayCodexBarService(paths);
 
   function route(
     method: "GET" | "POST" | "PUT" | "DELETE",
@@ -293,6 +295,7 @@ function buildFridayRoutes(
     route("GET", "/auth/oauth/:id", providersScope, id(auth.getOAuthSession)),
     route("DELETE", "/auth/oauth/:id", providersScope, id(auth.cancelOAuthSession)),
     route("GET", "/auth/custom-servers", providersScope, auth.listCustomServers),
+    route("GET", "/auth/models-json", providersScope, auth.listModelsJsonProviders),
     route(
       "POST",
       "/auth/custom-servers",
@@ -301,6 +304,16 @@ function buildFridayRoutes(
     ),
     route("DELETE", "/auth/custom-servers/:id", providersScope, id(auth.removeCustomServer)),
     route("POST", "/auth/custom-servers/:id/test", providersScope, id(auth.testCustomServer)),
+    route(
+      "GET",
+      "/usage/codexbar",
+      settingsScope,
+      query(
+        z.strictObject({ forceRefresh: z.enum(["true", "false"]).optional() }),
+        ({ forceRefresh }) => codexBar.getCodexBarOverview(forceRefresh === "true"),
+      ),
+    ),
+    route("POST", "/usage/codexbar/open", settingsScope, codexBar.openCodexBar),
     route(
       "GET",
       "/models/routing",

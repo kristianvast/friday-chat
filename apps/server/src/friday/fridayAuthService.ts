@@ -98,6 +98,15 @@ export function createFridayAuthService(paths: FridayPaths) {
       [id]: { type: "api_key", key: storedKey(key) },
     }));
   }
+  async function listModelsJsonProviders() {
+    const entries = Object.entries(providerEntries(await readJson(paths.modelsJsonPath))).map(
+      ([id, entry]) => ({
+        ...customView(id, entry),
+        builtin: isBuiltin(id),
+      }),
+    );
+    return { path: paths.modelsJsonPath, providers: entries };
+  }
   async function listCustomServers() {
     return Object.entries(providerEntries(await readJson(paths.modelsJsonPath)))
       .filter(([id]) => !isBuiltin(id))
@@ -120,6 +129,7 @@ export function createFridayAuthService(paths: FridayPaths) {
   return {
     ...createOAuthSessions(paths),
     listCustomServers,
+    listModelsJsonProviders,
     async listAuthProviders() {
       const [auth, custom] = await Promise.all([readJson(paths.authJsonPath), listCustomServers()]);
       const ids = [...Object.keys(knownProviders), ...custom.map(({ id }) => id)];
