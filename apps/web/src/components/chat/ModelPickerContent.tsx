@@ -29,7 +29,14 @@ import {
 } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { ModelListRow } from "./ModelListRow";
-import { ModelPickerSidebar, type ModelPickerSidebarSelection } from "./ModelPickerSidebar";
+import {
+  ModelPickerSidebar,
+  type ModelPickerSidebarSelection,
+  type ModelPickerSubProviderSelection,
+  type ModelPickerSubProviderTab,
+  isSubProviderSelection,
+} from "./ModelPickerSidebar";
+import { subProviderBadgeLetters, subProviderDisplayName } from "./modelPickerLanes";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
 import { getProviderStatusMessage, hasProviderSetup } from "./ProviderStatusBanner";
 import {
@@ -151,11 +158,13 @@ function adjacentModelPickerProvider(input: {
   direction: 1 | -1;
   disabledInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
   selectableUnavailableInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
+  subProviderSelections: ReadonlyArray<ModelPickerSubProviderSelection> | undefined;
 }) {
   const providers: Array<ModelPickerSidebarSelection> = [
     ...(input.showAll ? (["all"] as const) : []),
     "favorites",
-    ...input.entries
+    ...(input.subProviderSelections ?? []),
+    ...(input.subProviderSelections ? [] : input.entries)
       .filter(
         (entry) =>
           !input.disabledInstanceIds?.has(entry.instanceId) &&
@@ -402,6 +411,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   const activeEntry = props.instanceEntries.find(
     (entry) => entry.instanceId === props.activeInstanceId,
   );
+  // One omo engine serves every provider, so its picker lists those providers, like OmO's.
+  const engineInstanceId =
+    activeEntry?.driverKind === "omo" && activeEntry.snapshot.subProviders?.length
+      ? props.activeInstanceId
+      : null;
   const activeModel = resolveModelPickerSelectedModel({
     driverKind: activeEntry?.driverKind,
     model: props.model,
@@ -443,6 +457,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       modelOptionsByInstance.get(props.activeInstanceId) ?? [],
     );
   const [selectedInstanceId, setSelectedInstanceId] = useState<ModelPickerSidebarSelection>(() => {
+    if (engineInstanceId !== null) return "all";
     if (
       props.lockedProvider !== null ||
       activeInstanceHasSelectableUnavailableModel ||
@@ -458,7 +473,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     instanceId:
       selectedInstanceId === "favorites" || selectedInstanceId === "all"
         ? undefined
-        : selectedInstanceId,
+        : isSubProviderSelection(selectedInstanceId)
+          ? (engineInstanceId ?? undefined)
+          : selectedInstanceId,
   });
   const favoritesSet = new Set(favorites.map((fav) => providerModelKey(fav.provider, fav.model)));
   const [expandedLegacyInstances, setExpandedLegacyInstances] = useState(
@@ -584,7 +601,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     const seenKeys = new Set<string>();
     for (const [instanceId, models] of modelOptionsByInstance) {
       const entry = entryByInstanceId.get(instanceId);
-      if (!entry) {
+      if (!entry || (engineInstanceId !== null && instanceId !== engineInstanceId)) {
         continue;
       }
       for (const model of models) {
@@ -699,6 +716,35 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     }
     return counts;
   })();
+  const subProviderTabs = ((): ModelPickerSubProviderTab[] | undefined => {
+    if (engineInstanceId === null) return undefined;
+    const counts = new Map<string, number>();
+    for (const model of flatModels) {
+      if (model.subProvider)
+        counts.set(model.subProvider, (counts.get(model.subProvider) ?? 0) + 1);
+    }
+    return [...counts]
+      .map(([subProvider, count]) => {
+        const label = subProviderDisplayName(subProvider);
+        return {
+          selection: `sub:${subProvider}` as const,
+          label,
+          badge: subProviderBadgeLetters(label),
+          count,
+        };
+      })
+      .sort((a, b) => a.label.localeCompare(b.label));
+  })();
+  const matchesSidebarSelection = (model: ModelPickerItem) =>
+    isSubProviderSelection(selectedInstanceId)
+      ? model.subProvider === selectedInstanceId.slice(4)
+      : model.instanceId === selectedInstanceId;
+  const selectedInstance =
+    selectedInstanceId === "all" ||
+    selectedInstanceId === "favorites" ||
+    isSubProviderSelection(selectedInstanceId)
+      ? null
+      : selectedInstanceId;
   const favoritesCount = flatModels.filter(
     (model) =>
       matchesLockedProvider(model) &&
@@ -727,12 +773,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       if (selectedInstanceId === "favorites") {
         result = result.filter((m) => favoritesSet.has(providerModelKey(m.instanceId, m.slug)));
       } else if (selectedInstanceId !== "all") {
-        result = result.filter((m) => m.instanceId === selectedInstanceId);
+        result = result.filter(matchesSidebarSelection);
       }
     } else if (selectedInstanceId === "favorites") {
       result = result.filter((m) => favoritesSet.has(providerModelKey(m.instanceId, m.slug)));
     } else if (selectedInstanceId !== "all") {
-      result = result.filter((m) => m.instanceId === selectedInstanceId);
+      result = result.filter(matchesSidebarSelection);
     }
 
     return sortProviderModelItems(result, {
@@ -746,19 +792,26 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   const allTabGroups = (() => {
     if (isSearching || selectedInstanceId !== "all") return null;
     const favoriteModels: ModelPickerItem[] = [];
-    const byProvider = new Map<ProviderInstanceId, { label: string; models: ModelPickerItem[] }>();
+    const byProvider = new Map<string, { label: string; models: ModelPickerItem[] }>();
     for (const model of filteredModels) {
       if (favoritesSet.has(providerModelKey(model.instanceId, model.slug))) {
         favoriteModels.push(model);
         continue;
       }
       if (model.isLegacy) continue;
-      const existing = byProvider.get(model.instanceId);
+      const groupKey =
+        engineInstanceId !== null && model.subProvider
+          ? `sub:${model.subProvider}`
+          : model.instanceId;
+      const existing = byProvider.get(groupKey);
       if (existing) {
         existing.models.push(model);
       } else {
-        byProvider.set(model.instanceId, {
-          label: model.instanceDisplayName,
+        byProvider.set(groupKey, {
+          label:
+            engineInstanceId !== null && model.subProvider
+              ? subProviderDisplayName(model.subProvider)
+              : model.instanceDisplayName,
           models: [model],
         });
       }
@@ -771,9 +824,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         models: favoriteModels,
       });
     }
-    for (const [instanceId, group] of byProvider) {
+    for (const [groupKey, group] of byProvider) {
       groups.push({
-        id: `provider:${instanceId}`,
+        id: `provider:${groupKey}`,
         label: group.label,
         models: group.models,
       });
@@ -782,7 +835,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   })();
 
   const legacySection = (() => {
-    if (isSearching || selectedInstanceId === "favorites" || selectedInstanceId === "all") {
+    if (isSearching || selectedInstance === null) {
       return null;
     }
     const currentModels: ModelPickerItem[] = [];
@@ -796,10 +849,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       return null;
     }
     return {
-      key: modelPickerLegacySectionKey(selectedInstanceId),
+      key: modelPickerLegacySectionKey(selectedInstance),
       currentModels,
       legacyModels,
-      isExpanded: expandedLegacyInstances.has(selectedInstanceId),
+      isExpanded: expandedLegacyInstances.has(selectedInstance),
     };
   })();
 
@@ -807,11 +860,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   // backend as a collapsible heading. Search and Favorites stay flat.
   const subProviderSections = (() => {
     const subProviders =
-      isSearching || selectedInstanceId === "favorites" || selectedInstanceId === "all"
+      isSearching || selectedInstance === null
         ? undefined
-        : subProvidersByInstance.get(selectedInstanceId);
-    if (!subProviders || selectedInstanceId === "favorites" || selectedInstanceId === "all")
-      return null;
+        : subProvidersByInstance.get(selectedInstance);
+    if (!subProviders || selectedInstance === null) return null;
     const { ungrouped, groups } = groupModelsBySubProvider(
       filteredModels,
       subProviders,
@@ -820,7 +872,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     return {
       ungrouped,
       sections: groups.map(({ subProvider, models }) => {
-        const key = modelPickerSubProviderSectionKey(selectedInstanceId, subProvider.name);
+        const key = modelPickerSubProviderSectionKey(selectedInstance, subProvider.name);
         return {
           key,
           name: subProvider.name,
@@ -857,9 +909,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   })();
 
   const selectedEntry =
-    selectedInstanceId === "favorites" || selectedInstanceId === "all"
-      ? undefined
-      : entryByInstanceId.get(selectedInstanceId);
+    selectedInstance === null ? undefined : entryByInstanceId.get(selectedInstance);
   const providerSetupEntries =
     !isSearching && canOpenProviderSetup
       ? instanceEntries.filter(
@@ -994,6 +1044,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         direction: command === "modelPicker.nextProvider" ? 1 : -1,
         disabledInstanceIds: lockedDisabledInstanceIds,
         selectableUnavailableInstanceIds,
+        subProviderSelections: subProviderTabs?.map((tab) => tab.selection),
       });
       setSearchQuery("");
       handleSelectInstance(next);
@@ -1002,7 +1053,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           ? gt("All", { $context: "model picker tab showing models from every provider" })
           : next === "favorites"
             ? gt("Favorites")
-            : (entryByInstanceId.get(next)?.displayName ?? next),
+            : isSubProviderSelection(next)
+              ? (subProviderTabs?.find((tab) => tab.selection === next)?.label ?? next)
+              : (entryByInstanceId.get(next)?.displayName ?? next),
         "model-picker",
       );
       return;
@@ -1062,6 +1115,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
             showFavorites
             favoritesCount={favoritesCount}
             modelCountsByInstance={modelCountsByInstance}
+            {...(subProviderTabs ? { subProviderTabs } : {})}
             {...(selectableUnavailableInstanceIds ? { selectableUnavailableInstanceIds } : {})}
             {...(lockedDisabledInstanceIds
               ? {
@@ -1305,7 +1359,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     index={comboboxIndex}
                     slug={model.slug}
                     name={model.name}
-                    subProvider={model.subProvider}
+                    subProvider={
+                      engineInstanceId !== null && !isSearching ? undefined : model.subProvider
+                    }
                     instanceId={model.instanceId}
                     driverKind={model.driverKind}
                     providerDisplayName={model.instanceDisplayName}

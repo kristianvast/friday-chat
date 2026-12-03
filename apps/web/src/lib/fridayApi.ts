@@ -37,6 +37,54 @@ export interface FridayCustomServer {
   readonly models: readonly FridayCustomModel[];
 }
 
+export interface FridayModelsJsonProvider extends FridayCustomServer {
+  readonly builtin: boolean;
+}
+
+export interface FridayModelsJsonCatalog {
+  readonly path: string;
+  readonly providers: readonly FridayModelsJsonProvider[];
+}
+
+export interface FridayCodexBarConfigProvider {
+  readonly id: string;
+  readonly enabled: boolean;
+  readonly source?: string;
+  readonly accountLabels?: readonly string[];
+}
+
+export interface FridayCodexBarRateWindow {
+  readonly id: string;
+  readonly label: string;
+  readonly usedPercent: number;
+  readonly windowMinutes?: number;
+  readonly resetsAt?: string;
+  readonly resetDescription?: string;
+  readonly paceSummary?: string;
+  readonly willLastToReset?: boolean;
+}
+
+export interface FridayCodexBarProviderUsage {
+  readonly provider: string;
+  readonly source?: string;
+  readonly account?: string;
+  readonly plan?: string;
+  readonly updatedAt?: string;
+  readonly windows: readonly FridayCodexBarRateWindow[];
+  readonly error?: string;
+}
+
+export interface FridayCodexBarOverview {
+  readonly installed: boolean;
+  readonly binaryPath: string | null;
+  readonly configPath: string;
+  readonly configExists: boolean;
+  readonly providers: readonly FridayCodexBarConfigProvider[];
+  readonly usage: readonly FridayCodexBarProviderUsage[];
+  readonly usageError: string | null;
+  readonly fetchedAt: string;
+}
+
 export interface FridayOAuthSession {
   readonly sessionId: string;
   readonly providerId: string;
@@ -63,14 +111,22 @@ export interface FridayOmoModel {
 
 export type FridayThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
+export interface FridayResolvedModelProfile {
+  readonly provider: string;
+  readonly model: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly variant: string;
+}
+
 export interface FridayModelRouting {
   readonly profiles?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   readonly categories?: Readonly<Record<string, string | Readonly<Record<string, unknown>> | null>>;
   readonly agents?: Readonly<Record<string, string | Readonly<Record<string, unknown>> | null>>;
   readonly activeProfile?: string | null;
   readonly defaultModel?: string | null;
-  readonly favorites?: readonly string[];
   readonly thinkingLevel?: FridayThinkingLevel | null;
+  readonly resolvedProfiles?: Readonly<Record<string, FridayResolvedModelProfile>>;
   readonly models: readonly FridayOmoModel[];
   readonly modelsError?: string;
 }
@@ -350,6 +406,7 @@ export const fridayApi = {
     requestJson<FridayOAuthSession>("DELETE", `/auth/oauth/${encodeURIComponent(sessionId)}`),
   listCustomServers: () =>
     requestJson<readonly FridayCustomServer[]>("GET", "/auth/custom-servers"),
+  listModelsJsonProviders: () => requestJson<FridayModelsJsonCatalog>("GET", "/auth/models-json"),
   upsertCustomServer: (input: {
     readonly id: string;
     readonly name?: string;
@@ -362,6 +419,12 @@ export const fridayApi = {
     requestJson<{ readonly ok: true }>("DELETE", `/auth/custom-servers/${encodeURIComponent(id)}`),
   testCustomServer: (id: string) =>
     requestJson<FridayVerifyResult>("POST", `/auth/custom-servers/${encodeURIComponent(id)}/test`),
+
+  getCodexBarOverview: (forceRefresh = false) =>
+    requestJson<FridayCodexBarOverview>("GET", "/usage/codexbar", {
+      query: { forceRefresh: forceRefresh ? "true" : "false" },
+    }),
+  openCodexBar: () => requestJson<{ readonly ok: true }>("POST", "/usage/codexbar/open"),
 
   getModelRouting: (forceRefresh = false) =>
     requestJson<FridayModelRouting>("GET", "/models/routing", {

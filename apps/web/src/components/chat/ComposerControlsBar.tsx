@@ -28,6 +28,7 @@ import { cn } from "~/lib/utils";
 import { resolveComposerTraitsInput } from "./composerProviderState";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { useComposerDraftStore } from "../../composerDraftStore";
 import { ComposerReasoningBar, describeComposerEffort } from "./ComposerModelEffort";
 import type { useComposerProviderModel } from "./useComposerProviderModel";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
@@ -180,6 +181,22 @@ export function ComposerControlsBar(props: {
     onPromptEdit,
   });
   const effort = describeComposerEffort(traitsInput, props.effortDisplay, controlSize, m);
+  const setProviderModelOptions = useComposerDraftStore((store) => store.setProviderModelOptions);
+  const laneTarget =
+    routeKind === "server" ? routeThreadRef : routeKind === "draft" ? draftId : null;
+  const currentEffortValue = composerModelOptions?.[selectedInstanceId]?.find(
+    (option) => option.id === "thinking",
+  )?.value;
+  const pickLane = (instanceId: ProviderInstanceId, model: string, laneEffort: string) => {
+    onProviderModelSelect(instanceId, model);
+    if (!laneTarget) return;
+    setProviderModelOptions(laneTarget, selectedProvider, [{ id: "thinking", value: laneEffort }], {
+      instanceId,
+      model,
+      persistSticky: true,
+    });
+    if (routeKind === "server") applyRouteThreadModelPick();
+  };
   const restingBlockDefs = showModeBlock
     ? [
         {
@@ -253,6 +270,8 @@ export function ComposerControlsBar(props: {
       onMultipleModelSelectionsChange={onMultipleModelSelectionsChange}
       selectedModelSelection={selectedModelSelection}
       onProviderModelSelect={onProviderModelSelect}
+      currentEffort={typeof currentEffortValue === "string" ? currentEffortValue : null}
+      onLanePick={pickLane}
       activeInstanceId={
         providerCatalogPending
           ? (activeThreadModelSelection?.instanceId ?? selectedInstanceId)

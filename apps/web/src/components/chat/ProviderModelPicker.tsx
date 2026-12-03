@@ -1,5 +1,6 @@
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
+  CASUAL_PROVIDER_INSTANCE_ID,
   defaultInstanceIdForDriver,
   ProviderDriverKind as ProviderDriverKinds,
   type ProviderInstanceId,
@@ -123,6 +124,10 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
   getModelDisabledReason?: (instanceId: ProviderInstanceId, model: string) => string | null;
   onInstanceModelChange: (instanceId: ProviderInstanceId, model: string) => void;
+  /** The selected model's effort, so the Profile tab can tell which lane a Casual model is. */
+  currentEffort?: string | null;
+  /** Casual picks a lane as its concrete model plus that lane's effort. */
+  onLanePick?: (instanceId: ProviderInstanceId, model: string, effort: string) => void;
   /** Shown after the model name inside the same trigger, such as the effort level. */
   triggerSuffix?: ReactNode;
   /** Names the suffix for the tooltip and screen readers. */
@@ -168,7 +173,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const offersProfiles =
     props.isComposerOwned === true &&
     props.selectedModels === undefined &&
-    props.activeInstanceId === COMPLEX_INSTANCE_ID;
+    (props.activeInstanceId === COMPLEX_INSTANCE_ID ||
+      (props.activeInstanceId === CASUAL_PROVIDER_INSTANCE_ID && props.onLanePick !== undefined));
   const [pickMode, setPickMode] = useState<"profile" | "model">(() =>
     props.model === "default" ? "profile" : "model",
   );
@@ -516,8 +522,14 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         {showProfiles ? (
           <>
             <ModelPickerProfiles
-              onPick={() => {
-                props.onInstanceModelChange(COMPLEX_INSTANCE_ID, "default");
+              agent={activeInstanceId === COMPLEX_INSTANCE_ID ? "complex" : "casual"}
+              model={props.model}
+              effort={props.currentEffort ?? null}
+              options={selectedInstanceOptions}
+              onPick={(lane) => {
+                if (activeInstanceId === COMPLEX_INSTANCE_ID)
+                  props.onInstanceModelChange(COMPLEX_INSTANCE_ID, "default");
+                else props.onLanePick?.(activeInstanceId, lane.slug, lane.variant);
                 setIsMenuOpen(false);
               }}
             />

@@ -13,7 +13,25 @@ import {
   type ProviderInstanceEntry,
 } from "../../providerInstances";
 
-export type ModelPickerSidebarSelection = ProviderInstanceId | "all" | "favorites";
+export type ModelPickerSubProviderSelection = `sub:${string}`;
+export type ModelPickerSidebarSelection =
+  | ProviderInstanceId
+  | "all"
+  | "favorites"
+  | ModelPickerSubProviderSelection;
+
+export function isSubProviderSelection(
+  selection: ModelPickerSidebarSelection,
+): selection is ModelPickerSubProviderSelection {
+  return selection.startsWith("sub:");
+}
+
+export interface ModelPickerSubProviderTab {
+  readonly selection: ModelPickerSubProviderSelection;
+  readonly label: string;
+  readonly badge: string;
+  readonly count: number;
+}
 
 function describeUnavailableInstance(
   entry: ProviderInstanceEntry,
@@ -164,6 +182,8 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   disabledInstanceIds?: ReadonlySet<ProviderInstanceId>;
   selectableUnavailableInstanceIds?: ReadonlySet<ProviderInstanceId>;
   getDisabledInstanceTooltip?: (entry: ProviderInstanceEntry) => string;
+  /** One engine serving several providers lists those providers instead of its instance. */
+  subProviderTabs?: ReadonlyArray<ModelPickerSubProviderTab>;
 }) {
   const m = useMessages();
   const showAll = props.showAll ?? false;
@@ -259,7 +279,38 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
             </>
           ) : null}
 
-          {props.instanceEntries.map((entry) => (
+          {props.subProviderTabs?.map((tab) => (
+            <div
+              key={tab.selection}
+              className="relative w-full"
+              data-model-picker-provider={tab.selection}
+            >
+              <Toolbar.Button
+                className={cn(
+                  RAIL_ROW_BASE,
+                  props.selectedInstanceId === tab.selection
+                    ? "bg-accent font-medium text-foreground"
+                    : "text-muted-foreground hover:bg-accent/60 hover:text-foreground focus-visible:bg-accent/60 focus-visible:text-foreground",
+                )}
+                onClick={() => props.onSelectInstance(tab.selection)}
+                type="button"
+                aria-label={tab.label}
+                aria-pressed={props.selectedInstanceId === tab.selection}
+              >
+                <span
+                  aria-hidden="true"
+                  className="inline-flex size-4 shrink-0 items-center justify-center text-3xs font-semibold tracking-tight"
+                >
+                  {tab.badge}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-left">{tab.label}</span>
+                <span className="ms-auto shrink-0 text-2xs tabular-nums text-muted-foreground">
+                  {tab.count}
+                </span>
+              </Toolbar.Button>
+            </div>
+          ))}
+          {(props.subProviderTabs ? [] : props.instanceEntries).map((entry) => (
             <ModelPickerSidebarItem
               key={entry.instanceId}
               entry={entry}
