@@ -54,6 +54,9 @@ type ProviderInstanceRegistryHydrationEnv =
   // Adapter ids read which subagent threads predate short ids.
   | SqlClient.SqlClient;
 
+const FRIDAY_ENGINE_DRIVER = ProviderDriverKind.make("omo");
+const FRIDAY_ENGINE_ONLY_REASON = "Friday Agent Chat runs agents on the Friday engine.";
+
 export const deriveProviderInstanceConfigMap = (
   settings: ServerSettings,
 ): ProviderInstanceConfigMap => {
@@ -61,6 +64,7 @@ export const deriveProviderInstanceConfigMap = (
 
   for (const driver of BUILT_IN_DRIVERS) {
     if (driver.metadata.hasDefaultInstance === false) continue;
+    if (driver.driverKind !== FRIDAY_ENGINE_DRIVER) continue;
     const instanceId = defaultInstanceIdForDriver(driver.driverKind);
     if (instanceId in merged) continue;
     merged[instanceId] = { driver: driver.driverKind };
@@ -221,11 +225,16 @@ export const layer: Layer.Layer<
     );
     // Instances of drivers the policy leaves out stay listed, as unavailable, so their threads
     // explain why instead of losing their provider.
+    // The dev replay agent stays available so UI checks need no paid model.
+    const devReplayAllowed = (yield* ServerConfig.ServerConfig).devUrl !== undefined;
     const layerMutable = ProviderInstanceRegistry.layer({
       drivers: BUILT_IN_DRIVERS,
       configMap: initialConfigMap,
       blockedReason: (driver) =>
-        ManagedProviders.disallowedDriverReason(serverSettings.managedPolicy, driver),
+        driver === FRIDAY_ENGINE_DRIVER ||
+        (devReplayAllowed && driver === ProviderDriverKind.make("acpRegistry"))
+          ? ManagedProviders.disallowedDriverReason(serverSettings.managedPolicy, driver)
+          : FRIDAY_ENGINE_ONLY_REASON,
     }).pipe(
       Layer.provide(ProviderOrchestrationAdapterInfrastructure.layer),
       Layer.provide(AcpRegistrySupport.layerFromHost),

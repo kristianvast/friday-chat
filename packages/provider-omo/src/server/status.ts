@@ -49,7 +49,13 @@ export async function discoverOmo(input: {
         },
       ];
     });
-    return { models: [OMO_DEFAULT_MODEL, ...models], ...parseOmoDiscoveredCommands(commands) };
+    const providerNames = models.flatMap((model) => (model.subProvider ? [model.subProvider] : []));
+    const subProviders = [...new Set(providerNames)].map((name) => ({ name }));
+    return {
+      models: [OMO_DEFAULT_MODEL, ...models],
+      subProviders,
+      ...parseOmoDiscoveredCommands(commands),
+    };
   } finally {
     rpc.close();
   }

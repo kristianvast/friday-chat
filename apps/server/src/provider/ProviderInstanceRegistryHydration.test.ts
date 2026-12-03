@@ -42,6 +42,14 @@ function settingsWith(overrides: Partial<ServerSettings>): ServerSettings {
 }
 
 describe("deriveProviderInstanceConfigMap", () => {
+  it("adds a default instance only for the Friday engine", () => {
+    const merged = deriveProviderInstanceConfigMap(settingsWith({ providerInstances: {} }));
+
+    expect(Object.values(merged).map((instance) => instance.driver)).toEqual([
+      ProviderDriverKind.make("omo"),
+    ]);
+  });
+
   it("turns a machine-disabled instance on when a project enables it", () => {
     const settings = settingsWith({
       providerInstances: {
