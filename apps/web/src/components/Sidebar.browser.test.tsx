@@ -216,6 +216,71 @@ describe("sidebar project folder new thread", () => {
   });
 });
 
+describe("sidebar project folder window", () => {
+  it("lists today's 10 newest threads, then the whole day, then older windows", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+    const demo = project("demo");
+    const local = demo.environmentId;
+    vi.mocked(usePrimaryEnvironmentId).mockReturnValue(local);
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([local]);
+    vi.mocked(useProjects).mockReturnValue([demo]);
+    vi.mocked(useNowMinute).mockReturnValue("2026-06-15T12:00");
+    const today = Array.from({ length: 12 }, (_, index) =>
+      makeThreadFixture({
+        environmentId: local,
+        id: ThreadId.make(`today-${index}`),
+        projectId: demo.id,
+        title: `Today ${index}`,
+        updatedAt: `2026-06-15T09:${String(index).padStart(2, "0")}:00`,
+      }),
+    );
+    const yesterday = makeThreadFixture({
+      environmentId: local,
+      id: ThreadId.make("yesterday"),
+      projectId: demo.id,
+      title: "Yesterday work",
+      updatedAt: "2026-06-14T09:00:00",
+    });
+    vi.mocked(useQuietThreadShells).mockReturnValue([...today.toReversed(), yesterday]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: scopeProjectRef(local, demo.id),
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    const listed = (title: string) => screen.getByText(title, { exact: true });
+
+    await expect.element(listed("Today 11")).toBeInTheDocument();
+    await expect.element(listed("Today 2")).toBeInTheDocument();
+    await expect.element(listed("Today 1")).not.toBeInTheDocument();
+    await expect.element(listed("Today 0")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Show all of today" }));
+    await expect.element(listed("Today 0")).toBeInTheDocument();
+    await expect.element(listed("Yesterday work")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Show the last 2 days" }));
+    await expect.element(listed("Yesterday work")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Show less" }));
+    await expect.element(listed("Today 0")).not.toBeInTheDocument();
+    await expect.element(listed("Today 11")).toBeInTheDocument();
+  });
+});
+
 // regression: #38623 unsent drafts are listed above threads but mod+1..9 skipped them
 describe("sidebar numbered jumps", () => {
   it("numbers the unsent draft at the top before the threads below it", async () => {
