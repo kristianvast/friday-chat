@@ -27,6 +27,7 @@ import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import * as ProviderOrchestrationAdapterInfrastructure from "./ProviderOrchestrationAdapterInfrastructure.ts";
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
+import { CASUAL_AGENT_FOLDER } from "@t3tools/provider-omo/agentFolders";
 import * as ProviderHostLive from "./ProviderHostLive.ts";
 import type * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import type * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
@@ -127,6 +128,24 @@ export const seedDevReplayInstance = Effect.fn(
   });
 });
 
+export const CASUAL_INSTANCE_ID = ProviderInstanceId.make("casual");
+
+export const seedCasualInstance = Effect.fn("ProviderInstanceRegistryHydration.seedCasualInstance")(
+  function* () {
+    const serverSettings = yield* Settings.ServerSettingsService;
+    if (CASUAL_INSTANCE_ID in (yield* serverSettings.getSettings).providerInstances) return;
+    yield* serverSettings.updateProviderInstance({
+      operation: "upsert",
+      instanceId: CASUAL_INSTANCE_ID,
+      instance: {
+        driver: ProviderDriverKind.make("omo"),
+        displayName: "Casual",
+        config: { agentFolder: CASUAL_AGENT_FOLDER, plain: true },
+      },
+    });
+  },
+);
+
 // A label is display-only, so only kind and config can change what a vault returns.
 const vaultConfigs = (settings: ServerSettings) =>
   Object.entries(settings.secretProviders).map(([id, { kind, config }]) => [id, kind, config]);
@@ -181,6 +200,9 @@ export const layer: Layer.Layer<
     const serverSettings = yield* Settings.ServerSettingsService;
     yield* seedDevReplayInstance().pipe(
       Effect.catchCause((cause) => Effect.logWarning("Dev replay agent unavailable", cause)),
+    );
+    yield* seedCasualInstance().pipe(
+      Effect.catchCause((cause) => Effect.logWarning("Casual agent unavailable", cause)),
     );
     // Subscribe before the seed read so saves during registry construction are queued.
     const settingsChanges = yield* serverSettings.subscribeChanges;

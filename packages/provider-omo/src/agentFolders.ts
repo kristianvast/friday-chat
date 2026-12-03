@@ -1,0 +1,82 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+export const CASUAL_AGENT_FOLDER = "~/.friday/agents/casual";
+
+const SHARED_SIGN_INS = [
+  "auth.json",
+  "models.json",
+  "models-store.json",
+  "anthropic-subscription",
+  "anthropic-subscription-claude",
+];
+
+const CASUAL_OFF = [
+  "rules",
+  "goal",
+  "ttsr",
+  "btw",
+  "nested-agents-md",
+  "hooks",
+  "prompt-preset",
+  "look-at",
+  "video-in",
+  "import-repro",
+  "recommended-models",
+  "history-search",
+  "help",
+  "redraws",
+  "terminal",
+];
+
+const CASUAL_INSTRUCTIONS = `# Friday Casual
+
+You are Friday in Casual mode: a plain coding agent for quick questions and small jobs.
+Keep answers short. Big, long-running work belongs in Complex.
+`;
+
+const exists = (path: string) => NodeFS.lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+
+function writeOnce(path: string, content: string) {
+  if (!exists(path)) NodeFS.writeFileSync(path, content, "utf8");
+}
+
+function linkOnce(target: string, path: string) {
+  if (!exists(path) && exists(target)) NodeFS.symlinkSync(target, path);
+}
+
+function sharedDefaults(sharedDir: string): Record<string, unknown> {
+  try {
+    const shared: unknown = JSON.parse(
+      NodeFS.readFileSync(NodePath.join(sharedDir, "settings.json"), "utf8"),
+    );
+    if (typeof shared !== "object" || shared === null) return {};
+    return Object.fromEntries(
+      Object.entries(shared).filter(([key]) =>
+        ["defaultProvider", "defaultModel", "defaultThinkingLevel"].includes(key),
+      ),
+    );
+  } catch (error) {
+    if (error instanceof SyntaxError || (error instanceof Error && "code" in error)) return {};
+    throw error;
+  }
+}
+
+export function ensureAgentFolders(homeDir = NodeOS.homedir()): void {
+  const shared = NodePath.join(homeDir, ".omo", "agent");
+  const agents = NodePath.join(homeDir, ".friday", "agents");
+  const casual = NodePath.join(agents, "casual");
+  NodeFS.mkdirSync(NodePath.join(casual, "extensions"), { recursive: true });
+  for (const name of SHARED_SIGN_INS) {
+    linkOnce(NodePath.join(shared, name), NodePath.join(casual, name));
+  }
+  writeOnce(
+    NodePath.join(casual, "settings.json"),
+    `${JSON.stringify({ ...sharedDefaults(shared), disabledBuiltinExtensions: CASUAL_OFF }, null, 2)}\n`,
+  );
+  writeOnce(NodePath.join(casual, "AGENTS.md"), CASUAL_INSTRUCTIONS);
+  writeOnce(NodePath.join(casual, "mcp.json"), `${JSON.stringify({ mcpServers: {} }, null, 2)}\n`);
+  linkOnce(shared, NodePath.join(agents, "complex"));
+}

@@ -1,0 +1,57 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { expect, it } from "vite-plus/test";
+
+import { ensureAgentFolders } from "./agentFolders.ts";
+import { plainEngineArgs, withOmoAgentDirectory } from "./binary.ts";
+
+it("gives Casual its own folder on OmO's sign-ins and leaves the user's files alone", async () => {
+  const homeDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "omo-agent-folders-"));
+  try {
+    const shared = NodePath.join(homeDir, ".omo", "agent");
+    const casual = NodePath.join(homeDir, ".friday", "agents", "casual");
+    await NodeFSP.mkdir(shared, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(shared, "auth.json"), "{}");
+    await NodeFSP.writeFile(
+      NodePath.join(shared, "settings.json"),
+      JSON.stringify({ defaultModel: "sonnet", terminal: {} }),
+    );
+
+    ensureAgentFolders(homeDir);
+    await NodeFSP.writeFile(NodePath.join(casual, "AGENTS.md"), "mine");
+    await NodeFSP.writeFile(NodePath.join(casual, "extensions", "ask.ts"), "");
+    ensureAgentFolders(homeDir);
+
+    expect(await NodeFSP.readlink(NodePath.join(casual, "auth.json"))).toBe(
+      NodePath.join(shared, "auth.json"),
+    );
+    expect(await NodeFSP.readdir(casual)).not.toContain("models.json");
+    expect(await NodeFSP.readFile(NodePath.join(casual, "AGENTS.md"), "utf8")).toBe("mine");
+    const settings = JSON.parse(
+      await NodeFSP.readFile(NodePath.join(casual, "settings.json"), "utf8"),
+    );
+    expect(settings.defaultModel).toBe("sonnet");
+    expect(settings.terminal).toBeUndefined();
+    expect(settings.disabledBuiltinExtensions).toContain("rules");
+    expect(await NodeFSP.readlink(NodePath.join(homeDir, ".friday", "agents", "complex"))).toBe(
+      shared,
+    );
+
+    const env = withOmoAgentDirectory(
+      {},
+      { agentFolder: "~/.friday/agents/casual", plain: true },
+      homeDir,
+    );
+    expect(env["OMO_CODING_AGENT_DIR"]).toBe(casual);
+    expect(plainEngineArgs(env)).toEqual([
+      "--no-extensions",
+      "--extension",
+      NodePath.join(casual, "extensions", "ask.ts"),
+    ]);
+    expect(plainEngineArgs(withOmoAgentDirectory({}))).toEqual([]);
+  } finally {
+    await NodeFSP.rm(homeDir, { recursive: true, force: true });
+  }
+});

@@ -6,9 +6,39 @@ import * as NodeURL from "node:url";
 
 export const OMO_REPO_ROOT = NodeURL.fileURLToPath(new URL("../../../", import.meta.url));
 
-export function withOmoAgentDirectory(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const override = env["OMO_AGENT_DIR"]?.trim();
-  return override ? { ...env, OMO_CODING_AGENT_DIR: override } : env;
+export const OMO_PLAIN_ENV = "FRIDAY_ENGINE_PLAIN";
+
+export function withOmoAgentDirectory(
+  env: NodeJS.ProcessEnv,
+  config: { readonly agentFolder: string; readonly plain: boolean } = {
+    agentFolder: "",
+    plain: false,
+  },
+  homeDir = NodeOS.homedir(),
+): NodeJS.ProcessEnv {
+  const folder = config.agentFolder || env["OMO_AGENT_DIR"]?.trim();
+  return {
+    ...env,
+    ...(folder ? { OMO_CODING_AGENT_DIR: folder.replace(/^~(?=\/|$)/, homeDir) } : {}),
+    ...(config.plain ? { [OMO_PLAIN_ENV]: "1" } : {}),
+  };
+}
+
+/** A plain engine skips extension discovery, so the agent folder's own extensions are named. */
+export function plainEngineArgs(env: NodeJS.ProcessEnv): string[] {
+  if (env[OMO_PLAIN_ENV] !== "1") return [];
+  const dir = NodePath.join(env["OMO_CODING_AGENT_DIR"] ?? "", "extensions");
+  try {
+    return [
+      "--no-extensions",
+      ...NodeFS.readdirSync(dir).flatMap((name) =>
+        name.startsWith(".") ? [] : ["--extension", NodePath.join(dir, name)],
+      ),
+    ];
+  } catch (error) {
+    if (error instanceof Error && "code" in error) return ["--no-extensions"];
+    throw error;
+  }
 }
 
 export function omoEngineSyncCommand(repoRoot: string, updateUpstream: boolean) {

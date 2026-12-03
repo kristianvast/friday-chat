@@ -58,6 +58,7 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
   }) {
     const env = withOmoAgentDirectory(
       yield* mergeProviderInstanceEnvironment(environment, process.env),
+      config,
     );
     const mcp = yield* McpProviderSessions,
       fs = yield* FileSystem.FileSystem,

@@ -27,6 +27,7 @@ import {
   omoEngineSyncCommand,
   withOmoAgentDirectory,
 } from "../binary.ts";
+import { CASUAL_AGENT_FOLDER, ensureAgentFolders } from "../agentFolders.ts";
 import { discoverOmo, discoverOmoCommandsForCwd } from "./status.ts";
 import { runtimeModes } from "./launch.ts";
 import { makeTextGeneration } from "./textGeneration.ts";
@@ -54,7 +55,9 @@ export const OmoDriver: ProviderDriver<OmoSettings, OmoDriverEnv, Path.Path> = {
     const { instanceId, enabled, config, accentColor, displayName } = input;
     const env = withOmoAgentDirectory(
       yield* mergeProviderInstanceEnvironment(input.environment, process.env),
+      config,
     );
+    if (enabled && config.agentFolder === CASUAL_AGENT_FOLDER) ensureAgentFolders();
     const binary = () => omoBinary(config, env);
     const fail = (cause: unknown) =>
       new ProviderDriverError({

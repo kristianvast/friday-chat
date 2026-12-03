@@ -23,10 +23,12 @@ import * as ServerConfig from "../config.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import {
+  CASUAL_INSTANCE_ID,
   DEV_REPLAY_INSTANCE_ID,
   deriveProviderInstanceConfigMap,
   layerSettingsWatcher,
   providerHostLayer,
+  seedCasualInstance,
   seedDevReplayInstance,
 } from "./ProviderInstanceRegistryHydration.ts";
 import * as ProviderHostLive from "./ProviderHostLive.ts";
@@ -152,6 +154,38 @@ describe("seedDevReplayInstance", () => {
         });
       }),
     ),
+  );
+});
+
+describe("seedCasualInstance", () => {
+  const seed = (providerInstances: ServerSettings["providerInstances"]) =>
+    Effect.gen(function* () {
+      yield* seedCasualInstance();
+      const settings = yield* ServerSettingsService;
+      return (yield* settings.getSettings).providerInstances[CASUAL_INSTANCE_ID];
+    }).pipe(
+      Effect.provide(
+        ServerSettingsService.layerTest({ providerInstances }).pipe(
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    );
+
+  effectIt.effect("adds Casual as a plain OmO engine with its own agent folder", () =>
+    seed({}).pipe(
+      Effect.map((instance) =>
+        expect(instance).toMatchObject({
+          driver: "omo",
+          config: { agentFolder: "~/.friday/agents/casual", plain: true },
+        }),
+      ),
+    ),
+  );
+
+  effectIt.effect("keeps a Casual entry the user changed", () =>
+    seed({
+      [CASUAL_INSTANCE_ID]: { driver: ProviderDriverKind.make("omo"), enabled: false },
+    }).pipe(Effect.map((instance) => expect(instance).toEqual({ driver: "omo", enabled: false }))),
   );
 });
 

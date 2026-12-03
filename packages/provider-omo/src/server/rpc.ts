@@ -3,6 +3,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeReadline from "node:readline";
 import type { ModelSelection } from "@t3tools/contracts";
+import { plainEngineArgs } from "../binary.ts";
 
 export function record(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
@@ -69,7 +70,7 @@ export function connectOmo(input: {
       "rpc",
       ...(input.preset ? ["--permission-preset", input.preset] : []),
       ...(input.extension ? ["--extension", input.extension] : []),
-      ...(input.tools === false ? ["--no-tools", "--no-extensions"] : []),
+      ...(input.tools === false ? ["--no-tools", "--no-extensions"] : plainEngineArgs(input.env)),
       ...(input.ephemeral ? ["--no-session"] : []),
       ...(input.sessionFile ? ["--session", input.sessionFile] : []),
     ],

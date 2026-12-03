@@ -5,6 +5,7 @@
   "exports": {
     "./client": "./src/client.ts",
     "./settings": "./src/settings.ts",
+    "./agentFolders": "./src/agentFolders.ts",
     "./server": "./src/server.ts",
     "./server/usage": "./src/server/usage.ts"
   },
