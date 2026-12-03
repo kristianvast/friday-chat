@@ -17,22 +17,27 @@ const bridge = `export default function (api) {
   api.registerMcpServer("t3-code", { type: "http", url: process.env.T3_MCP_URL,
     headers: { Authorization: process.env.T3_MCP_AUTH, "t3-tool-exposure": "deferred-proxy" } });
 }`;
+export function sessionLaunchEnv(
+  environment: NodeJS.ProcessEnv,
+  config: McpProviderSessionConfig | undefined,
+): NodeJS.ProcessEnv {
+  return {
+    ...withAgentDeviceEnvironment(environment, config),
+    OMO_RPC_CLIENT_CAPABILITIES: "question,interactive_user,extension_events,grant_select",
+    ...(config ? { T3_MCP_URL: config.endpoint, T3_MCP_AUTH: config.authorizationHeader } : {}),
+  };
+}
+
 export const sessionLaunch = Effect.fn("Omo.sessionLaunch")(function* (
   environment: NodeJS.ProcessEnv,
   config: McpProviderSessionConfig | undefined,
 ) {
-  const env = {
-    ...withAgentDeviceEnvironment(environment, config),
-    OMO_RPC_CLIENT_CAPABILITIES: "question,interactive_user,extension_events,grant_select",
-  };
+  const env = sessionLaunchEnv(environment, config);
   if (!config) return { env };
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-omo-" });
   const extension = path.join(dir, "t3-mcp.mjs");
   yield* fs.writeFileString(extension, bridge);
-  return {
-    extension,
-    env: { ...env, T3_MCP_URL: config.endpoint, T3_MCP_AUTH: config.authorizationHeader },
-  };
+  return { extension, env };
 });
