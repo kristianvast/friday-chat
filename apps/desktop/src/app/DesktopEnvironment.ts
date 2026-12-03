@@ -86,7 +86,7 @@ export class DesktopEnvironment extends Context.Service<
   }
 >()("@t3tools/desktop/app/DesktopEnvironment") {}
 
-const APP_BASE_NAME = "Friday";
+const APP_BASE_NAME = "Friday Agent Chat";
 const APP_USER_MODEL_ID = "com.kristianvastveit.friday.desktop";
 
 function resolveDesktopAppStageLabel(input: {
