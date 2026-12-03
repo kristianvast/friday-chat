@@ -20,7 +20,7 @@ it("gives Casual its own folder on OmO's sign-ins and leaves the user's files al
     );
 
     ensureAgentFolders(homeDir);
-    await NodeFSP.writeFile(NodePath.join(casual, "AGENTS.md"), "mine");
+    await NodeFSP.writeFile(NodePath.join(casual, "SYSTEM.md"), "mine");
     await NodeFSP.writeFile(NodePath.join(casual, "extensions", "ask.ts"), "");
     ensureAgentFolders(homeDir);
 
@@ -28,7 +28,7 @@ it("gives Casual its own folder on OmO's sign-ins and leaves the user's files al
       NodePath.join(shared, "auth.json"),
     );
     expect(await NodeFSP.readdir(casual)).not.toContain("models.json");
-    expect(await NodeFSP.readFile(NodePath.join(casual, "AGENTS.md"), "utf8")).toBe("mine");
+    expect(await NodeFSP.readFile(NodePath.join(casual, "SYSTEM.md"), "utf8")).toBe("mine");
     const settings = JSON.parse(
       await NodeFSP.readFile(NodePath.join(casual, "settings.json"), "utf8"),
     );
@@ -47,6 +47,8 @@ it("gives Casual its own folder on OmO's sign-ins and leaves the user's files al
     expect(env["OMO_CODING_AGENT_DIR"]).toBe(casual);
     expect(plainEngineArgs(env)).toEqual([
       "--no-extensions",
+      "--system-prompt",
+      NodePath.join(casual, "SYSTEM.md"),
       "--extension",
       NodePath.join(casual, "extensions", "ask.ts"),
     ]);

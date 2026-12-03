@@ -31,10 +31,11 @@ const CASUAL_OFF = [
   "terminal",
 ];
 
-const CASUAL_INSTRUCTIONS = `# Friday Casual
+const FRIDAY_APP = "/Applications/Friday.app/Contents/MacOS/Friday";
 
-You are Friday in Casual mode: a plain coding agent for quick questions and small jobs.
-Keep answers short. Big, long-running work belongs in Complex.
+const CASUAL_SYSTEM_PROMPT = `You are Friday in Casual mode: a plain coding agent for quick questions and small jobs.
+
+Answer directly and keep it short. Use your tools when they help; read a file before you change it. Big, long-running work belongs in Complex.
 `;
 
 const exists = (path: string) => NodeFS.lstatSync(path, { throwIfNoEntry: false }) !== undefined;
@@ -74,9 +75,18 @@ export function ensureAgentFolders(homeDir = NodeOS.homedir()): void {
   }
   writeOnce(
     NodePath.join(casual, "settings.json"),
-    `${JSON.stringify({ ...sharedDefaults(shared), disabledBuiltinExtensions: CASUAL_OFF }, null, 2)}\n`,
+    `${JSON.stringify(
+      {
+        ...sharedDefaults(shared),
+        disabledBuiltinExtensions: CASUAL_OFF,
+        todo: { firstTurnPlan: "off" },
+      },
+      null,
+      2,
+    )}\n`,
   );
-  writeOnce(NodePath.join(casual, "AGENTS.md"), CASUAL_INSTRUCTIONS);
-  writeOnce(NodePath.join(casual, "mcp.json"), `${JSON.stringify({ mcpServers: {} }, null, 2)}\n`);
+  writeOnce(NodePath.join(casual, "SYSTEM.md"), CASUAL_SYSTEM_PROMPT);
+  const mcpServers = exists(FRIDAY_APP) ? { friday: { command: FRIDAY_APP, args: ["--mcp"] } } : {};
+  writeOnce(NodePath.join(casual, "mcp.json"), `${JSON.stringify({ mcpServers }, null, 2)}\n`);
   linkOnce(shared, NodePath.join(agents, "complex"));
 }

@@ -24,21 +24,25 @@ export function withOmoAgentDirectory(
   };
 }
 
-/** A plain engine skips extension discovery, so the agent folder's own extensions are named. */
+/**
+ * A plain engine skips extension discovery, so the agent folder's own extensions are named.
+ * Its SYSTEM.md is passed explicitly: only then do the engine's per-model prompts step aside.
+ */
 export function plainEngineArgs(env: NodeJS.ProcessEnv): string[] {
   if (env[OMO_PLAIN_ENV] !== "1") return [];
-  const dir = NodePath.join(env["OMO_CODING_AGENT_DIR"] ?? "", "extensions");
-  try {
-    return [
-      "--no-extensions",
-      ...NodeFS.readdirSync(dir).flatMap((name) =>
-        name.startsWith(".") ? [] : ["--extension", NodePath.join(dir, name)],
-      ),
-    ];
-  } catch (error) {
-    if (error instanceof Error && "code" in error) return ["--no-extensions"];
-    throw error;
-  }
+  const folder = env["OMO_CODING_AGENT_DIR"];
+  if (!folder) return ["--no-extensions"];
+  const systemPrompt = NodePath.join(folder, "SYSTEM.md");
+  const extensions = NodePath.join(folder, "extensions");
+  return [
+    "--no-extensions",
+    ...(NodeFS.existsSync(systemPrompt) ? ["--system-prompt", systemPrompt] : []),
+    ...(NodeFS.existsSync(extensions)
+      ? NodeFS.readdirSync(extensions).flatMap((name) =>
+          name.startsWith(".") ? [] : ["--extension", NodePath.join(extensions, name)],
+        )
+      : []),
+  ];
 }
 
 export function omoEngineSyncCommand(repoRoot: string, updateUpstream: boolean) {
