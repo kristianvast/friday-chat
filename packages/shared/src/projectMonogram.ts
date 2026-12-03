@@ -32,6 +32,15 @@ export function projectMonogram(projectName: string): string {
   return `${upperInitial(first)}${upperInitial(second)}`;
 }
 
+export function projectColorIndex(projectName: string, colorCount: number): number {
+  const seed = projectName.normalize("NFKC").trim().toLocaleLowerCase("en-US") || "project";
+  let index = 0;
+  for (const glyph of seed) {
+    index = (index * 31 + (glyph.codePointAt(0) ?? 0)) % colorCount;
+  }
+  return index;
+}
+
 // Some letters uppercase to several (ß → SS); keep one per slot so neither initial is lost.
 function upperInitial(glyph: string) {
   return splitGlyphs(glyph.toUpperCase())[0] ?? glyph;

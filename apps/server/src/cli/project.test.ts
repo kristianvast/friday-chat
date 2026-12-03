@@ -187,7 +187,15 @@ it.effect("lists active projects as JSON, most recently updated first", () =>
       readonly workspaceRoot: string;
       readonly faviconPath: string | null;
       readonly projectIcon: unknown;
+      readonly monogram: { readonly text: string; readonly color: string };
     }>;
+    assert.deepEqual(
+      listed.map((project) => project.monogram),
+      [
+        { text: "B2", color: "orange" },
+        { text: "AA", color: "orange" },
+      ],
+    );
     assert.deepEqual(
       listed.map(({ title, workspaceRoot, faviconPath, projectIcon }) => ({
         title,

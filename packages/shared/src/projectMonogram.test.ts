@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { projectMonogram } from "./projectMonogram.ts";
+import { projectColorIndex, projectMonogram } from "./projectMonogram.ts";
+
+describe("projectColorIndex", () => {
+  it("picks the same colour for a name in any case and spacing", () => {
+    expect(projectColorIndex("Alpha", 18)).toBe(2);
+    expect(projectColorIndex("  ALPHA ", 18)).toBe(2);
+    expect(projectColorIndex("", 18)).toBe(projectColorIndex("project", 18));
+  });
+});
 
 describe("projectMonogram", () => {
   it("uses two letters for Latin names", () => {
