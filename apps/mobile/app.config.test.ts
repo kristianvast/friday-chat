@@ -1,8 +1,4 @@
-import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
 import { afterEach, expect, it, vi } from "vite-plus/test";
-
-import appleAppSiteAssociation from "../web/public/.well-known/apple-app-site-association.json";
-import assetLinks from "../web/public/.well-known/assetlinks.json";
 
 // Keep config parsing independent of local env files and build credentials.
 vi.mock("../../scripts/lib/public-config.ts", () => ({
@@ -26,22 +22,32 @@ it.each(["prod", ""])("rejects APP_VARIANT=%j before selecting production IDs", 
 });
 
 it.each([
-  [undefined, "com.t3tools.t3code"],
-  ["development", "com.t3tools.t3code.dev"],
-  ["preview", "com.t3tools.t3code.preview"],
-  ["production", "com.t3tools.t3code"],
-])("keeps the iOS and Android identifiers for APP_VARIANT=%j", async (value, identifier) => {
+  [undefined, "com.kristianvastveit.friday", "friday"],
+  ["development", "com.kristianvastveit.friday.dev", "friday-dev"],
+  ["preview", "com.kristianvastveit.friday.preview", "friday-preview"],
+  ["production", "com.kristianvastveit.friday", "friday"],
+])("keeps Friday's native identity for APP_VARIANT=%j", async (value, identifier, scheme) => {
   const config = await loadConfig(value);
+  expect(config.name).toBe("Friday");
+  expect(config.scheme).toBe(scheme);
+  expect(config.ios?.appleTeamId).toBe("CVJWS3US42");
   expect(config.ios?.bundleIdentifier).toBe(identifier);
   expect(config.android?.package).toBe(identifier);
-  // Copied thread links open this app only while app.t3.codes lists it.
-  const host = new URL(DEFAULT_HOSTED_APP_URL).host;
-  expect(config.ios?.associatedDomains).toContain(`applinks:${host}`);
-  expect(appleAppSiteAssociation.applinks.details[0]?.appIDs).toContain(
-    `${config.ios?.appleTeamId}.${identifier}`,
-  );
-  expect(config.android?.intentFilters?.[0]?.data).toEqual([
-    { scheme: "https", host, pathPrefix: "/threads/" },
+  expect(config.plugins).toContainEqual([
+    "expo-sharing",
+    expect.objectContaining({
+      ios: expect.objectContaining({
+        extensionBundleIdentifier: `${identifier}.share`,
+        appGroupId: `group.${identifier}`,
+      }),
+    }),
   ]);
-  expect(assetLinks.map((link) => link.target.package_name)).toContain(identifier);
+  expect(config.plugins).toContainEqual([
+    "expo-widgets",
+    expect.objectContaining({
+      bundleIdentifier: `${identifier}.widget`,
+      groupIdentifier: `group.${identifier}`,
+    }),
+  ]);
+  expect(config.updates).toEqual({ enabled: false });
 });
