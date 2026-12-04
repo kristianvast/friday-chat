@@ -74,12 +74,13 @@ function SignedInTiles() {
   if (AsyncResult.isInitial(result)) {
     return <AppActivityIndicator colorClassName="accent-foreground-muted" />;
   }
-  const items = AsyncResult.getOrElse(result, () => null);
-  const state = items === null ? "unavailable" : "items";
+  const loadedItems = AsyncResult.getOrElse(result, () => null);
+  const state = loadedItems === null ? "unavailable" : "items";
+  const items = loadedItems ?? [];
   return (
     <>
-      <TodayWidgetTile state={state} items={items ?? []} />
-      <TodayWidgetTile state={state} items={items ?? []} medium />
+      <TodayWidgetTile state={state} items={items} />
+      <TodayWidgetTile state={state} items={items} medium />
       <TodayWidgetTile state="signedOut" items={[]} />
     </>
   );

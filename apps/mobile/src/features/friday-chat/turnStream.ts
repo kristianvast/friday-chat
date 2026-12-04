@@ -14,18 +14,14 @@ export interface TurnStreamOptions {
 function isAbortError(error: unknown): boolean {
   if (error instanceof Error && error.name === "AbortError") return true;
   if (typeof error === "object" && error !== null && "code" in error) {
-    return (error as { code?: unknown }).code === "ABORT_ERR";
+    return error.code === "ABORT_ERR";
   }
   return false;
 }
 
 function isRetryableStreamError(error: unknown): boolean {
   if (isAbortError(error)) return false;
-  if (
-    error instanceof Error &&
-    "status" in error &&
-    typeof (error as { status?: unknown }).status === "number"
-  ) {
+  if (error instanceof Error && "status" in error && typeof error.status === "number") {
     return false;
   }
   return true;
@@ -113,16 +109,9 @@ async function* streamLinesWithXHR(
   const xhr = new XMLHttpRequest();
   let processed = 0;
   let lineBuffer = "";
-  let statusChecked = false;
 
   const pushChunk = (final: boolean) => {
     const text = xhr.responseText ?? "";
-    if (!statusChecked && xhr.readyState >= 2) {
-      statusChecked = true;
-      if (xhr.status !== 200 && xhr.status !== 0) {
-        if (!final) return;
-      }
-    }
     if (xhr.status !== 200 && xhr.status !== 0) return;
     if (text.length > processed) {
       lineBuffer += text.slice(processed);

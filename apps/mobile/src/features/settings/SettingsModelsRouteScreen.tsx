@@ -77,8 +77,7 @@ export function SettingsModelsRouteScreen() {
   const environmentMenu = useSettingsEnvironmentMenu();
   const { selectedTargets } = useSettingsEnvironmentFilter();
   const environmentId = selectedTargets[0]?.environmentId ?? null;
-  const preparedOption = usePreparedConnection(environmentId);
-  const prepared = Option.getOrNull(preparedOption);
+  const prepared = Option.getOrNull(usePreparedConnection(environmentId));
 
   const settingsAtom = fridayModelSettingsAtom(environmentId);
   const settingsResult = useAtomValue(settingsAtom);
@@ -86,8 +85,8 @@ export function SettingsModelsRouteScreen() {
   const settings = AsyncResult.getOrElse(settingsResult, () => null);
   const routing = settings?.routing ?? null;
   const authProviders = settings?.authProviders ?? [];
-  const modelsJson = settings?.modelsJson ?? null;
-  const codexBar = settings?.codexBar ?? null;
+  const modelsJson = settings?.modelsJson;
+  const codexBar = settings?.codexBar;
   const loading = AsyncResult.isInitial(settingsResult);
   const refreshing = settingsResult.waiting && settings !== null;
   const error = fridayLoadFailure(settingsResult, gt("Could not load model settings."));
@@ -382,7 +381,7 @@ export function SettingsModelsRouteScreen() {
               </SettingsSection>
             ) : null}
 
-            {codexBar && codexBar.installed && codexBar.usage.length > 0 ? (
+            {codexBar?.installed && codexBar.usage.length > 0 ? (
               <SettingsSection title={gt("CodexBar usage")}>
                 {codexBar.usage.map((entry) => (
                   <View

@@ -151,19 +151,19 @@ export class ChatStore {
       }
       if (matched) continue;
       const titleIdx = foldText(summary.title).indexOf(needle);
-      if (titleIdx >= 0) {
-        const first = messages.find((m) => m.text.length > 0);
-        hits.push({
-          id: `${summary.id}:${first?.id ?? ""}`,
-          chat: summary.id,
-          message: first?.id ?? "",
-          title: summary.title,
-          excerpt: first
-            ? excerptAround(first.text, null)
-            : excerptAround(summary.title, titleIdx, trimmed.length),
-          updated: summary.updated,
-        });
-      }
+      if (titleIdx < 0) continue;
+      const first = messages.find((m) => m.text.length > 0);
+      const messageId = first?.id ?? "";
+      hits.push({
+        id: `${summary.id}:${messageId}`,
+        chat: summary.id,
+        message: messageId,
+        title: summary.title,
+        excerpt: first
+          ? excerptAround(first.text, null)
+          : excerptAround(summary.title, titleIdx, trimmed.length),
+        updated: summary.updated,
+      });
     }
 
     return hits;

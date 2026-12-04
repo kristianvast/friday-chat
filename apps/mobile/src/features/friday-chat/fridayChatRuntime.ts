@@ -9,14 +9,13 @@ import { ContextClient, ContextTools, PreviewClient } from "./contextClient";
 import { TurnStream } from "./turnStream";
 
 function createFileChatStorage(): ChatStorageAdapter {
-  let folder: Directory | null = null;
+  let dir: Directory;
   try {
-    folder = new Directory(Paths.document, "friday-chats");
-    if (!folder.exists) folder.create({ intermediates: true });
+    dir = new Directory(Paths.document, "friday-chats");
+    if (!dir.exists) dir.create({ intermediates: true });
   } catch {
     return createMemoryChatStorage();
   }
-  const dir = folder;
   return {
     readText: (name) => {
       try {
@@ -75,10 +74,7 @@ let singletonEngine: ChatEngine | null = null;
 let singletonContextClient: ContextClient | null = null;
 
 export function getFridayContextClient(): ContextClient {
-  if (!singletonContextClient) {
-    singletonContextClient = new ContextClient(createFridayChatAccount());
-  }
-  return singletonContextClient;
+  return (singletonContextClient ??= new ContextClient(createFridayChatAccount()));
 }
 
 export function getFridayChatEngine(): ChatEngine {

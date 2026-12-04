@@ -21,18 +21,16 @@ function navigateWhenReady(name: string, params?: Record<string, unknown>): void
   attempt(40);
 }
 
-function handlePendingIntent(): boolean {
+function handlePendingIntent(): void {
   const pending = takePendingFridayIntentAction();
-  if (!pending) return false;
-  if (pending.type === "voice") {
-    navigateWhenReady("FridayVoice");
-    return true;
+  switch (pending?.type) {
+    case "voice":
+      navigateWhenReady("FridayVoice");
+      break;
+    case "ask":
+      navigateWhenReady("FridayChat", { ask: pending.text ?? "" });
+      break;
   }
-  if (pending.type === "ask") {
-    navigateWhenReady("FridayChat", { ask: pending.text ?? "" });
-    return true;
-  }
-  return false;
 }
 
 export function FridayLaunchCoordinator() {

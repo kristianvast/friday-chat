@@ -35,10 +35,6 @@ import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 
 type AddonsTab = "addons" | "packages" | "skills" | "mcp";
 
-function isMcpEnabled(server: FridayMcpServerView): boolean {
-  return server.config.disabled !== true;
-}
-
 function errorMessage(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
 }
@@ -61,28 +57,28 @@ export function SettingsAddonsRouteScreen() {
   const loading = AsyncResult.isInitial(overviewResult);
   const refreshing = overviewResult.waiting && overview !== null;
   const error = fridayLoadFailure(overviewResult, gt("Could not load add-ons."));
-  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [mutating, setMutating] = useState(false);
   const [packageQuery, setPackageQuery] = useState("");
   const [searchResults, setSearchResults] = useState<readonly FridayPiPackageSearchItem[]>([]);
   const [searchingPackages, setSearchingPackages] = useState(false);
 
-  const runMutation = (key: string, fn: () => Promise<unknown>) => {
-    if (busyKey !== null) return;
-    setBusyKey(key);
+  const runMutation = (fn: () => Promise<unknown>) => {
+    if (mutating) return;
+    setMutating(true);
     void fn()
       .then(reload)
       .catch((err: unknown) => {
         Dialog.alert(gt("Update failed"), errorMessage(err, gt("Could not save changes.")));
       })
       .finally(() => {
-        setBusyKey(null);
+        setMutating(false);
       });
   };
 
   const handleToggleAddon = (addon: FridayAddonEntry, enabled: boolean) => {
     if (!prepared) return;
     const tools = createMobileFridayClient(prepared).tools(agent);
-    runMutation(`addon:${addon.id}`, () => tools.toggleAddon({ id: addon.id, enabled }));
+    runMutation(() => tools.toggleAddon({ id: addon.id, enabled }));
   };
 
   const handleToggleSkill = (skill: FridaySkillEntry, enabled: boolean) => {
@@ -90,7 +86,7 @@ export function SettingsAddonsRouteScreen() {
     const source = skill.source;
     if (source === "plugin") return;
     const tools = createMobileFridayClient(prepared).tools(agent);
-    runMutation(`skill:${skill.name}`, () =>
+    runMutation(() =>
       tools.toggleSkill({
         name: skill.name,
         source,
@@ -122,7 +118,7 @@ export function SettingsAddonsRouteScreen() {
   const handleInstallPackage = (packageName: string) => {
     if (!prepared) return;
     const tools = createMobileFridayClient(prepared).tools(agent);
-    runMutation(`install:${packageName}`, () => tools.installPiPackage({ packageName }));
+    runMutation(() => tools.installPiPackage({ packageName }));
   };
 
   const handleRemovePackage = (pkg: FridayPiPackageEntry) => {
@@ -137,7 +133,7 @@ export function SettingsAddonsRouteScreen() {
       confirmText: gt("Remove"),
       destructive: true,
       onConfirm: () => {
-        runMutation(`remove:${pkg.source}`, () => tools.removePiPackage({ source: pkg.source }));
+        runMutation(() => tools.removePiPackage({ source: pkg.source }));
       },
     });
   };
@@ -145,15 +141,13 @@ export function SettingsAddonsRouteScreen() {
   const handleToggleMcp = (server: FridayMcpServerView, enabled: boolean) => {
     if (!prepared) return;
     const tools = createMobileFridayClient(prepared).tools(agent);
-    runMutation(`mcp:${server.name}`, () =>
-      tools.toggleMcpServer({ scope: server.scope, name: server.name, enabled }),
-    );
+    runMutation(() => tools.toggleMcpServer({ scope: server.scope, name: server.name, enabled }));
   };
 
   const handleShareMcp = (server: FridayMcpServerView, shared: boolean) => {
     if (!prepared) return;
     const tools = createMobileFridayClient(prepared).tools(agent);
-    runMutation(`share:${server.name}`, () => tools.shareMcpServer({ name: server.name, shared }));
+    runMutation(() => tools.shareMcpServer({ name: server.name, shared }));
   };
 
   const handleDeleteMcp = (server: FridayMcpServerView) => {
@@ -165,9 +159,7 @@ export function SettingsAddonsRouteScreen() {
       confirmText: gt("Remove"),
       destructive: true,
       onConfirm: () => {
-        runMutation(`delete-mcp:${server.name}`, () =>
-          tools.deleteMcpServer({ scope: server.scope, name: server.name }),
-        );
+        runMutation(() => tools.deleteMcpServer({ scope: server.scope, name: server.name }));
       },
     });
   };
@@ -236,7 +228,7 @@ export function SettingsAddonsRouteScreen() {
                             label={addon.name}
                             subtitle={addon.description}
                             value={addon.enabled}
-                            disabled={!addon.editable || busyKey !== null}
+                            disabled={!addon.editable || mutating}
                             onValueChange={(next) => handleToggleAddon(addon, next)}
                           />
                         ))}
@@ -256,7 +248,7 @@ export function SettingsAddonsRouteScreen() {
                             label={addon.name}
                             subtitle={addon.description}
                             value={addon.enabled}
-                            disabled={!addon.editable || busyKey !== null}
+                            disabled={!addon.editable || mutating}
                             onValueChange={(next) => handleToggleAddon(addon, next)}
                           />
                         ))
@@ -293,7 +285,7 @@ export function SettingsAddonsRouteScreen() {
                             </View>
                             <Pressable
                               accessibilityRole="button"
-                              disabled={busyKey !== null}
+                              disabled={mutating}
                               onPress={() => handleRemovePackage(pkg)}
                               className="rounded-lg bg-subtle px-3 py-1.5 active:opacity-70"
                             >
@@ -342,7 +334,7 @@ export function SettingsAddonsRouteScreen() {
                           </View>
                           <Pressable
                             accessibilityRole="button"
-                            disabled={item.installed || busyKey !== null}
+                            disabled={item.installed || mutating}
                             onPress={() => handleInstallPackage(item.name)}
                             className="rounded-lg bg-subtle px-3 py-1.5 active:opacity-70"
                           >
@@ -371,7 +363,7 @@ export function SettingsAddonsRouteScreen() {
                           label={skill.name}
                           subtitle={skill.source}
                           value={skill.enabled}
-                          disabled={!skill.toggleable || busyKey !== null}
+                          disabled={!skill.toggleable || mutating}
                           onValueChange={(next) => handleToggleSkill(skill, next)}
                         />
                       ))
@@ -396,22 +388,22 @@ export function SettingsAddonsRouteScreen() {
                           <SettingsSwitchRow
                             label={server.name}
                             subtitle={`${server.scope} · ${server.source}`}
-                            value={isMcpEnabled(server)}
-                            disabled={busyKey !== null}
+                            value={server.config.disabled !== true}
+                            disabled={mutating}
                             onValueChange={(next) => handleToggleMcp(server, next)}
                           />
                           {server.scope === "global" ? (
                             <SettingsSwitchRow
                               label={gt("Also in {agent}", { agent: otherAgentLabel })}
                               value={server.shared === true}
-                              disabled={busyKey !== null}
+                              disabled={mutating}
                               onValueChange={(next) => handleShareMcp(server, next)}
                             />
                           ) : null}
                           <View className="flex-row justify-end px-4 pb-2">
                             <Pressable
                               accessibilityRole="button"
-                              disabled={busyKey !== null}
+                              disabled={mutating}
                               onPress={() => handleDeleteMcp(server)}
                               className="rounded-lg bg-subtle px-3 py-1 active:opacity-70"
                             >

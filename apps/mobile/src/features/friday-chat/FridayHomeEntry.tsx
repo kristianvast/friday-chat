@@ -18,18 +18,12 @@ export function FridayHomeEntry() {
     navigate: (name: string, params?: Record<string, unknown>) => void;
   };
 
-  const subtitle = !account.signedIn
-    ? gt("Sign in to Friday Cloud")
-    : chat.summaries[0]?.title
-      ? chat.summaries[0].title
-      : gt("Ask Friday anything");
+  const subtitle = account.signedIn
+    ? chat.summaries[0]?.title || gt("Ask Friday anything")
+    : gt("Sign in to Friday Cloud");
 
   const openFridayChat = () => {
-    if (!account.signedIn) {
-      nav.navigate("SettingsFridayAccount");
-    } else {
-      nav.navigate("FridayChat");
-    }
+    nav.navigate(account.signedIn ? "FridayChat" : "SettingsFridayAccount");
   };
 
   return (
@@ -71,7 +65,7 @@ export function FridayHomeEntry() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={gt("Sign in")}
-            onPress={() => nav.navigate("SettingsFridayAccount")}
+            onPress={openFridayChat}
             className="flex-row items-center gap-1 rounded-full bg-primary px-3 py-1.5 active:opacity-70"
           >
             <Text className="text-xs font-t3-medium text-primary-foreground">{gt("Sign in")}</Text>
