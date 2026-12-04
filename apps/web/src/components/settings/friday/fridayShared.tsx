@@ -101,7 +101,7 @@ export function FridayEmptyRow({
 }
 
 export function openExternalUrl(url: string): void {
-  if (typeof window !== "undefined" && window.desktopBridge) {
+  if (window.desktopBridge) {
     void window.desktopBridge.openExternal(url);
     return;
   }

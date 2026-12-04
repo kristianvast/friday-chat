@@ -238,7 +238,7 @@ export function CodexBarUsageSection({
             ) : (
               <div className="flex flex-wrap gap-1.5">
                 {enabledProviders.map((provider) => (
-                  <Badge key={provider.id} variant="outline" size="default">
+                  <Badge key={provider.id} variant="outline">
                     <span className="font-medium">{provider.id}</span>
                     {provider.source ? (
                       <span className="text-muted-foreground">{provider.source}</span>

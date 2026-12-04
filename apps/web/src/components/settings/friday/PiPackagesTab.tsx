@@ -49,6 +49,19 @@ export function PiPackagesTab({
     setSearching(false);
   };
 
+  const markCatalogInstalled = (name: string, installed: boolean) => {
+    setCatalog((prev) =>
+      prev
+        ? {
+            ...prev,
+            packages: prev.packages.map((item) =>
+              item.name === name ? { ...item, installed } : item,
+            ),
+          }
+        : prev,
+    );
+  };
+
   const installPackage = async (packageName: string) => {
     setBusyKey(`install:${packageName}`);
     try {
@@ -58,16 +71,7 @@ export function PiPackagesTab({
         title: gt("Installed {name}.", { name: packageName }),
         description: gt("Changes apply to new sessions."),
       });
-      setCatalog((prev) =>
-        prev
-          ? {
-              ...prev,
-              packages: prev.packages.map((item) =>
-                item.name === packageName ? { ...item, installed: true } : item,
-              ),
-            }
-          : prev,
-      );
+      markCatalogInstalled(packageName, true);
       onChanged();
     } catch (error) {
       toastManager.add({
@@ -87,16 +91,7 @@ export function PiPackagesTab({
         type: "success",
         title: gt("Removed {name}.", { name: pkg.name }),
       });
-      setCatalog((prev) =>
-        prev
-          ? {
-              ...prev,
-              packages: prev.packages.map((item) =>
-                item.name === pkg.name ? { ...item, installed: false } : item,
-              ),
-            }
-          : prev,
-      );
+      markCatalogInstalled(pkg.name, false);
       onChanged();
     } catch (error) {
       toastManager.add({

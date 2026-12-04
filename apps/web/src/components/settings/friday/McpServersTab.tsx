@@ -26,6 +26,10 @@ function keyNames(value: unknown): string[] {
     : [];
 }
 
+function serverRowKey(server: FridayMcpServerView): string {
+  return `${server.scope}:${server.source}:${server.name}`;
+}
+
 export function McpServersTab({
   servers,
   otherAgentLabel,
@@ -44,16 +48,16 @@ export function McpServersTab({
   const gt = useGT();
   const api = use(FridayToolsApiContext);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const trimmedProjectCwd = projectCwd.trim();
 
   const toggleServer = async (server: FridayMcpServerView, enabled: boolean) => {
-    const rowKey = `${server.scope}:${server.source}:${server.name}`;
-    setBusyKey(rowKey);
+    setBusyKey(serverRowKey(server));
     try {
       await api.toggleMcpServer({
         name: server.name,
         scope: server.scope,
-        ...(server.scope === "project" && projectCwd.trim()
-          ? { projectCwd: projectCwd.trim() }
+        ...(server.scope === "project" && trimmedProjectCwd
+          ? { projectCwd: trimmedProjectCwd }
           : {}),
         enabled,
       });
@@ -75,7 +79,7 @@ export function McpServersTab({
   };
 
   const shareServer = async (server: FridayMcpServerView, shared: boolean) => {
-    setBusyKey(`${server.scope}:${server.source}:${server.name}`);
+    setBusyKey(serverRowKey(server));
     try {
       await api.shareMcpServer({ name: server.name, shared });
       onChanged();
@@ -90,14 +94,13 @@ export function McpServersTab({
   };
 
   const removeServer = async (server: FridayMcpServerView) => {
-    const rowKey = `${server.scope}:${server.source}:${server.name}`;
-    setBusyKey(rowKey);
+    setBusyKey(serverRowKey(server));
     try {
       await api.deleteMcpServer({
         name: server.name,
         scope: server.scope,
-        ...(server.scope === "project" && projectCwd.trim()
-          ? { projectCwd: projectCwd.trim() }
+        ...(server.scope === "project" && trimmedProjectCwd
+          ? { projectCwd: trimmedProjectCwd }
           : {}),
       });
       toastManager.add({
@@ -140,7 +143,7 @@ export function McpServersTab({
             ...keyNames(server.config["env"]),
             ...keyNames(server.config["headers"]),
           ];
-          const rowKey = `${server.scope}:${server.source}:${server.name}`;
+          const rowKey = serverRowKey(server);
           const busy = busyKey === rowKey;
           const editable = server.source !== "claude" && commandOrUrl.length > 0;
           return (

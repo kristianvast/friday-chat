@@ -39,7 +39,7 @@ export function MemoryToolbar({
   readonly onCancelNewNote: () => void;
 }) {
   const gt = useGT();
-  const activeStore = stores.find((item) => item.id === storeId) ?? null;
+  const activeStore = stores.find((item) => item.id === storeId);
 
   return (
     <>

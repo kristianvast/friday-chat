@@ -52,10 +52,9 @@ export function ModelsRoutingPanel() {
     () => fridayApi.getModelRouting(routingReload.forceRefresh),
   );
 
-  const [codexBarReload, setCodexBarReload] = useState({ tick: 0, forceRefresh: false });
-  const [codexBarResult] = useFridayRead(
-    `codexbar:${codexBarReload.tick}:${codexBarReload.forceRefresh}`,
-    () => fridayApi.getCodexBarOverview(codexBarReload.forceRefresh),
+  const [codexBarTick, setCodexBarTick] = useState(0);
+  const [codexBarResult] = useFridayRead(`codexbar:${codexBarTick}`, () =>
+    fridayApi.getCodexBarOverview(codexBarTick > 0),
   );
 
   const [savingRouting, setSavingRouting] = useState(false);
@@ -71,7 +70,7 @@ export function ModelsRoutingPanel() {
 
   const codexBarOverview = AsyncResult.isSuccess(codexBarResult) ? codexBarResult.value : null;
   const loadingCodexBar = codexBarResult.waiting || AsyncResult.isInitial(codexBarResult);
-  const refreshingCodexBar = loadingCodexBar && codexBarReload.forceRefresh;
+  const refreshingCodexBar = loadingCodexBar && codexBarTick > 0;
   const codexBarError = asyncResultError(codexBarResult, gt("Could not load CodexBar usage."));
 
   const reloadRouting = (forceRefresh: boolean) => {
@@ -87,7 +86,6 @@ export function ModelsRoutingPanel() {
     patch: Partial<Omit<FridayModelRouting, "models" | "modelsError" | "resolvedProfiles">>,
     successTitle: string,
   ) => {
-    if (!routing) return;
     setSavingRouting(true);
     try {
       await fridayApi.saveModelRouting(patch);
@@ -208,7 +206,7 @@ export function ModelsRoutingPanel() {
         loading={loadingCodexBar}
         refreshing={refreshingCodexBar}
         error={codexBarError}
-        onRefresh={() => setCodexBarReload((prev) => ({ tick: prev.tick + 1, forceRefresh: true }))}
+        onRefresh={() => setCodexBarTick((tick) => tick + 1)}
       />
     </SettingsPageContainer>
   );

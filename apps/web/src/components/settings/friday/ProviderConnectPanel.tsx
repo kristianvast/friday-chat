@@ -30,6 +30,9 @@ import { Spinner } from "../../ui/spinner";
 import { toastManager } from "../../ui/toast";
 import { errorMessage, openExternalUrl } from "./fridayShared";
 
+type ApiKeyDraft = { readonly apiKey: string; readonly baseUrl: string };
+const EMPTY_DRAFT: ApiKeyDraft = { apiKey: "", baseUrl: "" };
+
 function sessionBadgeVariant(status: FridayOAuthSession["status"]) {
   if (status === "completed") return "success" as const;
   if (status === "failed") return "error" as const;
@@ -48,9 +51,7 @@ export function ProviderConnectPanel({
 }) {
   const gt = useGT();
   const [sessions, setSessions] = useState<Readonly<Record<string, FridayOAuthSession>>>({});
-  const [apiKeyDrafts, setApiKeyDrafts] = useState<
-    Readonly<Record<string, { readonly apiKey: string; readonly baseUrl: string }>>
-  >({});
+  const [apiKeyDrafts, setApiKeyDrafts] = useState<Readonly<Record<string, ApiKeyDraft>>>({});
   const [verifications, setVerifications] = useState<Readonly<Record<string, FridayVerifyResult>>>(
     {},
   );
@@ -68,14 +69,13 @@ export function ProviderConnectPanel({
   }>(() => ({ key: "", atom: Atom.make(() => 0) }));
 
   if (pollState.key !== activeKey) {
-    const ids = activeKey ? activeKey.split(",") : [];
     setPollState({
       key: activeKey,
       atom: Atom.make((get) => {
-        if (ids.length === 0) return 0;
+        if (activeSessionIds.length === 0) return 0;
         let cancelled = false;
         const poll = async () => {
-          for (const sessionId of ids) {
+          for (const sessionId of activeSessionIds) {
             try {
               const latest = await fridayApi.getOAuthSession(sessionId);
               if (cancelled) return;
@@ -108,11 +108,12 @@ export function ProviderConnectPanel({
   }
   useAtomValue(pollState.atom);
 
-  const draft = apiKeyDrafts[provider.id] ?? { apiKey: "", baseUrl: "" };
-  const updateDraft = (patch: Partial<{ readonly apiKey: string; readonly baseUrl: string }>) => {
+  const draft = apiKeyDrafts[provider.id] ?? EMPTY_DRAFT;
+  const busy = busyAction !== null;
+  const updateDraft = (patch: Partial<ApiKeyDraft>) => {
     setApiKeyDrafts((prev) => ({
       ...prev,
-      [provider.id]: { ...(prev[provider.id] ?? { apiKey: "", baseUrl: "" }), ...patch },
+      [provider.id]: { ...(prev[provider.id] ?? EMPTY_DRAFT), ...patch },
     }));
   };
 
@@ -175,12 +176,14 @@ export function ProviderConnectPanel({
   };
 
   const verifyKey = async () => {
+    const apiKey = draft.apiKey.trim();
+    const baseUrl = draft.baseUrl.trim();
     setBusyAction(`verify:${provider.id}`);
     try {
       const result = await fridayApi.verifyApiKey({
         providerId: provider.id,
-        ...(draft.apiKey.trim() ? { apiKey: draft.apiKey.trim() } : {}),
-        ...(draft.baseUrl.trim() ? { baseUrl: draft.baseUrl.trim() } : {}),
+        ...(apiKey ? { apiKey } : {}),
+        ...(baseUrl ? { baseUrl } : {}),
       });
       setVerifications((prev) => ({ ...prev, [provider.id]: result }));
       toastManager.add({
@@ -205,6 +208,7 @@ export function ProviderConnectPanel({
 
   const saveKey = async () => {
     const apiKey = draft.apiKey.trim();
+    const baseUrl = draft.baseUrl.trim();
     if (!apiKey) {
       toastManager.add({ type: "warning", title: gt("Enter an API key before saving.") });
       return;
@@ -214,9 +218,9 @@ export function ProviderConnectPanel({
       await fridayApi.saveApiKey({
         providerId: provider.id,
         apiKey,
-        ...(draft.baseUrl.trim() ? { baseUrl: draft.baseUrl.trim() } : {}),
+        ...(baseUrl ? { baseUrl } : {}),
       });
-      setApiKeyDrafts((prev) => ({ ...prev, [provider.id]: { apiKey: "", baseUrl: "" } }));
+      setApiKeyDrafts((prev) => ({ ...prev, [provider.id]: EMPTY_DRAFT }));
       toastManager.add({
         type: "success",
         title: gt("Saved {provider} API key.", { provider: provider.label }),
@@ -245,7 +249,6 @@ export function ProviderConnectPanel({
   if (provider.authType === "oauth") {
     const session = sessions[provider.id];
     const polling = session?.status === "running";
-    const busy = busyAction !== null;
     const emailLabel = usageHint?.account ?? provider.accountLabel;
     const planLabel = usageHint?.plan;
 
@@ -364,7 +367,6 @@ export function ProviderConnectPanel({
   }
 
   const verifyResult = verifications[provider.id];
-  const busy = busyAction !== null;
 
   return (
     <div className="space-y-2.5 rounded-lg border border-border/50 bg-background/50 p-3">
