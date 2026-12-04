@@ -1783,6 +1783,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return driver === "codex" || driver === "claudeAgent" ? driver : undefined;
   });
 
+  const providerNamesThreads = (providerInstanceId: ProviderInstanceId) =>
+    providerAdapters.get(providerInstanceId).pipe(
+      Effect.flatMap((adapter) => adapter.getCapabilities()),
+      Effect.map((capabilities) => capabilities.threads.namesThreads === true),
+      Effect.orElseSucceed(() => false),
+    );
+
   /** Unsupported goal controls can become new objectives in native providers. */
   const ensureGoalCommandSupported = Effect.fn("Orchestrator.ensureGoalCommandSupported")(
     function* (
@@ -7814,10 +7821,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           (yield* onlyMaintenanceHistory)))
     ) {
       const now = yield* DateTime.now;
+      // A provider that names its sessions sends that name, so none is generated.
+      const generates = !(yield* providerNamesThreads(
+        (command.modelSelection ?? projection.thread.modelSelection).instanceId,
+      ));
       const thread: OrchestrationV2AppThread = {
         ...projection.thread,
         title: command.titleSeed ?? projection.thread.title,
-        titleRegeneration: { requestId: command.commandId, startedAt: now },
+        ...(generates
+          ? { titleRegeneration: { requestId: command.commandId, startedAt: now } }
+          : {}),
         updatedAt: now,
       };
       const event = yield* emit(
@@ -7830,13 +7843,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: thread,
       });
-      yield* Ref.update(effects, (existing) => [
-        ...existing,
-        pendingThreadTitleGenerationEffect(command.commandId, command.threadId, {
-          type: "initial",
-          messageId: command.messageId,
-        }),
-      ]);
+      if (generates)
+        yield* Ref.update(effects, (existing) => [
+          ...existing,
+          pendingThreadTitleGenerationEffect(command.commandId, command.threadId, {
+            type: "initial",
+            messageId: command.messageId,
+          }),
+        ]);
       projection = applyToProjection(projection, event);
     }
     let modelSelection = command.modelSelection ?? projection.thread.modelSelection;

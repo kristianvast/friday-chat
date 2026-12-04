@@ -362,6 +362,8 @@ export const OrchestrationV2ThreadCapabilities = Schema.Struct({
   canForkWhileSourceRunning: Schema.optional(Schema.Boolean),
   canForkFromSubagentThread: Schema.Boolean,
   exposesNativeThreadId: Schema.Boolean,
+  // The provider names its sessions and reports it with `thread_title.updated`, so T3 generates none.
+  namesThreads: Schema.optional(Schema.Boolean),
 });
 export type OrchestrationV2ThreadCapabilities = typeof OrchestrationV2ThreadCapabilities.Type;
 

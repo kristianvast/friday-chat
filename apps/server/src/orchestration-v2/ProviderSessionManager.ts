@@ -429,6 +429,9 @@ function sessionScopedArtifactThreadId(
         : undefined;
     case "runtime_request.updated":
       return event.runtimeRequest.providerTurnId === null ? event.threadId : undefined;
+    // Agents often name a session after its first turn ended.
+    case "thread_title.updated":
+      return event.threadId;
     case "node.updated":
       return event.node.runId === null && event.node.runtimeRequestId !== null
         ? event.node.threadId
@@ -3295,6 +3298,7 @@ export const layerWithOptions = (
                       if (
                         current?.runtime !== entry.runtime ||
                         ((event.type === "provider_thread.updated" ||
+                          event.type === "thread_title.updated" ||
                           (event.type === "turn_item.updated" &&
                             event.turnItem.type === "command_execution")) &&
                           !current.attachedThreadIds.has(threadId))

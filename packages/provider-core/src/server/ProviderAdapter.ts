@@ -131,6 +131,13 @@ export const ProviderAdapterV2Event = Schema.Union([
       Schema.Struct({ id: Schema.String, from: Schema.String, to: Schema.String }),
     ),
   }),
+  /** The provider's own name for the thread's session; a title the user chose stays. */
+  Schema.Struct({
+    type: Schema.Literal("thread_title.updated"),
+    driver: ProviderDriverKind,
+    threadId: ThreadId,
+    title: Schema.String,
+  }),
   Schema.Struct({
     type: Schema.Literal("provider_turn.updated"),
     driver: ProviderDriverKind,

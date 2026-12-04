@@ -18,6 +18,7 @@ export const OMO_CAPABILITIES = OrchestrationV2ProviderCapabilities.make({
     canForkFromTurn: true,
     canForkFromSubagentThread: false,
     exposesNativeThreadId: true,
+    namesThreads: true,
   },
   turns: {
     exposesNativeTurnId: false,

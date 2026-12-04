@@ -5,6 +5,7 @@ import {
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
+  EventId,
   MessageId,
   GitCommandError,
   type ModelSelection,
@@ -2348,6 +2349,54 @@ layer("ProviderEventIngestorV2", (it) => {
       });
       assert.deepEqual(yield* ingest(modelSelection.instanceId, "plan"), []);
       assert.deepEqual(yield* ingest(ProviderInstanceId.make("other-instance"), "default"), []);
+    }),
+  );
+
+  it.effect("titles a thread with the agent's session name until the user renames it", () =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const rootEvent = yield* threadCreatedEvent(now);
+      if (rootEvent.type !== "thread.created") throw new Error("Expected thread fixture");
+      yield* eventSink.write({ events: [rootEvent] });
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId: rootEvent.threadId,
+      });
+      const ingest = (title: string) =>
+        ingestor.ingestNormalized({
+          providerSessionId,
+          providerInstanceId: modelSelection.instanceId,
+          threadId: rootEvent.threadId,
+          event: {
+            type: "thread_title.updated",
+            driver: CODEX_DRIVER,
+            threadId: rootEvent.threadId,
+            title,
+          },
+        });
+      assert.deepEqual(
+        (yield* ingest(" Fix the checkout scroll ")).map((stored) => stored.event.type),
+        ["thread.metadata-updated"],
+      );
+      const named = yield* projectionStore.getThread(rootEvent.threadId);
+      assert.equal(named.title, "Fix the checkout scroll");
+      assert.deepEqual(yield* ingest("Fix the checkout scroll"), []);
+      yield* eventSink.write({
+        events: [
+          {
+            ...rootEvent,
+            id: EventId.make(`${rootEvent.id}:renamed`),
+            type: "thread.metadata-updated",
+            payload: { ...named, title: "Checkout", titleRenamed: true },
+          },
+        ],
+      });
+      assert.deepEqual(yield* ingest("Another name"), []);
+      assert.equal((yield* projectionStore.getThread(rootEvent.threadId)).title, "Checkout");
     }),
   );
 

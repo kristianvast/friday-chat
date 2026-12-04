@@ -239,6 +239,14 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
                 Queue.endUnsafe(queue);
               },
               onEvent(event) {
+                const name = event.type === "session_info_changed" ? string(event.name) : undefined;
+                if (name && boundThread?.appThreadId)
+                  publish({
+                    type: "thread_title.updated",
+                    driver: OMO_PROVIDER,
+                    threadId: boundThread.appThreadId,
+                    title: name,
+                  });
                 if (event.type === "session_lifecycle") {
                   const next = pendingWork(event.lifecycle);
                   // OmO starts its wake run a moment after the work ends; until then the thread is not done.
