@@ -6799,14 +6799,7 @@ it.effect(
         getById: (id) =>
           Effect.succeed(
             id === projectId
-              ? Option.some({
-                  id: projectId,
-                  name: "Release test",
-                  workspaceRoot,
-                  scripts: [],
-                  createdAt: "2026-01-01T00:00:00.000Z",
-                  updatedAt: "2026-01-01T00:00:00.000Z",
-                } as unknown as Project)
+              ? Option.some({ ...makeBrowserAccessProject(projectId), workspaceRoot })
               : Option.none(),
           ),
       });
@@ -6891,7 +6884,6 @@ it.effect(
         );
         assert.equal(sessionRecord?.status, "stopped");
 
-        // Releasing an already-idle session still returns resume info without error.
         const second = yield* manager.releaseForTerminal({ threadId });
         assert.deepEqual(second, {
           sessionFile,
@@ -6899,7 +6891,6 @@ it.effect(
           released: false,
         });
 
-        // A subsequent turn can reopen the same session cleanly.
         yield* manager.open({
           threadId,
           providerSessionId,
@@ -6934,13 +6925,9 @@ it.effect(
       const layerProjectService = Layer.mock(ProjectService.ProjectService)({
         getById: () =>
           Effect.succeedSome({
-            id: projectId,
-            name: "Release refuse test",
+            ...makeBrowserAccessProject(projectId),
             workspaceRoot: "/tmp/workspace-refuse",
-            scripts: [],
-            createdAt: "2026-01-01T00:00:00.000Z",
-            updatedAt: "2026-01-01T00:00:00.000Z",
-          } as unknown as Project),
+          }),
       });
 
       return yield* Effect.gen(function* () {

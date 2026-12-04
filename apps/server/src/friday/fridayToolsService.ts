@@ -99,6 +99,12 @@ function publicMcpConfig(value: unknown) {
   return result;
 }
 
+function parse<A>(schema: z.ZodType<A>, input: unknown, detail: string): A {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) throw new FridayError({ status: 400, detail });
+  return parsed.data;
+}
+
 function servers(config: Record<string, unknown>) {
   if (config["mcpServers"] === undefined) return {};
   if (!isObject(config["mcpServers"]))
@@ -166,26 +172,36 @@ export function createFridayToolsService(paths: FridayPaths) {
   return {
     async getToolsOverview(projectCwd?: string) {
       const root = projectCwd === undefined ? undefined : await projectRoot(projectCwd);
-      const claude = NodePath.join(paths.homeDir, ".claude.json");
-      const pluginRegistry = await readJson(
-        NodePath.join(paths.homeDir, ".claude", "plugins", "installed_plugins.json"),
-      );
       const plain = paths.agent === "casual";
-      const pluginRoots = new Set(
-        plain ? [] : [NodePath.join(paths.repoRoot, ".friday-runtime", "omo", "plugin", "skills")],
-      );
-      for (const installations of plain ? [] : Object.values(object(pluginRegistry["plugins"]))) {
-        if (!Array.isArray(installations)) continue;
-        for (const installation of installations) {
-          const path = object(installation)["installPath"];
-          if (typeof path === "string" && NodePath.isAbsolute(path) && pluginRoots.size < 100)
-            pluginRoots.add(NodePath.join(path, "skills"));
+      const pluginRoots = new Set<string>();
+      if (!plain) {
+        pluginRoots.add(
+          NodePath.join(paths.repoRoot, ".friday-runtime", "omo", "plugin", "skills"),
+        );
+        const pluginRegistry = await readJson(
+          NodePath.join(paths.homeDir, ".claude", "plugins", "installed_plugins.json"),
+        );
+        for (const installations of Object.values(object(pluginRegistry["plugins"]))) {
+          if (!Array.isArray(installations)) continue;
+          for (const installation of installations) {
+            const path = object(installation)["installPath"];
+            if (typeof path === "string" && NodePath.isAbsolute(path) && pluginRoots.size < 100)
+              pluginRoots.add(NodePath.join(path, "skills"));
+          }
         }
       }
       const otherAgentServers = servers(await readJson(paths.otherAgentMcpJsonPath));
       const mcpSources = [
         { path: paths.mcpJsonPath, source: plain ? "casual" : "omo", scope: "global" },
-        ...(plain ? [] : [{ path: claude, source: "claude", scope: "global" }]),
+        ...(plain
+          ? []
+          : [
+              {
+                path: NodePath.join(paths.homeDir, ".claude.json"),
+                source: "claude",
+                scope: "global",
+              },
+            ]),
         ...(root
           ? [{ path: NodePath.join(root, ".mcp.json"), source: "project", scope: "project" }]
           : []),
@@ -249,11 +265,9 @@ export function createFridayToolsService(paths: FridayPaths) {
       };
     },
     async toggleMcpServer(input: z.infer<typeof mcpToggle>) {
-      const parsed = mcpToggle.safeParse(input);
-      if (!parsed.success)
-        throw new FridayError({ status: 400, detail: "Invalid MCP server toggle request." });
-      const { name, scope, enabled } = parsed.data;
-      const path = await target(parsed.data);
+      const parsed = parse(mcpToggle, input, "Invalid MCP server toggle request.");
+      const { name, scope, enabled } = parsed;
+      const path = await target(parsed);
       let updated: Record<string, unknown> = {};
       await updateJson(path, (current) => {
         const existing = servers(current);
@@ -266,10 +280,7 @@ export function createFridayToolsService(paths: FridayPaths) {
       return { name, scope, config: publicMcpConfig(updated) };
     },
     async shareMcpServer(input: z.infer<typeof mcpShare>) {
-      const parsed = mcpShare.safeParse(input);
-      if (!parsed.success)
-        throw new FridayError({ status: 400, detail: "Invalid MCP server share request." });
-      const { name, shared } = parsed.data;
+      const { name, shared } = parse(mcpShare, input, "Invalid MCP server share request.");
       const config = servers(await readJson(paths.mcpJsonPath))[name];
       if (!isObject(config))
         throw new FridayError({ status: 404, detail: "MCP server not found." });
@@ -285,11 +296,9 @@ export function createFridayToolsService(paths: FridayPaths) {
     installPiPackage: piPackages.install,
     removePiPackage: piPackages.remove,
     async upsertMcpServer(input: z.infer<typeof mcpUpsert>) {
-      const parsed = mcpUpsert.safeParse(input);
-      if (!parsed.success)
-        throw new FridayError({ status: 400, detail: "Invalid MCP server configuration." });
-      const { name, config, scope } = parsed.data;
-      const path = await target(parsed.data);
+      const parsed = parse(mcpUpsert, input, "Invalid MCP server configuration.");
+      const { name, config, scope } = parsed;
+      const path = await target(parsed);
       await updateJson(path, (current) => ({
         ...current,
         mcpServers: { ...servers(current), [name]: config },
@@ -297,15 +306,13 @@ export function createFridayToolsService(paths: FridayPaths) {
       return { name, scope, config: publicMcpConfig(config) };
     },
     async deleteMcpServer(input: z.infer<typeof mcpTarget>) {
-      const parsed = mcpTarget.safeParse(input);
-      if (!parsed.success)
-        throw new FridayError({ status: 400, detail: "Invalid MCP server target." });
-      const path = await target(parsed.data);
+      const parsed = parse(mcpTarget, input, "Invalid MCP server target.");
+      const path = await target(parsed);
       await updateJson(path, (current) => {
         const next = { ...servers(current) };
-        if (!Object.hasOwn(next, input.name))
+        if (!Object.hasOwn(next, parsed.name))
           throw new FridayError({ status: 404, detail: "MCP server not found." });
-        delete next[input.name];
+        delete next[parsed.name];
         return { ...current, mcpServers: next };
       });
       return { ok: true };

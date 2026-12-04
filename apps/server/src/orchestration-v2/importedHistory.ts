@@ -146,38 +146,41 @@ export function importedToolCallEvents(input: {
     completedAt: at,
     updatedAt: at,
   };
-  const payload: OrchestrationV2TurnItem =
-    toolCall.toolName === "bash" || toolCall.toolName === "powershell"
-      ? {
-          ...common,
-          type: "command_execution",
-          input:
-            typeof toolCall.input === "object" &&
-            toolCall.input !== null &&
-            typeof (toolCall.input as Record<string, unknown>).command === "string"
-              ? ((toolCall.input as Record<string, unknown>).command as string)
-              : "",
-          ...(toolCall.output ? { output: toolCall.output } : {}),
-          ...(toolCall.exitCode === undefined ? {} : { exitCode: toolCall.exitCode }),
-        }
-      : (toolCall.toolName === "edit" ||
-            toolCall.toolName === "write" ||
-            toolCall.toolName === "apply_patch") &&
-          toolCall.fileName
-        ? {
-            ...common,
-            type: "file_change",
-            fileName: toolCall.fileName,
-            ...(toolCall.diffStr ? { diffStr: toolCall.diffStr } : {}),
-            ...(toolCall.newStr ? { newStr: toolCall.newStr } : {}),
-          }
-        : {
-            ...common,
-            type: "dynamic_tool",
-            toolName: toolCall.toolName,
-            input: toolCall.input,
-            ...(toolCall.output === undefined ? {} : { output: toolCall.output }),
-          };
+  let payload: OrchestrationV2TurnItem;
+  if (toolCall.toolName === "bash" || toolCall.toolName === "powershell") {
+    const command =
+      typeof toolCall.input === "object" && toolCall.input !== null
+        ? (toolCall.input as Record<string, unknown>).command
+        : undefined;
+    payload = {
+      ...common,
+      type: "command_execution",
+      input: typeof command === "string" ? command : "",
+      ...(toolCall.output ? { output: toolCall.output } : {}),
+      ...(toolCall.exitCode === undefined ? {} : { exitCode: toolCall.exitCode }),
+    };
+  } else if (
+    (toolCall.toolName === "edit" ||
+      toolCall.toolName === "write" ||
+      toolCall.toolName === "apply_patch") &&
+    toolCall.fileName
+  ) {
+    payload = {
+      ...common,
+      type: "file_change",
+      fileName: toolCall.fileName,
+      ...(toolCall.diffStr ? { diffStr: toolCall.diffStr } : {}),
+      ...(toolCall.newStr ? { newStr: toolCall.newStr } : {}),
+    };
+  } else {
+    payload = {
+      ...common,
+      type: "dynamic_tool",
+      toolName: toolCall.toolName,
+      input: toolCall.input,
+      ...(toolCall.output === undefined ? {} : { output: toolCall.output }),
+    };
+  }
   return [
     {
       id: EventId.make(turnItemId),
