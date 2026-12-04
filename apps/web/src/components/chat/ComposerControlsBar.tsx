@@ -3,7 +3,6 @@ import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { type AppModelOption } from "../../modelSelection";
 import { useGT, useMessages } from "gt-react";
-import { createPortal } from "react-dom";
 import { ChevronDownIcon, CircleAlertIcon } from "lucide-react";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
 import { ComposerAgentSwitch } from "./ComposerAgentSwitch";
@@ -73,7 +72,6 @@ export function ComposerControlsBar(props: {
   isSendBusy: boolean;
   multipleModelsEnabled: boolean;
   multipleModelSelections: ChatComposerProps["multipleModelSelections"];
-  heroAgentSlot: ChatComposerProps["heroAgentSlot"];
   onMultipleModelSelectionsChange: ChatComposerProps["onMultipleModelSelectionsChange"];
   selectedModelSelection: ModelSelection;
   onProviderModelSelect: ChatComposerProps["onProviderModelSelect"];
@@ -133,7 +131,6 @@ export function ComposerControlsBar(props: {
     onModelPickerOpenChange,
     modelPickerIconClassName,
     getModelDisabledReason,
-    heroAgentSlot,
   } = props;
   const agentSwitch = (
     <ComposerAgentSwitch
@@ -380,12 +377,7 @@ export function ComposerControlsBar(props: {
         />
       </div>
       {!composerControlsCollapsed ? <div className="min-w-0 flex-1" aria-hidden="true" /> : null}
-      {multipleModelSelections === null && heroAgentSlot
-        ? createPortal(agentSwitch, heroAgentSlot)
-        : null}
-      {!composerControlsCollapsed && multipleModelSelections === null && !heroAgentSlot
-        ? agentSwitch
-        : null}
+      {!composerControlsCollapsed && multipleModelSelections === null ? agentSwitch : null}
       {composerModelPicker}
       {effortTrigger}
     </>
