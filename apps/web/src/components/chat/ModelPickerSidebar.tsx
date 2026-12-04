@@ -3,7 +3,7 @@ import { type ProviderInstanceId } from "@t3tools/contracts";
 import { memo, type Dispatch, type SetStateAction, useState } from "react";
 import { msg, T, useMessages } from "gt-react";
 import { LayersIcon, StarIcon } from "lucide-react";
-import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { ProviderInstanceIcon, SubProviderLogo } from "./ProviderInstanceIcon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
 import type { MessageResolver } from "../../i18n/messages";
@@ -29,7 +29,7 @@ export function isSubProviderSelection(
 export interface ModelPickerSubProviderTab {
   readonly selection: ModelPickerSubProviderSelection;
   readonly label: string;
-  readonly badge: string;
+  readonly subProvider: string;
   readonly count: number;
 }
 
@@ -297,12 +297,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
                 aria-label={tab.label}
                 aria-pressed={props.selectedInstanceId === tab.selection}
               >
-                <span
-                  aria-hidden="true"
-                  className="inline-flex size-4 shrink-0 items-center justify-center text-3xs font-semibold tracking-tight"
-                >
-                  {tab.badge}
-                </span>
+                <SubProviderLogo subProvider={tab.subProvider} className="size-3.5" />
                 <span className="min-w-0 flex-1 truncate text-left">{tab.label}</span>
                 <span className="ms-auto shrink-0 text-2xs tabular-nums text-muted-foreground">
                   {tab.count}

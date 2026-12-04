@@ -17,6 +17,8 @@ export const ModelListRow = memo(function ModelListRow(props: {
   slug: string;
   name: string;
   subProvider?: string | undefined;
+  /** The service whose logo the row shows, even when its name is not repeated beside the model. */
+  logoSubProvider?: string | undefined;
   instanceId: ProviderInstanceId;
   driverKind: ProviderDriverKind;
   providerDisplayName: string;
@@ -62,6 +64,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
         accentColor={props.providerAccentColor}
         acpRegistryAgentId={props.acpRegistryAgentId}
         acpRegistryIconUrl={props.acpRegistryIconUrl}
+        subProvider={props.logoSubProvider}
         showBadge={props.showInstanceBadge}
         className="size-4"
         iconClassName="size-4"

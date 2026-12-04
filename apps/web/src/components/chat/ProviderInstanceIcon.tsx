@@ -11,6 +11,7 @@ import {
   AnthropicIcon,
   AntigravityIcon,
   ClaudeAI,
+  GoogleIcon,
   Icon,
   OllamaIcon,
   OpenAI,
@@ -20,6 +21,7 @@ import {
 import { cn } from "~/lib/utils";
 import { providerClients } from "../settings/providerDriverMeta";
 import { ProviderPackageIcon } from "./ProviderPackageIcon";
+import { subProviderBadgeLetters, subProviderDisplayName } from "./modelPickerLanes";
 import {
   AcpRegistryAgentIcon,
   officialAcpRegistryIconUrlForAgentId,
@@ -36,6 +38,36 @@ const PROVIDER_ICON_BY_PROVIDER: Partial<Record<ProviderDriverKind, Icon>> = {
   [ProviderDriverKind.make("openrouter")]: OpenRouterIcon,
   [ProviderDriverKind.make("ollama")]: OllamaIcon,
 };
+
+// Keyed by subProviderDisplayName, so every id of one service shares its logo.
+const SUB_PROVIDER_ICON_BY_NAME: Readonly<Record<string, Icon>> = {
+  Anthropic: AnthropicIcon,
+  OpenAI,
+  Google: GoogleIcon,
+  "Vertex AI Model Garden": GoogleIcon,
+  Ollama: OllamaIcon,
+  "Ollama Cloud": OllamaIcon,
+  OpenRouter: OpenRouterIcon,
+};
+
+/** The logo of the service behind a model of a multi-provider engine, else its letters. */
+export function SubProviderLogo(props: { subProvider: string; className?: string }) {
+  const name = subProviderDisplayName(props.subProvider);
+  const Logo = SUB_PROVIDER_ICON_BY_NAME[name];
+  return Logo ? (
+    <Logo className={cn("size-4 shrink-0", props.className)} aria-hidden />
+  ) : (
+    <span
+      aria-hidden
+      className={cn(
+        "inline-flex size-4 shrink-0 items-center justify-center text-3xs font-semibold tracking-tight",
+        props.className,
+      )}
+    >
+      {subProviderBadgeLetters(name)}
+    </span>
+  );
+}
 
 const PROVIDER_TEXT_COLOR_BY_PROVIDER: Partial<Record<ProviderDriverKind, string>> = {
   [ProviderDriverKind.make("codex")]: "text-black dark:text-white",
@@ -92,6 +124,8 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   accentColor?: string | undefined;
   acpRegistryAgentId?: string | undefined;
   acpRegistryIconUrl?: string | undefined;
+  /** The model's own service; its logo stands in for the engine's. */
+  subProvider?: string | undefined;
   showBadge?: boolean;
   badgeContent?: "initials" | "none";
   size?: "default" | "compact";
@@ -130,7 +164,9 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
       style={accentStyle}
       data-provider-accent-color={accentColor}
     >
-      {isAcpRegistry ? (
+      {props.subProvider ? (
+        <SubProviderLogo subProvider={props.subProvider} className={iconClassName} />
+      ) : isAcpRegistry ? (
         <AcpRegistryAgentIcon
           className={cn("size-5 rounded-none bg-transparent", iconClassName)}
           fallbackClassName="size-full"
@@ -172,7 +208,7 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
           {providerInstanceInitials(props.displayName)}
         </span>
       )}
-      {isCustomEndpoint ? null : props.showBadge ? (
+      {isCustomEndpoint || props.subProvider ? null : props.showBadge ? (
         <span
           className={cn(
             "pointer-events-none absolute right-0 bottom-0 z-10 flex h-3.5 min-w-3.5 items-center justify-center rounded-full border px-0.5 text-4xs font-semibold leading-none shadow-sm",

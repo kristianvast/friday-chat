@@ -36,7 +36,7 @@ import {
   type ModelPickerSubProviderTab,
   isSubProviderSelection,
 } from "./ModelPickerSidebar";
-import { subProviderBadgeLetters, subProviderDisplayName } from "./modelPickerLanes";
+import { subProviderDisplayName } from "./modelPickerLanes";
 import { Kbd } from "../ui/kbd";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
 import { getProviderStatusMessage, hasProviderSetup } from "./ProviderStatusBanner";
@@ -731,11 +731,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     }
     return [...counts]
       .map(([subProvider, count]) => {
-        const label = subProviderDisplayName(subProvider);
         return {
           selection: `sub:${subProvider}` as const,
-          label,
-          badge: subProviderBadgeLetters(label),
+          label: subProviderDisplayName(subProvider),
+          subProvider,
           count,
         };
       })
@@ -1368,6 +1367,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     subProvider={
                       engineInstanceId !== null && !isSearching ? undefined : model.subProvider
                     }
+                    logoSubProvider={model.subProvider}
                     instanceId={model.instanceId}
                     driverKind={model.driverKind}
                     providerDisplayName={model.instanceDisplayName}
