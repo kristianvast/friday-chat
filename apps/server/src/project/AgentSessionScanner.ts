@@ -1204,7 +1204,7 @@ export const make = Effect.gen(function* () {
   const statOption = (target: string) =>
     fileSystem.stat(target).pipe(Effect.asSome, Effect.orElseSucceed(Option.none));
 
-  const transcriptChunkReader = Effect.fn("AgentSessionScanner.transcriptChunkReader")(function* (
+  const transcriptChunkReader = Effect.fnUntraced(function* (
     file: FileSystem.File,
     filePath: string,
   ) {
@@ -1231,7 +1231,7 @@ export const make = Effect.gen(function* () {
     });
   });
 
-  const directoryIdentity = Effect.fn("AgentSessionScanner.directoryIdentity")(function* (
+  const directoryIdentity = Effect.fnUntraced(function* (
     target: string,
     knownStats?: FileSystem.File.Info,
   ) {
@@ -1247,9 +1247,7 @@ export const make = Effect.gen(function* () {
   });
 
   /** Stats a directory that may be offered as a project, or none when it is missing or excluded. */
-  const projectDirectoryStats = Effect.fn("AgentSessionScanner.projectDirectoryStats")(function* (
-    directory: string,
-  ) {
+  const projectDirectoryStats = Effect.fnUntraced(function* (directory: string) {
     if (isExcludedProjectPath(directory)) return Option.none<FileSystem.File.Info>();
     const stats = yield* statOption(directory);
     if (Option.isNone(stats) || stats.value.type !== "Directory") return Option.none();
@@ -1449,7 +1447,23 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  const readCwd = Effect.fn("AgentSessionScanner.readCwd")(function* (
+  // Session folders change every few seconds while agents run; an unchanged file keeps its cwd.
+  const cwdByIdentity = new Map<string, Effect.Success<ReturnType<typeof readCwdFromFile>>>();
+  const readCwd = Effect.fnUntraced(function* (
+    source: AgentSessionSource,
+    transcript: TranscriptCandidate,
+    budget: MetadataReadBudget,
+  ) {
+    const { filePath, size, mtimeMs, device, inode, birthtimeMs } = transcript.identity;
+    const key = [source, filePath, size, mtimeMs, device, inode, birthtimeMs].join("\0");
+    const known = cwdByIdentity.get(key);
+    if (known !== undefined) return known;
+    const cwd = yield* readCwdFromFile(source, transcript, budget);
+    if (!budget.truncated) cwdByIdentity.set(key, cwd);
+    return cwd;
+  });
+
+  const readCwdFromFile = Effect.fnUntraced(function* (
     source: AgentSessionSource,
     transcript: TranscriptCandidate,
     budget: MetadataReadBudget,
@@ -2431,9 +2445,7 @@ export const make = Effect.gen(function* () {
       return path.isAbsolute(expanded) ? [path.resolve(expanded)] : [];
     });
     const directoryProjects = yield* resolveDirectoryProjects(candidateDirectories);
-    const belongsToRoot = Effect.fn("AgentSessionScanner.belongsToRoot")(function* (
-      resolved: string,
-    ) {
+    const belongsToRoot = Effect.fnUntraced(function* (resolved: string) {
       if ((yield* directoryIdentity(resolved)) === rootIdentity) return true;
       if (!directoryProjects.has(resolved)) {
         const project = (yield* resolveDirectoryProjects([resolved])).get(resolved) ?? null;

@@ -1,6 +1,8 @@
 import {
   ProviderThreadId,
   ProviderTurnId,
+  type ChatAttachment,
+  type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2ProviderSession,
@@ -14,7 +16,11 @@ import type * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Adapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+import { ProviderHost } from "@t3tools/provider-core/server/ProviderHost";
+import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/server/attachmentPrompt";
 import type { ProviderAdapterDriver } from "@t3tools/provider-core/server/adapterDriver";
+import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
@@ -26,6 +32,7 @@ import { connectOmo, record, applySelection, string, terminalHoldsSession } from
 
 import { now } from "./turn.ts";
 import { activeTurn } from "./activeTurn.ts";
+import { pendingWork, samePendingWork } from "./background.ts";
 import { history, invalid } from "./history.ts";
 import { presets, sessionLaunch } from "./launch.ts";
 const decodeOmoSettings = Schema.decodeSync(OmoSettings);
@@ -46,7 +53,7 @@ const unsupported = (detail: string) =>
 
 export const OmoAdapterV2Driver: ProviderAdapterDriver<
   OmoSettings,
-  McpProviderSessions | FileSystem.FileSystem | Path.Path
+  McpProviderSessions | FileSystem.FileSystem | Path.Path | ProviderHost
 > = {
   driverKind: OMO_PROVIDER,
   configSchema: OmoSettings,
@@ -63,7 +70,33 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
     );
     const mcp = yield* McpProviderSessions,
       fs = yield* FileSystem.FileSystem,
-      path = yield* Path.Path;
+      path = yield* Path.Path,
+      host = yield* ProviderHost,
+      continuations = yield* ProviderContinuationRequests.ProviderContinuationRequests,
+      runFork = Effect.runForkWith(yield* Effect.context<never>());
+    const promptPayload = Effect.fnUntraced(function* (
+      text: string,
+      attachments: ReadonlyArray<ChatAttachment>,
+    ) {
+      const message = yield* providerMessageTextWithAttachmentPaths({
+        text,
+        attachments,
+        resolveAttachmentPath: host.resolveAttachmentPath,
+        resolveExtractedTextPath: host.resolveExtractedTextPath,
+      });
+      const images: Array<{ type: "image"; data: string; mimeType: string }> = [];
+      for (const attachment of attachments) {
+        const file = host.resolveAttachmentPath(attachment);
+        if (file === null || !attachment.mimeType.startsWith("image/")) continue;
+        const bytes = yield* fs.readFile(file);
+        images.push({
+          type: "image",
+          data: Buffer.from(bytes).toString("base64"),
+          mimeType: imageMimeTypeFromBytes(bytes) ?? attachment.mimeType,
+        });
+      }
+      return { message, ...(images.length ? { images } : {}) };
+    });
     return Adapter.ProviderAdapterV2.of({
       driver: OMO_PROVIDER,
       instanceId,
@@ -121,6 +154,64 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
         let current: ReturnType<typeof activeTurn> | undefined, recent: typeof current;
         let boundThread: OrchestrationV2ProviderThread | undefined;
         let contextWindow: number | undefined;
+        let waitingWork: OrchestrationV2PendingBackgroundTask[] = [];
+        // A run OmO starts itself when a monitor or background job wakes it; held until a continuation run claims it.
+        let wake: { events: Record<string, unknown>[] } | undefined;
+        const publishWaitingWork = () => {
+          if (!boundThread) return;
+          boundThread = { ...boundThread, pendingBackgroundTasks: waitingWork, updatedAt: now() };
+          publish({
+            type: "provider_thread.updated",
+            driver: OMO_PROVIDER,
+            providerThread: boundThread,
+            pendingBackgroundWork: waitingWork.length > 0,
+            ...(current ? {} : { sessionScoped: true }),
+          });
+        };
+        const deliver = (a: NonNullable<typeof current>, event: Record<string, unknown>) => {
+          a.handle(event);
+          if (event.type !== "agent_settled") return;
+          void rpc
+            .request({ type: "get_entries", tail: 1 })
+            .then((data) => {
+              const leaf = string(record(data).leafId);
+              if (current === a && leaf) a.checkpoint(leaf);
+            })
+            .catch(() => undefined)
+            .finally(() => {
+              if (current === a) {
+                a.finish();
+                recent = a;
+                current = undefined;
+              }
+            });
+        };
+        const holdWake = (event: Record<string, unknown>) => {
+          const thread = boundThread;
+          const threadId = thread?.appThreadId;
+          if (!thread || !threadId) return;
+          const held = { events: [event] };
+          wake = held;
+          const drop = () =>
+            Effect.sync(() => {
+              if (wake === held) wake = undefined;
+            });
+          runFork(
+            continuations.offer({
+              threadId,
+              providerThreadId: thread.id,
+              driver: OMO_PROVIDER,
+              detail: null,
+              delivery: "adapter_buffered",
+              dispatchIfCurrent: (dispatch) =>
+                Effect.suspend(() =>
+                  wake === held && !current ? Effect.asSome(dispatch) : Effect.succeedNone,
+                ),
+              clearIfCurrent: drop,
+              onRunEndedWithoutStarting: drop,
+            }),
+          );
+        };
         const rpc = yield* Effect.acquireRelease(
           Effect.sync(() =>
             connectOmo({
@@ -135,9 +226,18 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
                 Queue.endUnsafe(queue);
               },
               onEvent(event) {
+                if (event.type === "session_lifecycle") {
+                  const next = pendingWork(event.lifecycle);
+                  if (!samePendingWork(next, waitingWork)) {
+                    waitingWork = next;
+                    publishWaitingWork();
+                  }
+                }
                 const a = current;
                 if (!a) {
-                  if (event.type === "extension_event") recent?.activity(event);
+                  if (wake) wake.events.push(event);
+                  else if (event.type === "agent_start") holdWake(event);
+                  else if (event.type === "extension_event") recent?.activity(event);
                   else if (
                     event.type === "extension_ui_request" &&
                     string(event.id) &&
@@ -148,23 +248,7 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
                     rpc.respond(String(event.id), { cancelled: true });
                   return;
                 }
-                a.handle(event);
-                if (event.type === "agent_settled") {
-                  void rpc
-                    .request({ type: "get_entries", tail: 1 })
-                    .then((data) => {
-                      const leaf = string(record(data).leafId);
-                      if (current === a && leaf) a.checkpoint(leaf);
-                    })
-                    .catch(() => undefined)
-                    .finally(() => {
-                      if (current === a) {
-                        a.finish();
-                        recent = a;
-                        current = undefined;
-                      }
-                    });
-                }
+                deliver(a, event);
               },
             }),
           ),
@@ -231,6 +315,8 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
           providerSession,
           canResumeAfterRestart: Boolean(nativeId),
           events: Stream.fromQueue(queue),
+          hasPendingBackgroundWork: Effect.sync(() => waitingWork.length > 0 || wake !== undefined),
+          backgroundTasksEndWithProcess: true,
           ensureThread: Effect.fn("OmoAdapter.ensureThread")(function* (thread) {
             if (thread.forceNewNativeThread && input.initialNativeThreadId) {
               return yield* unsupported("Start a separate OmO session for a new native thread");
@@ -269,8 +355,10 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
               : undefined,
           startTurn: Effect.fn("OmoAdapter.startTurn")(function* (turnInput) {
             if (current) return yield* unsupported("An OmO turn is already running");
-            if (turnInput.message.attachments.length > 0)
-              return yield* unsupported("OmO attachments are not supported");
+            const continuation =
+              turnInput.message.createdBy === "agent" &&
+              turnInput.message.creationSource === "provider";
+            if (continuation && !wake) return yield* invalid("OmO has no wake to continue");
             if (turnInput.runtimePolicy.runtimeMode !== input.runtimePolicy.runtimeMode)
               return yield* unsupported("Restart OmO to change its permission preset");
             if (boundThread?.id !== turnInput.providerThread.id)
@@ -287,6 +375,34 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
               completedAt: null,
             };
             const active = activeTurn(turnInput, turn, publish, rpc.respond);
+            const payload = continuation
+              ? undefined
+              : yield* promptPayload(turnInput.message.text, turnInput.message.attachments).pipe(
+                  Effect.mapError(() => invalid("Could not read the attachments")),
+                );
+            const held = wake;
+            if (held) {
+              publish({
+                type: "provider_turn.updated",
+                driver: OMO_PROVIDER,
+                threadId: turnInput.threadId,
+                providerTurn: turn,
+              });
+              wake = undefined;
+              current = active;
+              for (const event of held.events) deliver(active, event);
+              if (!payload) return;
+              // OmO is still running its wake, so the user's message waits behind it.
+              yield* invoke(
+                (signal) =>
+                  rpc.request(
+                    { type: "prompt", ...payload, streamingBehavior: "followUp" },
+                    signal,
+                  ),
+                "OmO did not accept the prompt",
+              );
+              return;
+            }
             current = active;
             yield* invoke(
               (signal) => applySelection(rpc, turnInput.modelSelection, signal),
@@ -323,7 +439,7 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
               providerTurn: turn,
             });
             yield* invoke(
-              (signal) => rpc.request({ type: "prompt", message: turnInput.message.text }, signal),
+              (signal) => rpc.request({ type: "prompt", ...payload }, signal),
               "OmO did not accept the prompt",
             ).pipe(
               Effect.onError(() =>
@@ -337,15 +453,15 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
             );
           }),
           steerTurn: Effect.fnUntraced(function* (i) {
-            if (!current || current.turn.id !== i.providerTurnId || i.message.attachments.length) {
+            if (!current || current.turn.id !== i.providerTurnId) {
               return yield* invalid("Cannot steer this OmO turn");
             }
+            const payload = yield* promptPayload(i.message.text, i.message.attachments).pipe(
+              Effect.mapError(() => invalid("Could not read the attachments")),
+            );
             yield* invoke(
               (s) =>
-                rpc.request(
-                  { type: "steer", message: i.message.text, clientMessageId: i.message.messageId },
-                  s,
-                ),
+                rpc.request({ type: "steer", ...payload, clientMessageId: i.message.messageId }, s),
               "OmO did not accept the steer",
             );
             publish({

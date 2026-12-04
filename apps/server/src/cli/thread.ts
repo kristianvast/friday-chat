@@ -30,6 +30,7 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -43,6 +44,7 @@ import * as Schema from "effect/Schema";
 import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
+import { FetchHttpClient, HttpBody, HttpClient, HttpClientRequest } from "effect/http";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { RpcClient, RpcClientError, RpcSerialization } from "effect/rpc";
 import { Socket } from "effect/socket";
@@ -1222,6 +1224,54 @@ const threadListCommand = Command.make("list", {
   ),
 );
 
+const AttachmentUploadGrant = Schema.Struct({
+  attachmentId: Schema.String,
+  relativeUrl: Schema.String,
+});
+
+const uploadImages = Effect.fn("cli.thread.uploadImages")(function* (
+  tools: ThreadTools,
+  origin: string,
+  files: ReadonlyArray<string>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  return yield* Effect.forEach(files, (file) =>
+    Effect.gen(function* () {
+      const bytes = yield* fs
+        .readFile(yield* expandHomePath(file))
+        .pipe(Effect.mapError(() => new ThreadUsageError({ detail: `Cannot read ${file}.` })));
+      const mimeType = imageMimeTypeFromBytes(bytes);
+      if (!mimeType)
+        return yield* new ThreadUsageError({
+          detail: `${file} is not a PNG, JPEG, GIF or WebP image.`,
+        });
+      const name = path.basename(file);
+      const grant = yield* tools.call(
+        "t3_attachment_prepare_upload",
+        { upload: { type: "image", name, mimeType, sizeBytes: bytes.length } },
+        AttachmentUploadGrant,
+      );
+      const http = yield* HttpClient.HttpClient;
+      yield* HttpClientRequest.post(new URL(grant.relativeUrl, origin)).pipe(
+        HttpClientRequest.setBody(HttpBody.uint8Array(bytes, mimeType)),
+        http.execute,
+        Effect.flatMap((response) =>
+          response.status < 300 ? Effect.void : Effect.fail(`HTTP ${response.status}`),
+        ),
+        Effect.mapError(threadHostFailure(`Upload ${name}`)),
+      );
+      return {
+        type: "image" as const,
+        id: grant.attachmentId,
+        name,
+        mimeType,
+        sizeBytes: bytes.length,
+      };
+    }),
+  ).pipe(Effect.provide(FetchHttpClient.layer));
+});
+
 const threadStartCommand = Command.make("start", {
   ...projectLocationFlags,
   project: Argument.String("project").pipe(
@@ -1262,6 +1312,10 @@ const threadStartCommand = Command.make("start", {
     Flag.withDescription("Branch name for the new worktree."),
     Flag.optional,
   ),
+  image: Flag.String("image").pipe(
+    Flag.withDescription("Attach an image file (PNG, JPEG, GIF or WebP). Repeat for more."),
+    Flag.atLeast(0),
+  ),
   outputSchema: outputSchemaFlag,
   wait: waitFlag,
   json: jsonFlag,
@@ -1280,6 +1334,7 @@ const threadStartCommand = Command.make("start", {
         flags,
         Effect.fn("cli.thread.start")(function* (tools, origin) {
           const project = yield* resolveProject(tools, flags.project);
+          const attachments = yield* uploadImages(tools, origin, flags.image);
           const launch = (selection: typeof modelSelection) =>
             tools.call(
               "t3_thread_launch",
@@ -1288,6 +1343,7 @@ const threadStartCommand = Command.make("start", {
                 title,
                 ...(flags.generateTitle ? { generateTitle: true } : {}),
                 message,
+                ...(attachments.length === 0 ? {} : { attachments }),
                 ...output,
                 ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
                 ...(selection === undefined ? {} : { modelSelection: selection }),

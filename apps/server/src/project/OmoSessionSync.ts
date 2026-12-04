@@ -50,11 +50,19 @@ export const make = Effect.fn("OmoSessionSync.make")(function* (
     return Option.some(project.id);
   });
 
+  // Every import reads all imported threads, so a folder is imported again only after new activity.
+  const importedAt = new Map<string, string | null>();
+
   return Effect.fn("OmoSessionSync.sync")(function* () {
     const { candidates } = yield* scanner.scan;
     for (const candidate of candidates) {
       if (!candidate.sources.includes("omo")) continue;
       if (scratchRoots.some((root) => within(candidate.path, root))) continue;
+      if (
+        importedAt.has(candidate.path) &&
+        importedAt.get(candidate.path) === candidate.lastActiveAt
+      )
+        continue;
       yield* projectFor(candidate).pipe(
         Effect.flatMap(
           Option.match({
@@ -65,7 +73,12 @@ export const make = Effect.fn("OmoSessionSync.make")(function* (
                   { projectId, expectedWorkspaceRoot: candidate.path },
                   { active: true },
                 )
-                .pipe(Effect.asVoid),
+                .pipe(
+                  Effect.tap(() =>
+                    Effect.sync(() => importedAt.set(candidate.path, candidate.lastActiveAt)),
+                  ),
+                  Effect.asVoid,
+                ),
           }),
         ),
         Effect.catchCause((cause) =>

@@ -32,18 +32,19 @@ const candidate = (
   path: string,
   sources: ReadonlyArray<AgentSessionSource>,
   projectId?: string,
+  lastActiveAt = timestamp,
 ): AgentSessionProjectCandidate => ({
   path,
   title: path.split("/").at(-1) ?? path,
   ...(projectId === undefined ? {} : { projectId: ProjectId.make(projectId) }),
   sources,
   threadCount: 1,
-  lastActiveAt: timestamp,
+  lastActiveAt,
   alreadyImported: projectId !== undefined,
 });
 
 it.effect(
-  "adds a project per omo folder, imports it, and skips deleted projects and scratch folders",
+  "adds a project per omo folder, imports it again only after new activity, and skips deleted projects and scratch folders",
   () =>
     Effect.gen(function* () {
       const stored = new Map<string, Project>([
@@ -52,18 +53,19 @@ it.effect(
       ]);
       const created: Array<string> = [];
       const imported: Array<string> = [];
+      let knownActiveAt = timestamp;
       const layer = Layer.mergeAll(
         Layer.mock(AgentSessionScanner.AgentSessionScanner)({
-          scan: Effect.succeed({
+          scan: Effect.sync(() => ({
             candidates: [
-              candidate("/work/known", ["omo"], "known"),
+              candidate("/work/known", ["omo"], "known", knownActiveAt),
               candidate("/work/fresh", ["omo", "codex"]),
               candidate("/work/removed", ["omo"]),
               candidate("/work/codex-only", ["codex"]),
               candidate("/private/tmp/scratch-run", ["omo"]),
             ],
             scannedAt: timestamp,
-          }),
+          })),
         }),
         Layer.mock(AgentSessionImporter.AgentSessionImporter)({
           importRecentAgentThreads: (input, options) =>
@@ -94,10 +96,12 @@ it.effect(
       const sync = yield* OmoSessionSync.make(["/private/tmp/"]).pipe(Effect.provide(layer));
       yield* sync();
       yield* sync();
+      knownActiveAt = "2026-12-02T10:05:00.000Z";
+      yield* sync();
 
       expect(created).toEqual(["/work/fresh"]);
       expect(imported.filter((id) => id === "known")).toHaveLength(2);
-      expect(imported.filter((id) => id === stored.get("/work/fresh")?.id)).toHaveLength(2);
+      expect(imported.filter((id) => id === stored.get("/work/fresh")?.id)).toHaveLength(1);
       expect(imported).not.toContain("removed");
     }),
 );
