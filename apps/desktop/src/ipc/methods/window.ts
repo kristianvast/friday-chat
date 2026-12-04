@@ -420,6 +420,23 @@ export const readMedia = DesktopIpc.makeIpcMethod({
   }),
 });
 
+function systemPermissionCheck(pane: typeof SystemSettingsPaneSchema.Type) {
+  switch (pane) {
+    case "screen-recording":
+      return Effect.succeed(
+        () => Electron.systemPreferences.getMediaAccessStatus("screen") === "granted",
+      );
+    case "accessibility":
+      return Effect.succeed(() => Electron.systemPreferences.isTrustedAccessibilityClient(false));
+    case "microphone":
+      return Effect.succeed(
+        () => Electron.systemPreferences.getMediaAccessStatus("microphone") === "granted",
+      );
+    case "full-disk-access":
+      return safariPermissionCheck;
+  }
+}
+
 export const openSystemSettings = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.OPEN_SYSTEM_SETTINGS_CHANNEL,
   payload: SystemSettingsPaneSchema,
@@ -432,14 +449,7 @@ export const openSystemSettings = DesktopIpc.makeIpcMethod({
     const opened = yield* shell.openSystemSettings(pane);
     if (opened && environment.isPackaged) {
       const permissions = yield* MacPermissions.MacPermissions;
-      const isGranted =
-        pane === "full-disk-access"
-          ? yield* safariPermissionCheck
-          : pane === "screen-recording"
-            ? () => Electron.systemPreferences.getMediaAccessStatus("screen") === "granted"
-            : pane === "accessibility"
-              ? () => Electron.systemPreferences.isTrustedAccessibilityClient(false)
-              : () => Electron.systemPreferences.getMediaAccessStatus("microphone") === "granted";
+      const isGranted = yield* systemPermissionCheck(pane);
       yield* permissions.showHelper(pane, owner, isGranted);
     }
     return opened;
@@ -608,18 +618,8 @@ export const checkSystemPermission = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.window.checkSystemPermission")(function* (pane) {
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     if (environment.platform !== "darwin") return false;
-    switch (pane) {
-      case "screen-recording":
-        return Electron.systemPreferences.getMediaAccessStatus("screen") === "granted";
-      case "accessibility":
-        return Electron.systemPreferences.isTrustedAccessibilityClient(false);
-      case "microphone":
-        return Electron.systemPreferences.getMediaAccessStatus("microphone") === "granted";
-      case "full-disk-access": {
-        const check = yield* safariPermissionCheck;
-        return yield* Effect.promise(check);
-      }
-    }
+    const check = yield* systemPermissionCheck(pane);
+    return yield* Effect.promise(async () => check());
   }),
 });
 

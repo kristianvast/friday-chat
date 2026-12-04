@@ -75,6 +75,9 @@ export const make = Effect.gen(function* () {
   };
 
   const openFridayUpdater = electronShell.openExternal("friday://updates");
+  const openFridayAction: Effect.Effect<DesktopUpdateActionResult> = openFridayUpdater.pipe(
+    Effect.map((opened) => ({ accepted: opened, completed: opened, state })),
+  );
 
   return DesktopUpdates.of({
     getState: Effect.succeed(state),
@@ -87,31 +90,18 @@ export const make = Effect.gen(function* () {
     emitState: Effect.void,
     disabledReason: Effect.succeedNone,
     configure: Ref.set(desktopState.canInstallUpdates, false),
-    setChannel: Effect.fn("DesktopUpdates.setChannel")(function* () {
-      return state;
-    }),
-    check: Effect.fn("DesktopUpdates.check")(function* (_reason) {
+    setChannel: () => Effect.succeed(state).pipe(Effect.withSpan("DesktopUpdates.setChannel")),
+    check: Effect.fn("DesktopUpdates.check")(function* () {
       const opened = yield* openFridayUpdater;
       return {
         checked: opened,
         state: opened ? state : { ...state, message: "Open Friday to check for updates." },
       };
     }),
-    download: Effect.gen(function* () {
-      const opened = yield* openFridayUpdater;
-      return { accepted: opened, completed: opened, state };
-    }),
-    install: Effect.gen(function* () {
-      const opened = yield* openFridayUpdater;
-      return { accepted: opened, completed: opened, state };
-    }),
-    installPrepared: Effect.fn("DesktopUpdates.installPrepared")(function* (_expectedVersion) {
-      const opened = yield* openFridayUpdater;
-      return {
-        accepted: opened,
-        completed: opened,
-        state,
-      };
+    download: openFridayAction,
+    install: openFridayAction,
+    installPrepared: Effect.fn("DesktopUpdates.installPrepared")(function* () {
+      return yield* openFridayAction;
     }),
   });
 });

@@ -1,5 +1,4 @@
 import * as NodePath from "@effect/platform-node/NodePath";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -30,7 +29,6 @@ describe("DesktopUpdates", () => {
       }).pipe(
         Layer.provide(
           Layer.mergeAll(
-            NodeServices.layer,
             NodePath.layerPosix,
             DesktopConfig.layerTest({ T3CODE_HOME: "/tmp/friday-agents-chat-test" }),
           ),
