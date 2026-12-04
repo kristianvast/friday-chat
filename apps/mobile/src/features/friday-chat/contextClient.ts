@@ -27,13 +27,12 @@ export class ContextClient {
   }
 
   async #send(
-    base: string,
     path: string,
     method: "GET" | "POST" | "PUT" | "DELETE" = "GET",
     body?: unknown,
   ): Promise<Response> {
     const token = await this.#account.getIdToken();
-    const url = `${base.replace(/\/+$/, "")}/v1/${path}`;
+    const url = `${this.#account.contextURL.replace(/\/+$/, "")}/v1/context/${path}`;
     const headers: Record<string, string> = {
       Authorization: `Bearer ${token}`,
       ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
@@ -50,7 +49,7 @@ export class ContextClient {
     method: "GET" | "POST" | "PUT" | "DELETE" = "GET",
     body?: unknown,
   ): Promise<string> {
-    const response = await this.#send(this.#account.contextURL, `context/${path}`, method, body);
+    const response = await this.#send(path, method, body);
     const text = await response.text();
     const err = extractHttpError(response.status, text, "Friday's context");
     if (err) throw err;
@@ -91,22 +90,17 @@ export class ContextClient {
     };
     if (base !== null) payload.base = base;
 
-    const response = await this.#send(
-      this.#account.contextURL,
-      `context/chats/${encodeURIComponent(chat.id)}`,
-      "PUT",
-      payload,
-    );
+    const response = await this.#send(`chats/${encodeURIComponent(chat.id)}`, "PUT", payload);
     const text = await response.text();
     if (response.status === 409) {
+      let stored: Record<string, unknown> | undefined;
       try {
         const reply = JSON.parse(text) as { readonly chat?: Record<string, unknown> };
-        if (reply.chat && typeof reply.chat === "object") {
-          throw createChatConflictError(normalizeChat(reply.chat, chat.id));
-        }
+        if (reply.chat && typeof reply.chat === "object") stored = reply.chat;
       } catch (err) {
-        if (err instanceof Error && "isChatConflict" in err) throw err;
+        if (!(err instanceof SyntaxError)) throw err;
       }
+      if (stored) throw createChatConflictError(normalizeChat(stored, chat.id));
     }
     const err = extractHttpError(response.status, text, "Friday's context");
     if (err) throw err;
@@ -191,13 +185,12 @@ export class PreviewClient {
       readonly description?: string;
       readonly image?: string;
     };
-    const filled = (value?: string) => (value && value.length > 0 ? value : undefined);
     return {
-      url: filled(page.url) ?? source.url,
-      title: filled(page.title) ?? source.title,
-      site: filled(page.site) ?? source.site,
-      image: filled(page.image) ?? source.image,
-      snippet: filled(page.description) ?? source.snippet,
+      url: page.url || source.url,
+      title: page.title || source.title,
+      site: page.site || source.site,
+      image: page.image || source.image,
+      snippet: page.description || source.snippet,
     };
   }
 }
@@ -212,7 +205,7 @@ export class ContextTools implements ChatTools {
 
   async declarations(): Promise<ReadonlyArray<Record<string, unknown>>> {
     if (this.#cached.length > 0) return this.#cached;
-    let remoteTools: ReadonlyArray<Record<string, unknown>> = [];
+    let remoteTools: ReadonlyArray<Record<string, unknown>>;
     try {
       remoteTools = await this.#context.tools();
     } catch {
@@ -231,9 +224,10 @@ export class ContextTools implements ChatTools {
         typeof schema?.properties === "object" && schema.properties !== null
           ? (schema.properties as Record<string, Record<string, unknown>>)
           : undefined;
-      if (fields && Object.keys(fields).length > 0) {
+      const entries = fields ? Object.entries(fields) : [];
+      if (entries.length > 0) {
         const properties: Record<string, { type: string; description: string }> = {};
-        for (const [k, v] of Object.entries(fields)) {
+        for (const [k, v] of entries) {
           properties[k] = {
             type: "STRING",
             description: typeof v?.description === "string" ? v.description : "",
@@ -295,7 +289,9 @@ export class ContextTools implements ChatTools {
         if (typeof args.answers_json === "string" && args.answers_json.length > 0) {
           try {
             answers = JSON.parse(args.answers_json) as Record<string, unknown>;
-          } catch {}
+          } catch (err) {
+            if (!(err instanceof SyntaxError)) throw err;
+          }
         }
         await this.#context.replyToEvent(eventId, "ask_friday", answers, text);
         return { status: "ok", message: FRIDAY_TOOL_REPLIES.agentReplySent };

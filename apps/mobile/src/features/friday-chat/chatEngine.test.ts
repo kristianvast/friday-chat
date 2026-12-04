@@ -48,12 +48,22 @@ function chunk(
   return { candidates: [candidate] };
 }
 
+const testAccount: ChatAccount = {
+  gatewayURL: "http://127.0.0.1:8801",
+  contextURL: "http://127.0.0.1:8802",
+  getIdToken: async () => "test-jwt",
+};
+
+function requestUrl(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  return input instanceof URL ? input.href : input.url;
+}
+
 function makeEngine(
   turns: TurnTransport,
   options?: {
     readonly tools?: ChatTools;
     readonly context?: () => ContextClient | null;
-    readonly model?: string;
     readonly initialMode?: "fast" | "thinking";
     readonly flushIntervalMs?: number;
   },
@@ -64,7 +74,6 @@ function makeEngine(
     tools: options?.tools ?? noTools,
     context: options?.context ?? (() => null),
     persona: () => "You are Friday.",
-    model: options?.model,
     initialMode: options?.initialMode ?? "thinking",
     flushIntervalMs: options?.flushIntervalMs ?? 0,
   });
@@ -124,7 +133,6 @@ describe("Friday ChatEngine & TurnStream", () => {
     expect(reply.thoughtSeconds).toBeTypeOf("number");
     expect(reply.queries).toEqual(["capital of norway"]);
     expect(reply.sources.map((s) => s.site)).toEqual(["snl.no", "wikipedia.org"]);
-    expect(reply.sources).toHaveLength(2);
     expect(reply.citations).toEqual([{ text: "Oslo is the capital.", sources: [0, 1] }]);
     expect(reply.actions).toEqual(["Searching the web"]);
     expect(turns.calls[0]!.model).toBe("gemini-4-hydrogen");
@@ -132,14 +140,9 @@ describe("Friday ChatEngine & TurnStream", () => {
 
   it("reattaches TurnStream with ?after=<last id> after a mid-stream drop", async () => {
     const requests: Array<{ readonly url: string; readonly method: string }> = [];
-    const account: ChatAccount = {
-      gatewayURL: "http://127.0.0.1:8801",
-      contextURL: "http://127.0.0.1:8802",
-      getIdToken: async () => "test-jwt",
-    };
 
     const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const url = requestUrl(input);
       const method = init?.method ?? "GET";
       requests.push({ url, method });
 
@@ -161,7 +164,7 @@ describe("Friday ChatEngine & TurnStream", () => {
       ]);
     }) as typeof globalThis.fetch;
 
-    const stream = new TurnStream(account, {
+    const stream = new TurnStream(testAccount, {
       fetchImpl,
       retryDelayMs: () => 1,
     });
@@ -184,13 +187,8 @@ describe("Friday ChatEngine & TurnStream", () => {
 
   it("runs the tool loop for friday_mac_task, create_image, and ask_question", async () => {
     const macTasks: string[] = [];
-    const account: ChatAccount = {
-      gatewayURL: "http://127.0.0.1:8801",
-      contextURL: "http://127.0.0.1:8802",
-      getIdToken: async () => "test-jwt",
-    };
     const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const url = requestUrl(input);
       if (url.endsWith("/v1/context/tool") && (!init?.method || init.method === "GET")) {
         return Response.json({
           tools: [{ name: "friday_today", description: "Read today" }],
@@ -204,7 +202,7 @@ describe("Friday ChatEngine & TurnStream", () => {
       return Response.json({ ok: true });
     }) as typeof globalThis.fetch;
 
-    const contextClient = new ContextClient(account, fetchImpl);
+    const contextClient = new ContextClient(testAccount, fetchImpl);
     const contextTools = new ContextTools(contextClient);
 
     const turns = new ScriptedTurns([
@@ -284,14 +282,9 @@ describe("Friday ChatEngine & TurnStream", () => {
     const putCalls: Array<{ readonly base: number | undefined; readonly messageCount: number }> =
       [];
     const remoteMsg = createMessage("user", "From Mac earlier", { at: 100 });
-    const account: ChatAccount = {
-      gatewayURL: "http://127.0.0.1:8801",
-      contextURL: "http://127.0.0.1:8802",
-      getIdToken: async () => "test-jwt",
-    };
 
     const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const url = requestUrl(input);
       if (url.includes("/v1/context/chats/") && init?.method === "PUT") {
         const body = JSON.parse(String(init.body)) as {
           readonly base?: number;
@@ -315,7 +308,7 @@ describe("Friday ChatEngine & TurnStream", () => {
       return Response.json({ ok: true });
     }) as typeof globalThis.fetch;
 
-    const contextClient = new ContextClient(account, fetchImpl);
+    const contextClient = new ContextClient(testAccount, fetchImpl);
     const turns = new ScriptedTurns([[chunk([{ text: "Phone reply." }])]]);
     const engine = makeEngine(turns, {
       context: () => contextClient,
@@ -397,6 +390,7 @@ describe("Friday ChatEngine & TurnStream", () => {
     );
     expect(clean.sources).toHaveLength(1);
     expect(clean.sources[0]!.title).toBe("Swift 6.1");
+    expect(clean.sources[0]!.image).toBe("https://swift.org/og.png");
     expect(clean.citations).toEqual([{ text: "Swift 6.1 shipped.", sources: [0] }]);
   });
 });

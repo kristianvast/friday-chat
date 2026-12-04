@@ -37,8 +37,6 @@ import {
 import type { ContextClient, PreviewClient } from "./contextClient";
 
 const searchingLabel = () => m(msg("Searching the web"));
-const creatingImageLabel = () => m(msg("Creating image"));
-const askingQuestionLabel = () => m(msg("Waiting for your answer"));
 
 type QuestionResolution =
   | {
@@ -805,7 +803,7 @@ export class ChatEngine {
       for (let round = 0; round < 8; round += 1) {
         const body = this.#buildRequest(contents, declarations, mode);
         const parts: Array<Record<string, unknown>> = [];
-        let grounding: Record<string, unknown> = {};
+        const grounding: Record<string, unknown> = {};
         for await (const chunk of this.#turns.events(
           this.#model ?? chatModelForMode(mode),
           body,
@@ -854,22 +852,18 @@ export class ChatEngine {
             typeof call.args === "object" && call.args !== null
               ? (call.args as Record<string, unknown>)
               : {};
-          const label =
-            name === "create_image"
-              ? creatingImageLabel()
-              : name === "ask_question"
-                ? askingQuestionLabel()
-                : this.#tools.label(name, args);
-          this.#note(label);
           let result: Record<string, unknown>;
           if (name === "create_image") {
+            this.#note(m(msg("Creating image")));
             result = await this.#createImage(
               typeof args.prompt === "string" ? args.prompt : "",
               signal,
             );
           } else if (name === "ask_question") {
+            this.#note(m(msg("Waiting for your answer")));
             result = await this.#askQuestion(args, signal);
           } else {
+            this.#note(this.#tools.label(name, args));
             result = await this.#tools.run(name, args);
           }
           if (signal.aborted) throw Object.assign(new Error("Aborted"), { name: "AbortError" });
@@ -964,17 +958,19 @@ export class ChatEngine {
     if (!latest) return;
     const index = latest.messages.findIndex((m) => m.id === messageID);
     if (index < 0) return;
-    if (JSON.stringify(latest.messages[index]!.sources) !== JSON.stringify(sources)) return;
-    const clean = deduplicatedSourcesAndCitations(resolved, latest.messages[index]!.citations);
+    const target = latest.messages[index]!;
+    const targetSourcesJson = JSON.stringify(target.sources);
+    if (targetSourcesJson !== JSON.stringify(sources)) return;
+    const clean = deduplicatedSourcesAndCitations(resolved, target.citations);
     if (
-      JSON.stringify(clean.sources) === JSON.stringify(latest.messages[index]!.sources) &&
-      JSON.stringify(clean.citations) === JSON.stringify(latest.messages[index]!.citations)
+      JSON.stringify(clean.sources) === targetSourcesJson &&
+      JSON.stringify(clean.citations) === JSON.stringify(target.citations)
     ) {
       return;
     }
     const nextMessages = [...latest.messages];
     nextMessages[index] = mirrorCurrentVersion({
-      ...latest.messages[index]!,
+      ...target,
       sources: clean.sources,
       citations: clean.citations,
     });

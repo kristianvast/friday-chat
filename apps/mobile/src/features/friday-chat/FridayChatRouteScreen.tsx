@@ -1,5 +1,4 @@
 import { KeyboardAwareLegendList } from "@legendapp/list/keyboard";
-import type { LegendListRef } from "@legendapp/list/react-native";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import { Image } from "expo-image";
 import { msg, useGT, useMessages } from "gt-react-native";
@@ -123,14 +122,15 @@ function PendingQuestionCard(props: {
   };
 
   const handleSubmit = () => {
+    const trimmedNote = note.trim();
     const answers: Record<string, ChatQuestionAnswer> = {};
     for (const q of props.pending.questions) {
       answers[q.id] = {
         selected: selected[q.id] ?? [],
-        text: note.trim(),
+        text: trimmedNote,
       };
     }
-    props.onSubmit(answers, note.trim());
+    props.onSubmit(answers, trimmedNote);
   };
 
   return (
@@ -328,7 +328,6 @@ export function FridayChatRouteScreen() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const searchInputRef = useRef<TextInputInstance | null>(null);
-  const listRef = useRef<LegendListRef>(null);
   const handledParamRef = useRef<string | null>(null);
   const compact = useCompactComposerEditor(bodyRole, draft, true);
 
@@ -358,14 +357,13 @@ export function FridayChatRouteScreen() {
       engine.send(askPrompt);
       return;
     }
-    if (
-      (params?.shareText || (params?.shareImages && params.shareImages.length > 0)) &&
-      handledParamRef.current !==
-        `share:${params.shareText ?? ""}:${params.shareImages?.length ?? 0}`
-    ) {
-      handledParamRef.current = `share:${params.shareText ?? ""}:${params.shareImages?.length ?? 0}`;
-      engine.newChat();
-      engine.send(params.shareText ?? "", params.shareImages ?? []);
+    if (params?.shareText || params?.shareImages?.length) {
+      const shareKey = `share:${params.shareText ?? ""}:${params.shareImages?.length ?? 0}`;
+      if (handledParamRef.current !== shareKey) {
+        handledParamRef.current = shareKey;
+        engine.newChat();
+        engine.send(params.shareText ?? "", params.shareImages ?? []);
+      }
     }
   }, [
     account.signedIn,
@@ -384,7 +382,9 @@ export function FridayChatRouteScreen() {
     engine.send(trimmed);
   };
 
-  const searchHits = searchQuery.trim().length > 0 ? engine.search(searchQuery) : [];
+  const hasDraft = draft.trim().length > 0;
+  const hasSearchQuery = searchQuery.trim().length > 0;
+  const searchHits = hasSearchQuery ? engine.search(searchQuery) : [];
 
   return (
     <View className="flex-1 bg-screen">
@@ -462,7 +462,6 @@ export function FridayChatRouteScreen() {
             // oxlint-disable-next-line t3code/require-registered-list-scroll -- NativeScrollView is passed through the iOS-only spread below; the prop rejects undefined.
             <KeyboardAwareLegendList
               {...(Platform.OS === "ios" ? { ScrollViewComponent: NativeScrollView } : {})}
-              ref={listRef}
               data={[...snapshot.chat.messages]}
               keyExtractor={(item) => item.id}
               estimatedItemSize={96}
@@ -494,9 +493,7 @@ export function FridayChatRouteScreen() {
             className="px-3"
             style={{
               paddingBottom:
-                keyboardHeight > 0
-                  ? keyboardHeight + COMPOSER_BOTTOM_GUTTER
-                  : bottomInset + COMPOSER_BOTTOM_GUTTER,
+                (keyboardHeight > 0 ? keyboardHeight : bottomInset) + COMPOSER_BOTTOM_GUTTER,
             }}
           >
             <ComposerSurface
@@ -548,7 +545,7 @@ export function FridayChatRouteScreen() {
                   />
 
                   <View className="flex-row items-center gap-1">
-                    {draft.trim().length === 0 && !snapshot.replying ? (
+                    {!hasDraft && !snapshot.replying ? (
                       <IconButton
                         accessibilityLabel={gt("Voice mode")}
                         icon="mic"
@@ -568,7 +565,7 @@ export function FridayChatRouteScreen() {
                         accessibilityLabel={gt("Send")}
                         icon="arrow.up"
                         variant="primary"
-                        disabled={draft.trim().length === 0}
+                        disabled={!hasDraft}
                         onPress={handleSend}
                       />
                     )}
@@ -600,7 +597,7 @@ export function FridayChatRouteScreen() {
               />
             </View>
             <ScrollView className="flex-1" contentContainerClassName="gap-2 pb-10">
-              {searchQuery.trim().length > 0 ? (
+              {hasSearchQuery ? (
                 searchHits.length === 0 ? (
                   <EmptyState
                     variant="plain"

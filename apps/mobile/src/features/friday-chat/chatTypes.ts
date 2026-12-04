@@ -57,21 +57,16 @@ export interface ChatMessage {
   readonly version: number;
 }
 
-export interface Chat {
-  readonly id: string;
-  readonly title: string;
-  readonly updated: number;
-  readonly messages: ReadonlyArray<ChatMessage>;
-  readonly pinned: boolean;
-  readonly archived: boolean;
-}
-
 export interface ChatSummary {
   readonly id: string;
   readonly title: string;
   readonly updated: number;
   readonly pinned: boolean;
   readonly archived: boolean;
+}
+
+export interface Chat extends ChatSummary {
+  readonly messages: ReadonlyArray<ChatMessage>;
 }
 
 export interface ChatQuestionOption {
@@ -246,12 +241,12 @@ function normalizeMessage(raw: Record<string, unknown>): ChatMessage {
     sources: Array.isArray(raw.sources)
       ? raw.sources
           .filter(
-            (s): s is Record<string, unknown> =>
+            (s): s is Record<string, unknown> & { readonly url: string } =>
               typeof s === "object" && s !== null && typeof s.url === "string",
           )
           .map((s) => ({
-            url: String(s.url),
-            title: typeof s.title === "string" ? s.title : String(s.url),
+            url: s.url,
+            title: typeof s.title === "string" ? s.title : s.url,
             site: typeof s.site === "string" ? s.site : "",
             image: typeof s.image === "string" ? s.image : undefined,
             snippet: typeof s.snippet === "string" ? s.snippet : undefined,
@@ -260,11 +255,11 @@ function normalizeMessage(raw: Record<string, unknown>): ChatMessage {
     citations: Array.isArray(raw.citations)
       ? raw.citations
           .filter(
-            (c): c is Record<string, unknown> =>
+            (c): c is Record<string, unknown> & { readonly text: string } =>
               typeof c === "object" && c !== null && typeof c.text === "string",
           )
           .map((c) => ({
-            text: String(c.text),
+            text: c.text,
             sources: Array.isArray(c.sources)
               ? c.sources.filter((n): n is number => typeof n === "number")
               : [],
@@ -273,12 +268,12 @@ function normalizeMessage(raw: Record<string, unknown>): ChatMessage {
     files: Array.isArray(raw.files)
       ? raw.files
           .filter(
-            (f): f is Record<string, unknown> =>
+            (f): f is Record<string, unknown> & { readonly name: string } =>
               typeof f === "object" && f !== null && typeof f.name === "string",
           )
           .map((f) => ({
             id: typeof f.id === "string" ? f.id : createUuid(),
-            name: String(f.name),
+            name: f.name,
             mime: typeof f.mime === "string" ? f.mime : "application/octet-stream",
             size: typeof f.size === "number" ? f.size : 0,
             data: typeof f.data === "string" ? f.data : "",
@@ -323,7 +318,7 @@ export function keepingImagesOf(remote: Chat, local: Chat | null): Chat {
   };
 }
 
-export function normalizedSourceURLKey(url: string): string {
+function normalizedSourceURLKey(url: string): string {
   const trimmed = url.trim();
   try {
     const parsed = new URL(trimmed);
@@ -373,10 +368,9 @@ export function deduplicatedSourcesAndCitations(
           source.title !== source.site
             ? source.title
             : cur.title,
-        site: cur.site.length === 0 && source.site.length > 0 ? source.site : cur.site,
-        image: cur.image ?? (source.image && source.image.length > 0 ? source.image : undefined),
-        snippet:
-          cur.snippet ?? (source.snippet && source.snippet.length > 0 ? source.snippet : undefined),
+        site: cur.site || source.site,
+        image: cur.image ?? (source.image || undefined),
+        snippet: cur.snippet ?? (source.snippet || undefined),
       };
     } else {
       const nextIndex = deduped.length;
