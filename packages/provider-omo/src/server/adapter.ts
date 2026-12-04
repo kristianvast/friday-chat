@@ -228,7 +228,14 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
               onEvent(event) {
                 if (event.type === "session_lifecycle") {
                   const next = pendingWork(event.lifecycle);
-                  if (!samePendingWork(next, waitingWork)) {
+                  // OmO starts its wake run a moment after the work ends; until then the thread is not done.
+                  const waking =
+                    next.length === 0 &&
+                    waitingWork.length > 0 &&
+                    !current &&
+                    !wake &&
+                    record(event.lifecycle).state !== "done";
+                  if (!waking && !samePendingWork(next, waitingWork)) {
                     waitingWork = next;
                     publishWaitingWork();
                   }
