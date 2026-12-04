@@ -208,10 +208,6 @@ class ActiveTunnel {
     });
   }
 
-  get closed(): boolean {
-    return this.#closed;
-  }
-
   close(): void {
     this.#channel.close();
   }
@@ -224,23 +220,21 @@ class ActiveTunnel {
     signal?: AbortSignal | null,
   ): Promise<Response> {
     if (this.#closed) return Promise.reject(new Error("Friday Cloud relay is closed."));
+    if (signal?.aborted) return Promise.reject(new Error("Request aborted."));
     const id = this.#nextId++;
     return new Promise<Response>((resolve, reject) => {
       const cleanupAbort = () => signal?.removeEventListener("abort", onAbort);
-      const onAbort = () => {
-        const entry = this.#httpPending.get(id);
-        if (!entry) return;
-        this.#httpPending.delete(id);
-        clearTimeout(entry.timer);
-        reject(new Error("Request aborted."));
-      };
-      const timer = setTimeout(() => {
-        const entry = this.#httpPending.get(id);
-        if (!entry) return;
-        this.#httpPending.delete(id);
+      const fail = (error: Error) => {
+        if (!this.#httpPending.delete(id)) return;
+        clearTimeout(timer);
         cleanupAbort();
-        reject(new Error("Friday Cloud request timed out."));
-      }, HTTP_TIMEOUT_MS);
+        reject(error);
+      };
+      const onAbort = () => fail(new Error("Request aborted."));
+      const timer = setTimeout(
+        () => fail(new Error("Friday Cloud request timed out.")),
+        HTTP_TIMEOUT_MS,
+      );
 
       this.#httpPending.set(id, {
         resolve: (res) => {
@@ -253,22 +247,12 @@ class ActiveTunnel {
         },
         timer,
       });
-
-      if (signal) {
-        if (signal.aborted) {
-          onAbort();
-          return;
-        }
-        signal.addEventListener("abort", onAbort, { once: true });
-      }
+      signal?.addEventListener("abort", onAbort, { once: true });
 
       try {
         this.#channel.send({ t: "http_req", id, method, path, headers }, body);
       } catch (error) {
-        this.#httpPending.delete(id);
-        clearTimeout(timer);
-        cleanupAbort();
-        reject(error instanceof Error ? error : new Error(String(error)));
+        fail(error instanceof Error ? error : new Error(String(error)));
       }
     });
   }
@@ -429,8 +413,14 @@ export function createFridayRelayTransport(options: CreateFridayRelayTransportOp
   }
 
   const relayFetch = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const rawUrl =
-      typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    let rawUrl: string;
+    if (typeof input === "string") {
+      rawUrl = input;
+    } else if (input instanceof URL) {
+      rawUrl = input.href;
+    } else {
+      rawUrl = input.url;
+    }
     const mac = relayMacFromUrl(rawUrl);
     if (mac === null) return baseFetch(input, init);
     const url = new URL(rawUrl);
@@ -448,14 +438,12 @@ export function createFridayRelayTransport(options: CreateFridayRelayTransportOp
     (url, socketOptions) => {
       const mac = relayMacFromUrl(url);
       if (mac === null) return base(url, socketOptions);
-      const protocols =
-        socketOptions === undefined
-          ? []
-          : typeof socketOptions === "string"
-            ? [socketOptions]
-            : Array.isArray(socketOptions)
-              ? socketOptions
-              : [];
+      let protocols: ReadonlyArray<string> = [];
+      if (typeof socketOptions === "string") {
+        protocols = [socketOptions];
+      } else if (Array.isArray(socketOptions)) {
+        protocols = socketOptions;
+      }
       return new RelayVirtualWebSocket(url, protocols, () => connectTunnel(mac));
     };
 

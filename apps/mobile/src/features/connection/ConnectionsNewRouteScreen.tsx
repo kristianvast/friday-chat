@@ -175,8 +175,7 @@ function PairingForm({
     setScannerLocked(true);
 
     try {
-      const cloudPairing = parseFridayCloudPairingUri(data);
-      if (cloudPairing !== null) {
+      if (parseFridayCloudPairingUri(data) !== null) {
         setMode("cloud");
         setCloudInput(data.trim());
         setScanComplete(true);
@@ -257,6 +256,26 @@ function PairingForm({
       }
     }
   };
+
+  let helperText: string;
+  if (mode === "cloud") {
+    helperText = hasFridayCloudTokenProvider()
+      ? gt(
+          "End-to-end encrypted through Friday Cloud. Turn on Friday Cloud access in Settings → Remote access on your Mac and scan its QR code.",
+        )
+      : gt(
+          "End-to-end encrypted through Friday Cloud. Sign in to Friday Cloud first, then scan the pairing QR from Settings → Remote access on your Mac.",
+        );
+  } else if (linked) {
+    helperText = gt(
+      "Create a pairing code on {environment}, in its Settings → Sharing & access or with `t3 auth pairing create`, and enter it here.",
+      { environment: linked.label },
+    );
+  } else {
+    helperText = gt(
+      "For machines on your local network or tailnet. The machine keeps its own provider credentials.",
+    );
+  }
 
   return (
     <SettingsScreen
@@ -391,23 +410,7 @@ function PairingForm({
                 pairingConnectionError ? "text-danger-foreground" : "text-foreground-muted",
               )}
             >
-              {pairingConnectionError ??
-                (mode === "cloud"
-                  ? hasFridayCloudTokenProvider()
-                    ? gt(
-                        "End-to-end encrypted through Friday Cloud. Turn on Friday Cloud access in Settings → Remote access on your Mac and scan its QR code.",
-                      )
-                    : gt(
-                        "End-to-end encrypted through Friday Cloud. Sign in to Friday Cloud first, then scan the pairing QR from Settings → Remote access on your Mac.",
-                      )
-                  : linked
-                    ? gt(
-                        "Create a pairing code on {environment}, in its Settings → Sharing & access or with `t3 auth pairing create`, and enter it here.",
-                        { environment: linked.label },
-                      )
-                    : gt(
-                        "For machines on your local network or tailnet. The machine keeps its own provider credentials.",
-                      ))}
+              {pairingConnectionError ?? helperText}
             </Text>
           </View>
         </View>

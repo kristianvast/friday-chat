@@ -16,9 +16,9 @@ let requested = false;
 async function getOrCreateDeviceId(): Promise<string> {
   if (cachedDeviceId) return cachedDeviceId;
   try {
-    const existing = await SecureStore.getItemAsync(PUSH_DEVICE_ID_KEY);
-    if (existing && existing.trim().length > 0) {
-      cachedDeviceId = existing.trim();
+    const existing = (await SecureStore.getItemAsync(PUSH_DEVICE_ID_KEY))?.trim();
+    if (existing) {
+      cachedDeviceId = existing;
       return cachedDeviceId;
     }
   } catch {}
@@ -69,7 +69,7 @@ export async function syncFridayPushRegistration(requestPermission = false): Pro
     }
     if (!perms.granted) return false;
     const token = await Notifications.getDevicePushTokenAsync();
-    if (token.type === "ios" && typeof token.data === "string" && token.data.length > 0) {
+    if (token.type === "ios" && typeof token.data === "string") {
       return await registerFridayPushToken(token.data);
     }
   } catch {}
@@ -80,21 +80,25 @@ export function startFridayPushListeners(onEventOpen?: (eventId: string) => void
   if (Platform.OS !== "ios") return () => {};
   tokenSub?.remove();
   tokenSub = Notifications.addPushTokenListener((token) => {
-    if (token.type === "ios" && typeof token.data === "string" && token.data.length > 0) {
+    if (token.type === "ios" && typeof token.data === "string") {
       void registerFridayPushToken(token.data);
     }
   });
   responseSub?.remove();
-  responseSub = Notifications.addNotificationResponseReceivedListener((response) => {
-    const data = response.notification.request.content.data as Record<string, unknown> | undefined;
-    const eventId =
-      (typeof data?.eventId === "string" && data.eventId) ||
-      (typeof data?.event_id === "string" && data.event_id) ||
-      null;
-    if (eventId && onEventOpen) {
-      onEventOpen(eventId);
-    }
-  });
+  responseSub = onEventOpen
+    ? Notifications.addNotificationResponseReceivedListener((response) => {
+        const data = response.notification.request.content.data as
+          | Record<string, unknown>
+          | undefined;
+        const eventId =
+          (typeof data?.eventId === "string" && data.eventId) ||
+          (typeof data?.event_id === "string" && data.event_id) ||
+          null;
+        if (eventId) {
+          onEventOpen(eventId);
+        }
+      })
+    : null;
   return () => {
     tokenSub?.remove();
     tokenSub = null;

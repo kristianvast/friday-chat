@@ -52,15 +52,18 @@ export function mapContextFailure(error: unknown): ContextFailure {
 export async function fetchTodayItems(): Promise<ReadonlyArray<TodayItem>> {
   const reply = await getFridayContextClient().tool("friday_today");
   const rows = Array.isArray(reply.today) ? reply.today : [];
-  const items: TodayItem[] = [];
+  const open: TodayItem[] = [];
+  const done: TodayItem[] = [];
   for (let idx = 0; idx < rows.length; idx += 1) {
     const row = rows[idx] as Record<string, unknown> | undefined;
     const text = typeof row?.text === "string" ? row.text.trim() : "";
     if (!text) continue;
     const id = typeof row?.id === "string" && row.id.length > 0 ? row.id : `${idx}-${text}`;
-    items.push({ id, text, done: row?.done === true });
+    const item = { id, text, done: row?.done === true };
+    if (item.done) done.push(item);
+    else open.push(item);
   }
-  return [...items.filter((i) => !i.done), ...items.filter((i) => i.done)];
+  return [...open, ...done];
 }
 
 export async function fetchCoreMemory(): Promise<string> {
@@ -69,9 +72,8 @@ export async function fetchCoreMemory(): Promise<string> {
 }
 
 export async function recallMemoryNotes(query: string): Promise<ReadonlyArray<MemoryNote>> {
-  const trimmed = query.trim();
   const reply = await getFridayContextClient().tool("friday_recall", {
-    query: trimmed.length > 0 ? trimmed : "*",
+    query: query.trim() || "*",
     scope: "memory",
   });
   const rows = Array.isArray(reply.memories) ? reply.memories : [];
@@ -80,20 +82,12 @@ export async function recallMemoryNotes(query: string): Promise<ReadonlyArray<Me
     const row = rows[idx] as Record<string, unknown> | undefined;
     const text = typeof row?.text === "string" ? row.text.trim() : "";
     if (!text) continue;
-    const id =
-      typeof row?.id === "string" && row.id.length > 0
-        ? row.id
-        : typeof row?.id === "number"
-          ? String(row.id)
-          : `${idx}-${text}`;
-    const rawKind = typeof row?.kind === "string" ? row.kind.trim() : "";
+    let id = `${idx}-${text}`;
+    if (typeof row?.id === "string" && row.id.length > 0) id = row.id;
+    else if (typeof row?.id === "number") id = String(row.id);
+    const kind = (typeof row?.kind === "string" ? row.kind.trim() : "") || "fact";
     const title = typeof row?.title === "string" ? row.title.trim() : "";
-    notes.push({
-      id,
-      kind: rawKind || "fact",
-      title,
-      text,
-    });
+    notes.push({ id, kind, title, text });
   }
   return notes;
 }

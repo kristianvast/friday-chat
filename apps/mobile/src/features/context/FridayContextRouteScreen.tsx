@@ -20,6 +20,7 @@ import { Toolbar } from "../../components/ui/Toolbar";
 import { tryOpenWebLink } from "../../lib/openExternalUrl";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
+import { useDebouncedValue } from "../../state/queries";
 import { useFridayCloudAccount } from "../cloud/fridayCloudAccount";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import {
@@ -197,9 +198,8 @@ function MemoriesTab(props: {
   const gt = useGT();
   const markdownStyles = useMarkdownPreviewStyles();
   const searchRef = useRef<TextInputInstance | null>(null);
-  const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [search, setSearch] = useState("");
-  const [query, setQuery] = useState("");
+  const query = useDebouncedValue(search.trim(), SEARCH_DEBOUNCE_MS);
   const coreResult = useAtomValue(coreMemoryAtom);
   const notesResult = useAtomValue(memoryNotesAtom(query));
   const refreshCore = useAtomRefresh(coreMemoryAtom);
@@ -210,12 +210,6 @@ function MemoriesTab(props: {
   const refresh = () => {
     refreshCore();
     refreshNotes();
-  };
-
-  const handleSearch = (text: string) => {
-    setSearch(text);
-    if (debounce.current) clearTimeout(debounce.current);
-    debounce.current = setTimeout(() => setQuery(text.trim()), SEARCH_DEBOUNCE_MS);
   };
 
   return (
@@ -231,7 +225,7 @@ function MemoriesTab(props: {
         clearAccessibilityLabel={gt("Clear search")}
         placeholder={gt("Search memories")}
         value={search}
-        onChangeText={handleSearch}
+        onChangeText={setSearch}
       />
 
       {props.savedNotice ? (
@@ -545,11 +539,7 @@ export function FridayContextRouteScreen() {
             title={gt("Sign in to Friday Cloud")}
             detail={gt("Sign in to view your Today list, memories, people, and daily summaries.")}
             actionLabel={gt("Sign in")}
-            onAction={() =>
-              (navigation as unknown as { navigate: (name: string) => void }).navigate(
-                "SettingsFridayAccount",
-              )
-            }
+            onAction={() => navigation.navigate("SettingsFridayAccount")}
           />
         </View>
       ) : tab === "today" ? (
