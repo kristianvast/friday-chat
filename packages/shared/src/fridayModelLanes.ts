@@ -121,9 +121,7 @@ function formatLaneModelShortName(raw: string): string {
     return rest ? `GPT-${version} ${rest}` : `GPT-${version}`;
   }
 
-  if (trimmed.includes(" ")) {
-    return trimmed;
-  }
+  if (trimmed.includes(" ")) return trimmed;
 
   return trimmed
     .split("-")
@@ -141,7 +139,7 @@ function findAvailableOption(
   modelId: string,
   preferredProviders?: readonly string[],
 ): LaneModelOption | undefined {
-  if (!options || options.length === 0) return undefined;
+  if (!options) return undefined;
   if (preferredProviders) {
     for (const provider of preferredProviders) {
       const exact = options.find((opt) => opt.slug === `${provider}/${modelId}`);

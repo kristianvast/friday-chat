@@ -331,7 +331,7 @@ export function encryptedChannel(
   socket.onclose = () => {
     clearTimeout(timer);
     cipher?.wipe();
-    if (!closed) closed = true;
+    closed = true;
     options.closed();
   };
   return {
