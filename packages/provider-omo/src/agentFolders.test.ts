@@ -36,7 +36,7 @@ it("gives Casual its own folder on OmO's sign-ins and leaves the user's files al
     await NodeFSP.writeFile(NodePath.join(shared, "auth.json"), "{}");
     await NodeFSP.writeFile(
       NodePath.join(shared, "settings.json"),
-      JSON.stringify({ defaultModel: "sonnet", terminal: {} }),
+      JSON.stringify({ defaultModel: "sonnet", retry: { maxRetries: 2 }, terminal: {} }),
     );
 
     ensureAgentFolders(homeDir);
@@ -61,6 +61,7 @@ it("gives Casual its own folder on OmO's sign-ins and leaves the user's files al
       await NodeFSP.readFile(NodePath.join(casual, "settings.json"), "utf8"),
     );
     expect(settings.defaultModel).toBe("sonnet");
+    expect(settings.retry).toEqual({ maxRetries: 2 });
     expect(settings.terminal).toBeUndefined();
     expect(settings.disabledBuiltinExtensions).toContain("rules");
     expect(await NodeFSP.readlink(NodePath.join(homeDir, ".friday", "agents", "complex"))).toBe(

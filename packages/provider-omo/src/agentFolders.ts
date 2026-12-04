@@ -64,7 +64,7 @@ function sharedDefaults(sharedDir: string): Record<string, unknown> {
     if (typeof shared !== "object" || shared === null) return {};
     return Object.fromEntries(
       Object.entries(shared).filter(([key]) =>
-        ["defaultProvider", "defaultModel", "defaultThinkingLevel"].includes(key),
+        ["defaultProvider", "defaultModel", "defaultThinkingLevel", "retry"].includes(key),
       ),
     );
   } catch (error) {
