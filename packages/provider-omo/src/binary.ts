@@ -6,7 +6,7 @@ import * as NodeURL from "node:url";
 
 export const OMO_REPO_ROOT = NodeURL.fileURLToPath(new URL("../../../", import.meta.url));
 
-export const OMO_PLAIN_ENV = "FRIDAY_ENGINE_PLAIN";
+const OMO_PLAIN_ENV = "FRIDAY_ENGINE_PLAIN";
 
 export function withOmoAgentDirectory(
   env: NodeJS.ProcessEnv,

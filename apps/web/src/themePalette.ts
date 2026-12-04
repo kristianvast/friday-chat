@@ -1412,7 +1412,6 @@ function createNeutralAccentColors(
 
 const FRIDAY_THEME = {
   id: FRIDAY_THEME_ID,
-  // oxlint-disable-next-line t3code/no-untranslated-copy -- built-in theme preset name stays English
   label: "Friday",
   appearance: "light",
   colors: FRIDAY_LIGHT_THEME_COLORS,

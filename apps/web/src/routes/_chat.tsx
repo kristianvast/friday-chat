@@ -31,7 +31,7 @@ function ChatRouteLayout() {
 }
 
 export const Route = createFileRoute("/_chat")({
-  beforeLoad: async ({ location }) => {
+  beforeLoad: ({ location }) => {
     return { appModalPage: isAppModalPage(location.pathname) };
   },
   component: ChatRouteLayout,
