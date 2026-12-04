@@ -8,7 +8,7 @@ import {
   listBundledSkills,
   OMO_ADDON_DEFINITIONS,
 } from "./fridayAddonCatalog.ts";
-import { FridayError, isObject, readJson, updateJson } from "./fridayFiles.ts";
+import { FridayError, object, readJson, updateJson } from "./fridayFiles.ts";
 import type { FridayPaths } from "./fridayPaths.ts";
 
 const FORMAT_MODES = ["off", "best-effort", "required"] as const;
@@ -68,28 +68,33 @@ export function createAddonPreferences(paths: FridayPaths) {
   const settingsJsoncPath = `${paths.agentSettingsPath}c`;
   const omoAddons = paths.agent === "casual" ? [] : OMO_ADDON_DEFINITIONS;
 
-  async function readConfigState(): Promise<AddonConfigState> {
-    const [omoConfigReadOnly, agentSettingsReadOnly] = await Promise.all([
-      fileExists(omoJsoncPath),
-      fileExists(settingsJsoncPath),
-    ]);
-    return {
-      omoConfigPath: paths.omoConfigPath,
-      omoConfigReadOnly,
-      agentSettingsPath: paths.agentSettingsPath,
-      agentSettingsReadOnly,
-    };
+  async function assertWritable(target: "omo" | "settings") {
+    const [jsoncPath, detail] =
+      target === "omo"
+        ? [omoJsoncPath, "Edit ~/.omo/omo.jsonc directly; it takes precedence over omo.json."]
+        : [
+            settingsJsoncPath,
+            "Edit agent settings.jsonc directly; it takes precedence over settings.json.",
+          ];
+    if (await fileExists(jsoncPath)) throw new FridayError({ status: 409, detail });
   }
 
   return {
     listBundledSkills: async () => (paths.agent === "casual" ? [] : listBundledSkills(paths)),
 
     async readState() {
-      const [configState, rawOmo, rawSettings] = await Promise.all([
-        readConfigState(),
+      const [omoConfigReadOnly, agentSettingsReadOnly, rawOmo, rawSettings] = await Promise.all([
+        fileExists(omoJsoncPath),
+        fileExists(settingsJsoncPath),
         readJson(paths.omoConfigPath),
         readJson(paths.agentSettingsPath),
       ]);
+      const configState: AddonConfigState = {
+        omoConfigPath: paths.omoConfigPath,
+        omoConfigReadOnly,
+        agentSettingsPath: paths.agentSettingsPath,
+        agentSettingsReadOnly,
+      };
       const omo = omoPreferencesSchema.parse(rawOmo);
       const settings = agentSettingsSchema.parse(rawSettings);
       const disabledBuiltins = new Set(settings.disabledBuiltinExtensions);
@@ -131,56 +136,22 @@ export function createAddonPreferences(paths: FridayPaths) {
       const { id, enabled } = parsed.data;
       const omoDef = omoAddons.find((item) => item.id === id);
       if (omoDef) {
-        if (await fileExists(omoJsoncPath)) {
-          throw new FridayError({
-            status: 409,
-            detail: "Edit ~/.omo/omo.jsonc directly; it takes precedence over omo.json.",
-          });
-        }
-        await updateJson(paths.omoConfigPath, (current) => {
-          switch (omoDef.id) {
-            case "memory":
-              return {
-                ...current,
-                memory: { ...(isObject(current["memory"]) ? current["memory"] : {}), enabled },
-              };
-            case "computer":
-              return {
-                ...current,
-                computer: {
-                  ...(isObject(current["computer"]) ? current["computer"] : {}),
-                  enabled,
-                },
-              };
-            case "formatOnMutation":
-              return {
-                ...current,
-                formatOnMutation: {
-                  ...(isObject(current["formatOnMutation"]) ? current["formatOnMutation"] : {}),
-                  mode: enabled ? "best-effort" : "off",
-                },
-              };
-            case "telemetry":
-              return {
-                ...current,
-                telemetry: {
-                  ...(isObject(current["telemetry"]) ? current["telemetry"] : {}),
-                  enabled,
-                },
-              };
-          }
-        });
+        await assertWritable("omo");
+        await updateJson(paths.omoConfigPath, (current) => ({
+          ...current,
+          [omoDef.id]: {
+            ...object(current[omoDef.id]),
+            ...(omoDef.id === "formatOnMutation"
+              ? { mode: enabled ? "best-effort" : "off" }
+              : { enabled }),
+          },
+        }));
         return { ...omoDef, enabled, editable: true, restartRequired: true };
       }
 
       const engineDef = ENGINE_BUILTIN_ADDON_DEFINITIONS.find((item) => item.id === id);
       if (!engineDef) throw new FridayError({ status: 404, detail: "Unknown add-on." });
-      if (await fileExists(settingsJsoncPath)) {
-        throw new FridayError({
-          status: 409,
-          detail: "Edit agent settings.jsonc directly; it takes precedence over settings.json.",
-        });
-      }
+      await assertWritable("settings");
       await updateJson(paths.agentSettingsPath, (current) => {
         const parsedSettings = agentSettingsSchema.parse(current);
         const disabled = new Set(parsedSettings.disabledBuiltinExtensions);
@@ -197,12 +168,7 @@ export function createAddonPreferences(paths: FridayPaths) {
         throw new FridayError({ status: 400, detail: "Invalid skill toggle request." });
       const { name, source, path: skillPath, enabled } = parsed.data;
       if (source === "bundled") {
-        if (await fileExists(omoJsoncPath)) {
-          throw new FridayError({
-            status: 409,
-            detail: "Edit ~/.omo/omo.jsonc directly; it takes precedence over omo.json.",
-          });
-        }
+        await assertWritable("omo");
         await updateJson(paths.omoConfigPath, (current) => {
           const parsedOmo = omoPreferencesSchema.parse(current);
           const disabled = new Set(parsedOmo.disabled_skills);
@@ -214,12 +180,7 @@ export function createAddonPreferences(paths: FridayPaths) {
       }
       if (!skillPath || !NodePath.isAbsolute(skillPath) || skillPath.includes("\0"))
         throw new FridayError({ status: 400, detail: "Absolute skill path is required." });
-      if (await fileExists(settingsJsoncPath)) {
-        throw new FridayError({
-          status: 409,
-          detail: "Edit agent settings.jsonc directly; it takes precedence over settings.json.",
-        });
-      }
+      await assertWritable("settings");
       const resolved = NodePath.resolve(skillPath);
       const excludeAbs = `-${resolved}`;
       const excludeRel = `-${NodePath.relative(paths.omoAgentDir, resolved)}`;

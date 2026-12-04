@@ -40,12 +40,11 @@ export const customServerInput = z.strictObject({
 const text = (value: unknown) => (typeof value === "string" && value.trim() ? value : undefined);
 const mask = (key: string) => (key.length > 8 ? `${key.slice(0, 4)}...${key.slice(-4)}` : "••••");
 const storedKey = (key: string) => key.replace(/[$!]/g, "$$$&");
-const typeOf = (entry: Record<string, unknown>) =>
-  entry["type"] === "oauth"
-    ? "oauth"
-    : entry["type"] === "api_key" || entry["type"] === "api"
-      ? "api_key"
-      : "none";
+function typeOf(entry: Record<string, unknown>) {
+  if (entry["type"] === "oauth") return "oauth";
+  if (entry["type"] === "api_key" || entry["type"] === "api") return "api_key";
+  return "none";
+}
 const isBuiltin = (id: string): id is keyof typeof knownProviders =>
   Object.hasOwn(knownProviders, id);
 
@@ -132,9 +131,10 @@ export function createFridayAuthService(paths: FridayPaths) {
     listModelsJsonProviders,
     async listAuthProviders() {
       const [auth, custom] = await Promise.all([readJson(paths.authJsonPath), listCustomServers()]);
+      const customById = new Map(custom.map((entry) => [entry.id, entry]));
       const ids = [...Object.keys(knownProviders), ...custom.map(({ id }) => id)];
       return ids.map((id) => {
-        const config = custom.find((entry) => entry.id === id);
+        const config = customById.get(id);
         const known = isBuiltin(id) ? knownProviders[id] : undefined;
         const credential = Object.hasOwn(auth, id) ? auth[id] : undefined;
         const accounts = (Array.isArray(credential) ? credential : [credential]).map(object);
@@ -153,11 +153,16 @@ export function createFridayAuthService(paths: FridayPaths) {
           Boolean(key) ||
           id === "ollama" ||
           Boolean(config?.baseUrl);
+        let authType: "oauth" | "api_key" | "custom" | "none";
+        if (oauth) authType = "oauth";
+        else if (key) authType = "api_key";
+        else if (config) authType = "custom";
+        else authType = known?.type ?? "none";
         return {
           id,
           label: known?.label ?? config?.name ?? id,
           connected,
-          authType: oauth ? "oauth" : key ? "api_key" : config ? "custom" : (known?.type ?? "none"),
+          authType,
           accountLabel: oauth
             ? (text(entry["accountLabel"]) ?? text(entry["email"]) ?? "Signed-in account")
             : null,
@@ -193,11 +198,11 @@ export function createFridayAuthService(paths: FridayPaths) {
       const custom = (await listCustomServers()).find((entry) => entry.id === id);
       if (!isBuiltin(id) && !custom && !url)
         throw new FridayError({ status: 404, detail: "Provider not found." });
+      if (key === undefined && url === undefined && custom) return testCustomServer(id);
       const savedKey =
-        key === undefined && url === undefined && !custom
+        key === undefined && url === undefined
           ? literalKey((await readJson(paths.authJsonPath))[id])
           : undefined;
-      if (key === undefined && url === undefined && custom) return testCustomServer(id);
       return verifyCredential({
         ...parsed.data,
         ...(savedKey ? { apiKey: savedKey } : {}),

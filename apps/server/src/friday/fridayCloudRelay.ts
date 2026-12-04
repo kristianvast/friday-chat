@@ -185,8 +185,9 @@ function proxyLocalHttp(
           }
           const outHeaders: Record<string, string> = {};
           for (const [key, value] of Object.entries(response.headers)) {
-            if (value === undefined || HOP_BY_HOP_HEADERS.has(key.toLowerCase())) continue;
-            outHeaders[key.toLowerCase()] = Array.isArray(value) ? value.join(", ") : value;
+            const lower = key.toLowerCase();
+            if (value === undefined || HOP_BY_HOP_HEADERS.has(lower)) continue;
+            outHeaders[lower] = Array.isArray(value) ? value.join(", ") : value;
           }
           const merged = Buffer.concat(chunks);
           resolve({
@@ -315,19 +316,25 @@ export function createFridayCloudRelayRuntime(options: {
     const localSockets = new Map<number, UndiciWebSocket>();
     let promoted = false;
     let channel: ReturnType<typeof encryptedChannel>;
-    const closeSession = () => {
+    const closeLocalSockets = () => {
       for (const sock of localSockets.values()) {
         try {
           sock.close();
         } catch {}
       }
       localSockets.clear();
+    };
+    const closeSession = () => {
+      closeLocalSockets();
       channel.close();
     };
-
-    standbyClose = () => {
-      closeSession();
+    const sendFrame = (header: TunnelFrame["header"], body?: Uint8Array) => {
+      try {
+        channel.send(header, body);
+      } catch {}
     };
+
+    standbyClose = closeSession;
 
     const handleFrame = (frame: TunnelFrame) => {
       const { header, body } = frame;
@@ -339,21 +346,17 @@ export function createFridayCloudRelayRuntime(options: {
             headers: header.headers,
             body,
           }).then((res) => {
-            try {
-              channel.send(
-                { t: "http_res", id: header.id, status: res.status, headers: res.headers },
-                res.body,
-              );
-            } catch {}
+            sendFrame(
+              { t: "http_res", id: header.id, status: res.status, headers: res.headers },
+              res.body,
+            );
           });
           return;
         }
         case "ws_open": {
           const safePath = sanitizeLocalPath(header.path);
           if (safePath === null) {
-            try {
-              channel.send({ t: "ws_close", id: header.id, code: 1008, reason: "Invalid path" });
-            } catch {}
+            sendFrame({ t: "ws_close", id: header.id, code: 1008, reason: "Invalid path" });
             return;
           }
           const wsUrl = `ws://${currentConfig.mac}.friday.invalid${safePath}`;
@@ -367,40 +370,31 @@ export function createFridayCloudRelayRuntime(options: {
           localWs.binaryType = "arraybuffer";
           localSockets.set(header.id, localWs);
           localWs.onopen = () => {
-            try {
-              channel.send({
-                t: "ws_opened",
-                id: header.id,
-                ...(localWs.protocol ? { protocol: localWs.protocol } : {}),
-              });
-            } catch {}
+            sendFrame({
+              t: "ws_opened",
+              id: header.id,
+              ...(localWs.protocol ? { protocol: localWs.protocol } : {}),
+            });
           };
           localWs.onmessage = (event) => {
-            try {
-              if (typeof event.data === "string") {
-                channel.send(
-                  { t: "ws_msg", id: header.id, kind: "text" },
-                  utf8Encode.encode(event.data),
-                );
-              } else if (event.data instanceof ArrayBuffer) {
-                channel.send(
-                  { t: "ws_msg", id: header.id, kind: "bin" },
-                  new Uint8Array(event.data),
-                );
-              }
-            } catch {}
+            if (typeof event.data === "string") {
+              sendFrame(
+                { t: "ws_msg", id: header.id, kind: "text" },
+                utf8Encode.encode(event.data),
+              );
+            } else if (event.data instanceof ArrayBuffer) {
+              sendFrame({ t: "ws_msg", id: header.id, kind: "bin" }, new Uint8Array(event.data));
+            }
           };
           localWs.onerror = () => {};
           localWs.onclose = (event) => {
             localSockets.delete(header.id);
-            try {
-              channel.send({
-                t: "ws_close",
-                id: header.id,
-                code: event.code || 1000,
-                reason: event.reason || "",
-              });
-            } catch {}
+            sendFrame({
+              t: "ws_close",
+              id: header.id,
+              code: event.code || 1000,
+              reason: event.reason || "",
+            });
           };
           return;
         }
@@ -439,19 +433,14 @@ export function createFridayCloudRelayRuntime(options: {
         },
         message: handleFrame,
         closed: () => {
-          for (const sock of localSockets.values()) {
-            try {
-              sock.close();
-            } catch {}
-          }
-          localSockets.clear();
+          closeLocalSockets();
           if (promoted) {
             activeSessions.delete(closeSession);
             if (activeSessions.size < MAX_ACTIVE_SESSIONS && !standbyClose) {
               void connectStandby(gen);
             }
           } else {
-            if (standbyClose) standbyClose = null;
+            standbyClose = null;
             if (gen === generation && config?.enabled) {
               state = "connecting";
               scheduleReconnect(gen);
@@ -465,7 +454,7 @@ export function createFridayCloudRelayRuntime(options: {
     ws.onmessage = (event) => {
       if (!promoted && event.data === "paired") {
         promoted = true;
-        if (standbyClose) standbyClose = null;
+        standbyClose = null;
         activeSessions.add(closeSession);
         backoffMs = 1_000;
         if (gen === generation && activeSessions.size < MAX_ACTIVE_SESSIONS) {
