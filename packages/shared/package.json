@@ -3,6 +3,22 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./fridayApi": {
+      "types": "./src/fridayApi.ts",
+      "import": "./src/fridayApi.ts"
+    },
+    "./fridayChatTools": {
+      "types": "./src/fridayChatTools.ts",
+      "import": "./src/fridayChatTools.ts"
+    },
+    "./fridayModelLanes": {
+      "types": "./src/fridayModelLanes.ts",
+      "import": "./src/fridayModelLanes.ts"
+    },
+    "./projectFolderWindow": {
+      "types": "./src/projectFolderWindow.ts",
+      "import": "./src/projectFolderWindow.ts"
+    },
     "./fridayRelay": "./src/fridayRelay.ts",
     "./png": {
       "types": "./src/png.ts",

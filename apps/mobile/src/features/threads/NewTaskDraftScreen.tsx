@@ -1,6 +1,7 @@
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { DraftEnvironmentControl } from "./DraftEnvironmentControl";
+import { ComposerAgentSwitch } from "./ComposerAgentSwitch";
 import { NativeScrollEdgeEffectsContext } from "../../native/NativeScrollViewMarker";
 import { DraftThreadHeader } from "./DraftThreadHeader";
 import { useComposerAttachmentActions } from "../../state/use-composer-attachment-actions";
@@ -788,6 +789,16 @@ export function NewTaskDraftScreen(props: {
       onChooseEnvironment={() => openContextPicker("NewTaskEnvironment")}
     />
   );
+  const agentSwitch = (
+    <ComposerAgentSwitch
+      serverConfig={selectedEnvironmentServerConfig}
+      modelOptions={flow.modelOptions}
+      selectedInstanceId={flow.selectedModel?.instanceId}
+      selectedModelSlug={flow.selectedModel?.model}
+      disabled={isComposerInteractionLocked}
+      onPick={(instanceId, model) => flow.setSelectedModelKey(`${instanceId}:${model}`)}
+    />
+  );
   const shareUnavailableNotice = isIncomingShareUnavailable ? (
     <Text textRole="footnote" className="text-center text-foreground-muted">
       <T>The shared content is no longer in the inbox. You can continue editing this task draft.</T>
@@ -802,7 +813,8 @@ export function NewTaskDraftScreen(props: {
   const headingFirstLine = headingBreak < 0 ? headingBefore : headingBefore.slice(0, headingBreak);
   const headingLead = headingBreak < 0 ? "" : headingBefore.slice(headingBreak + 1);
   const hero = flow.isScratchDraft ? (
-    <View className="items-center gap-2 px-6" testID="new-task-hero">
+    <View className="items-center gap-3 px-6" testID="new-task-hero">
+      {agentSwitch}
       <Text className="text-center text-2xl font-t3-medium tracking-tight text-foreground">
         <T>What should we work on?</T>
       </Text>
@@ -822,6 +834,7 @@ export function NewTaskDraftScreen(props: {
     </View>
   ) : (
     <View className="items-center gap-6 px-6" testID="new-task-hero">
+      {agentSwitch}
       <View className="w-full items-center gap-1.5">
         <Text className="text-center text-2xl font-t3-medium tracking-tight text-foreground">
           {headingFirstLine}
@@ -1033,7 +1046,12 @@ export function NewTaskDraftScreen(props: {
           />
         </View>
       ) : null}
-      {viewportHeight < SHORT_DRAFT_VIEWPORT_HEIGHT ? contextControls : null}
+      {viewportHeight < SHORT_DRAFT_VIEWPORT_HEIGHT ? (
+        <View className="gap-1.5">
+          <View className="items-center px-2">{agentSwitch}</View>
+          {contextControls}
+        </View>
+      ) : null}
       {flow.canChooseWorkspace ? workspaceControls : null}
     </View>
   );

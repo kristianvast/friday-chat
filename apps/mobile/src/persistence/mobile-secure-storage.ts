@@ -28,22 +28,50 @@ export class MobileSecureStorage extends Context.Service<
   }
 >()("@t3tools/mobile/persistence/mobile-secure-storage/MobileSecureStorage") {}
 
+const devMemoryFallback = new Map<string, string>();
+
+function isDevMissingKeychainEntitlement(cause: unknown): boolean {
+  if (!__DEV__) return false;
+  const text = cause instanceof Error ? cause.message : String(cause);
+  return text.includes("entitlement") || text.includes("-34018");
+}
+
 const make = MobileSecureStorage.of({
   getItem: Effect.fn("MobileSecureStorage.getItem")((key) =>
     Effect.tryPromise({
-      try: () => SecureStore.getItemAsync(key),
+      try: () =>
+        SecureStore.getItemAsync(key).catch((cause) => {
+          if (isDevMissingKeychainEntitlement(cause)) {
+            return devMemoryFallback.get(key) ?? null;
+          }
+          throw cause;
+        }),
       catch: (cause) => new MobileSecureStorageError({ operation: "read", key, cause }),
     }),
   ),
   setItem: Effect.fn("MobileSecureStorage.setItem")((key, value) =>
     Effect.tryPromise({
-      try: () => SecureStore.setItemAsync(key, value),
+      try: () =>
+        SecureStore.setItemAsync(key, value).catch((cause) => {
+          if (isDevMissingKeychainEntitlement(cause)) {
+            devMemoryFallback.set(key, value);
+            return;
+          }
+          throw cause;
+        }),
       catch: (cause) => new MobileSecureStorageError({ operation: "write", key, cause }),
     }),
   ),
   removeItem: Effect.fn("MobileSecureStorage.removeItem")((key) =>
     Effect.tryPromise({
-      try: () => SecureStore.deleteItemAsync(key),
+      try: () =>
+        SecureStore.deleteItemAsync(key).catch((cause) => {
+          if (isDevMissingKeychainEntitlement(cause)) {
+            devMemoryFallback.delete(key);
+            return;
+          }
+          throw cause;
+        }),
       catch: (cause) => new MobileSecureStorageError({ operation: "delete", key, cause }),
     }),
   ),

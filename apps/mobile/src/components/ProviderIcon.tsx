@@ -16,12 +16,70 @@ import {
   openRouterIcon,
   xaiIcon,
 } from "@t3tools/client-runtime/provider-clients";
+import { subProviderBadgeLetters, subProviderDisplayName } from "@t3tools/shared/fridayModelLanes";
 
 type ProviderIconProps = {
   readonly provider: string | null | undefined;
+  readonly subProvider?: string | null | undefined;
   readonly iconUrl?: string | null | undefined;
   readonly size?: number;
 };
+
+export function SubProviderLogo(props: { readonly subProvider: string; readonly size?: number }) {
+  const { themeAppearance } = useAppearancePreferences();
+  const isDarkMode = themeAppearance === "dark";
+  const size = props.size ?? 16;
+  const mono = isDarkMode ? "#e5e5e5" : "#171717";
+  const name = subProviderDisplayName(props.subProvider);
+
+  if (name === "Anthropic") {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+        <Path
+          fill={mono}
+          d="M17.3041 3.541h-3.6718l6.696 16.918H24Zm-10.6082 0L0 20.459h3.7442l1.3693-3.5527h7.0052l1.3693 3.5528h3.7442L10.5363 3.5409Zm-.3712 10.2232 2.2914-5.9456 2.2914 5.9456Z"
+        />
+      </Svg>
+    );
+  }
+  if (name === "Google" || name === "Vertex AI Model Garden") {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+        <Path
+          fill={mono}
+          d="M12.48 10.92v3.28h7.84c-.24 1.84-.853 3.187-1.787 4.133-1.147 1.147-2.933 2.4-6.053 2.4-4.827 0-8.6-3.893-8.6-8.72s3.773-8.72 8.6-8.72c2.6 0 4.507 1.027 5.907 2.347l2.307-2.307C18.747 1.44 16.133 0 12.48 0 5.867 0 .307 5.387.307 12s5.56 12 12.173 12c3.573 0 6.267-1.173 8.373-3.36 2.16-2.16 2.84-5.213 2.84-7.667 0-.76-.053-1.467-.173-2.053H12.48z"
+        />
+      </Svg>
+    );
+  }
+  if (name === "OpenAI") {
+    return <ProviderIcon provider="codex" size={size} />;
+  }
+  if (name === "OpenRouter") {
+    return <ProviderIcon provider="openrouter" size={size} />;
+  }
+  if (name === "xAI") {
+    return <ProviderIcon provider="xai" size={size} />;
+  }
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <Text
+        allowFontScaling={false}
+        className="font-t3-semibold text-foreground-muted"
+        style={{ fontSize: Math.max(9, Math.round(size * 0.62)), lineHeight: size }}
+      >
+        {subProviderBadgeLetters(name)}
+      </Text>
+    </View>
+  );
+}
 
 function AcpRegistryFallbackIcon(props: { readonly color: string; readonly size: number }) {
   return (
@@ -78,6 +136,10 @@ export function ProviderIcon(props: ProviderIconProps) {
   const gradientId = useId();
   const size = props.size ?? 16;
   const mono = isDarkMode ? "#e5e5e5" : "#171717";
+
+  if (props.subProvider) {
+    return <SubProviderLogo subProvider={props.subProvider} size={size} />;
+  }
 
   if (props.provider?.trim().toLowerCase() === "antigravity") {
     return (
@@ -178,6 +240,7 @@ export function providerInstanceNameLabel(props: {
 export function ProviderInstanceIcon(props: {
   readonly iconUrl?: string | null;
   readonly provider: string | null | undefined;
+  readonly subProvider?: string | null | undefined;
   readonly size?: number;
   readonly displayName: string;
   readonly accentColor?: string;
@@ -188,8 +251,13 @@ export function ProviderInstanceIcon(props: {
   const accentColor = normalizeProviderAccentColor(props.accentColor);
   return (
     <View style={{ position: "relative" }}>
-      <View style={{ opacity: 0.6 }}>
-        <ProviderIcon iconUrl={props.iconUrl} provider={props.provider} size={props.size} />
+      <View style={{ opacity: props.subProvider ? 1 : 0.6 }}>
+        <ProviderIcon
+          iconUrl={props.iconUrl}
+          provider={props.provider}
+          subProvider={props.subProvider}
+          size={props.size}
+        />
       </View>
       {props.showBadge ? (
         // An absolute badge alone is capped at icon width and clips initials.

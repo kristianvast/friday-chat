@@ -105,7 +105,14 @@ import { SettingsAppearanceRouteScreen } from "./features/settings/SettingsAppea
 import { SettingsClientStorageRouteScreen } from "./features/settings/SettingsClientStorageRouteScreen";
 import { SettingsDiagnosticsRouteScreen } from "./features/diagnostics/SettingsDiagnosticsRouteScreen";
 import { SettingsProviderAccountsRouteScreen } from "./features/settings/SettingsProviderAccountsRouteScreen";
+import { SettingsModelsRouteScreen } from "./features/settings/SettingsModelsRouteScreen";
+import { SettingsAddonsRouteScreen } from "./features/settings/SettingsAddonsRouteScreen";
 import { SettingsAuthRouteScreen } from "./features/settings/SettingsAuthRouteScreen";
+import { SettingsFridayAccountRouteScreen } from "./features/settings/SettingsFridayAccountRouteScreen";
+import { FridayChatRouteScreen } from "./features/friday-chat/FridayChatRouteScreen";
+import { FridayVoiceRouteScreen } from "./features/voice/FridayVoiceRouteScreen";
+import { FridayContextRouteScreen } from "./features/context/FridayContextRouteScreen";
+import { TodayWidgetPreviewRouteScreen } from "./features/context/TodayWidgetPreviewRouteScreen";
 import { SettingsEnvironmentDetailRouteScreen } from "./features/settings/SettingsEnvironmentDetailRouteScreen";
 import {
   SettingsIssueTrackerRouteScreen,
@@ -170,6 +177,11 @@ const { title: _compactBrandTitle, ...compactBrandHeaderOptions } = getCompactBr
 // route options stay plain objects because registerPresentedRoutes reads them at load.
 const ROUTE_TITLES: Readonly<Record<string, string>> = {
   Settings: msg("Settings"),
+  SettingsFridayAccount: msg("Friday Cloud"),
+  FridayChat: msg("Friday"),
+  FridayVoice: msg("Voice"),
+  FridayContext: msg("Context"),
+  FridayWidgetPreview: msg("Today Widget"),
   SettingsEnvironments: msg("Environments"),
   SettingsEnvironmentDetail: msg("Environment"),
   SettingsEnvironmentNewThreads: msg("Threads"),
@@ -182,6 +194,8 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsWorktrees: msg("Worktrees"),
   SettingsLabs: msg("Labs"),
   SettingsProviderAccounts: msg("Providers"),
+  SettingsModels: msg("Models"),
+  SettingsAddons: msg("Add-ons"),
   SettingsEnvironmentMaintenance: msg("Maintenance"),
   SettingsNotifications: msg("Notifications"),
   SettingsThreads: msg("Threads"),
@@ -245,6 +259,11 @@ const SETTINGS_SCREENS = {
       ...(Platform.OS === "android" ? { animation: "none" as const } : {}),
     },
   }),
+  SettingsFridayAccount: createNativeStackScreen({
+    screen: SettingsFridayAccountRouteScreen,
+    linking: "settings/friday-cloud",
+    options: settingsPage(),
+  }),
   SettingsEnvironments: createNativeStackScreen({
     screen: SettingsEnvironmentsRouteScreen,
     linking: "settings/environments",
@@ -292,6 +311,16 @@ const SETTINGS_SCREENS = {
   SettingsProviderAccounts: createNativeStackScreen({
     screen: SettingsProviderAccountsRouteScreen,
     linking: "settings/provider-accounts",
+    options: settingsPage(),
+  }),
+  SettingsModels: createNativeStackScreen({
+    screen: SettingsModelsRouteScreen,
+    linking: "settings/models",
+    options: settingsPage(),
+  }),
+  SettingsAddons: createNativeStackScreen({
+    screen: SettingsAddonsRouteScreen,
+    linking: "settings/addons",
     options: settingsPage(),
   }),
   SettingsEnvironmentMaintenance: createNativeStackScreen({
@@ -593,6 +622,26 @@ const RootStackConfig = createWorkspaceStackNavigator({
         contentStyle: { backgroundColor: "transparent" },
         ...compactBrandHeaderOptions,
       },
+    }),
+    FridayChat: createNativeStackScreen({
+      screen: FridayChatRouteScreen,
+      linking: { path: "ask", alias: ["friday-chat"] },
+      options: pageRoute({ duoMinimize: "onScrollUp" }),
+    }),
+    FridayVoice: createNativeStackScreen({
+      screen: FridayVoiceRouteScreen,
+      linking: "voice",
+      options: modalRoute({ header: "none" }),
+    }),
+    FridayContext: createNativeStackScreen({
+      screen: FridayContextRouteScreen,
+      linking: "context",
+      options: pageRoute(),
+    }),
+    FridayWidgetPreview: createNativeStackScreen({
+      screen: TodayWidgetPreviewRouteScreen,
+      linking: "widget-preview",
+      options: pageRoute(),
     }),
     PullRequest: createNativeStackScreen({
       screen: PullRequestRouteScreen,

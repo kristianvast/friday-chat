@@ -25,6 +25,7 @@ import { deriveProjectGroupLabel } from "@t3tools/client-runtime/state/project-g
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
+import { useFridayCloudAccount } from "../cloud/fridayCloudAccount";
 import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
 import { SettingsRow } from "./components/SettingsRow";
@@ -115,10 +116,15 @@ interface SettingsListSection {
 function ConfiguredSettingsRouteScreen() {
   const gt = useGT();
   const { savedConnectionsById } = useSavedRemoteConnections();
+  const fridayAccount = useFridayCloudAccount();
 
   return (
     <SettingsList
       connections={[
+        fridayCloudRow(
+          gt("Friday Cloud"),
+          fridayAccount.signedIn ? (fridayAccount.email ?? gt("Signed in")) : gt("Sign in"),
+        ),
         environmentsRow(gt("Environments"), Object.keys(savedConnectionsById).length),
         {
           id: "SettingsNotifications",
@@ -134,11 +140,29 @@ function ConfiguredSettingsRouteScreen() {
 function LocalSettingsRouteScreen() {
   const gt = useGT();
   const { savedConnectionsById } = useSavedRemoteConnections();
+  const fridayAccount = useFridayCloudAccount();
   return (
     <SettingsList
-      connections={[environmentsRow(gt("Environments"), Object.keys(savedConnectionsById).length)]}
+      connections={[
+        fridayCloudRow(
+          gt("Friday Cloud"),
+          fridayAccount.signedIn ? (fridayAccount.email ?? gt("Signed in")) : gt("Sign in"),
+        ),
+        environmentsRow(gt("Environments"), Object.keys(savedConnectionsById).length),
+      ]}
     />
   );
+}
+
+function fridayCloudRow(label: string, value: string): SettingsListRow {
+  return {
+    id: "SettingsFridayAccount",
+    icon: "person.crop.circle",
+    label,
+    value,
+    valuePosition: "trailing",
+    target: "SettingsFridayAccount",
+  };
 }
 
 function environmentsRow(label: string, count: number): SettingsListRow {
@@ -258,6 +282,8 @@ function useSettingsIndexSections(): SettingsListSection[] {
     {
       title: gt("Agents"),
       rows: [
+        serverPage("SettingsModels", "slider.horizontal.3", gt("Models")),
+        serverPage("SettingsAddons", "wrench.and.screwdriver", gt("Add-ons")),
         serverPage("SettingsProviderAccounts", "person.crop.circle", gt("Providers")),
         serverPage("SettingsThreads", "text.bubble", gt("Threads")),
         page("SettingsScheduledTasks", "clock", gt("Scheduled tasks")),

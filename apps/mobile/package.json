@@ -48,6 +48,7 @@
     "generate": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/generate-uniwind-themes.mts",
     "generate:highlights": "node scripts/generate-highlights.mts",
     "generate:nitro": "cd modules/t3-highlights && nitrogen",
+    "qa:harness": "bun qa/harness.mjs",
     "test": "vp test run --project unit --project react",
     "typecheck": "effect-tsgo tsrs --noEmit"
   },

@@ -17,6 +17,8 @@ import {
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
 import { type EnvironmentId, type SidebarProjectGroupingMode } from "@t3tools/contracts";
+import { applyProjectFolderWindow } from "@t3tools/shared/projectFolderWindow";
+import { AppText as Text } from "../../components/ui/AppText";
 import { useAtomValue } from "@effect/atom-react";
 import {
   use,
@@ -29,6 +31,7 @@ import {
 } from "react";
 import {
   Platform,
+  Pressable,
   ScrollView,
   useWindowDimensions,
   View,
@@ -58,7 +61,6 @@ import {
   useNativeColumnLayoutMetrics,
   useNativeLayoutMetrics,
 } from "../../native/native-layout-metrics";
-import { useWorkspaceListEmptyTopInset } from "../layout/workspace/workspace-list-insets";
 import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
 import { useThreadSearch } from "../../state/queries";
 import { requestThreadMessageJump } from "../threads/threadMessageJump";
@@ -110,6 +112,7 @@ import {
 } from "../layout/workspace/WorkspaceTabsContext";
 import { ThreadListFilters } from "./ThreadListFilters";
 import { deriveHomeEmptyState } from "./home-empty-state";
+import { FridayHomeEntry } from "../friday-chat/FridayHomeEntry";
 
 interface HomeScreenProps {
   /** Whether this list is the one on screen; see `useHomeRouteVisible`. */
@@ -224,7 +227,6 @@ export function HomeScreen(props: HomeScreenProps) {
   const homeScrollGesture = useNativeGesture();
   const insets = useSafeAreaInsets();
   const contentTopInset = useContentTopInset();
-  const emptyTopInset = useWorkspaceListEmptyTopInset();
   const { fabClearance } = useAndroidControlSizing();
   const screenMetrics = useNativeLayoutMetrics();
   const contentSideInsets = usesNativeWorkspaceColumns
@@ -387,11 +389,13 @@ export function HomeScreen(props: HomeScreenProps) {
   const [settledVisibleCount, setSettledVisibleCount] = useState(
     THREAD_LIST_V2_SETTLED_INITIAL_COUNT,
   );
+  const [projectWindowStep, setProjectWindowStep] = useState(0);
   const settledResetKey = `${props.selectedEnvironmentId ?? "all"}:${v2ProjectScopeKey ?? "all"}:${props.searchQuery.trim()}`;
   const [lastSettledResetKey, setLastSettledResetKey] = useState(settledResetKey);
   if (lastSettledResetKey !== settledResetKey) {
     setLastSettledResetKey(settledResetKey);
     setSettledVisibleCount(THREAD_LIST_V2_SETTLED_INITIAL_COUNT);
+    setProjectWindowStep(0);
   }
   const showMoreSettled = () =>
     setSettledVisibleCount((count) => count + THREAD_LIST_V2_SETTLED_PAGE_COUNT);
@@ -424,13 +428,51 @@ export function HomeScreen(props: HomeScreenProps) {
     useThreadListV2SnoozePresets(snoozePresetsByEnvironmentId, now);
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
+  const projectFolderWindow = useMemo(() => {
+    if (v2ScopedProjectGroup === null || hasSearchQuery) return null;
+    const refKeys = new Set(
+      v2ScopedProjectGroup.projectRefs.map((ref) =>
+        scopedProjectKey(ref.environmentId, ref.projectId),
+      ),
+    );
+    const projectThreads = props.threads.filter(
+      (thread) =>
+        thread.archivedAt === null &&
+        refKeys.has(scopedProjectKey(thread.environmentId, thread.projectId)),
+    );
+    return applyProjectFolderWindow(projectThreads, {
+      requestedStep: projectWindowStep,
+      nowMs: Date.parse(now),
+      getUpdatedAtMs: (thread) => Date.parse(thread.updatedAt),
+      getKey: (thread) => scopedThreadKey(thread.environmentId, thread.id),
+      alwaysIncludeKey: selectedThreadKey,
+    });
+  }, [
+    v2ScopedProjectGroup,
+    hasSearchQuery,
+    props.threads,
+    projectWindowStep,
+    now,
+    selectedThreadKey,
+  ]);
+
+  const effectiveThreads = useMemo(() => {
+    if (!projectFolderWindow) return props.threads;
+    const allowed = new Set(
+      projectFolderWindow.visible.map((thread) => scopedThreadKey(thread.environmentId, thread.id)),
+    );
+    return props.threads.filter((thread) =>
+      allowed.has(scopedThreadKey(thread.environmentId, thread.id)),
+    );
+  }, [projectFolderWindow, props.threads]);
+
   const {
     layout: threadListV2Layout,
     items: threadListV2Items,
     contentOnlyThreadKeys,
     olderSettledShelf,
   } = useThreadListV2({
-    threads: props.threads,
+    threads: effectiveThreads,
     pendingTasks: props.pendingTasks,
     environmentId: props.selectedEnvironmentId,
     projectRefs: v2ScopedProjectGroup === null ? null : v2ScopedProjectGroup.projectRefs,
@@ -661,6 +703,15 @@ export function HomeScreen(props: HomeScreenProps) {
       <View className={containerClassName}>
         <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
           <View
+            style={{
+              paddingTop: contentTopInset,
+              paddingLeft: contentSideInsets?.left ?? 0,
+              paddingRight: contentSideInsets?.right ?? 0,
+            }}
+          >
+            <FridayHomeEntry />
+          </View>
+          <View
             className={cn(
               "flex-1 items-center justify-center px-8",
               Platform.OS !== "android" && contentBackground,
@@ -668,7 +719,7 @@ export function HomeScreen(props: HomeScreenProps) {
             style={{
               paddingBottom:
                 Platform.OS === "ios" ? iosBottomClearance : Math.max(insets.bottom, 24),
-              paddingTop: emptyTopInset,
+              paddingTop: 16,
               paddingLeft: 32 + (contentSideInsets?.left ?? 0),
               paddingRight: 32 + (contentSideInsets?.right ?? 0),
             }}
@@ -709,6 +760,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const v2ListHeader = (
     <>
       {listHeader}
+      <FridayHomeEntry />
       {Platform.OS === "ios" && workspace ? (
         <ThreadListFilters
           gutter={sidebarSurface ? 8 : 0}
@@ -817,20 +869,62 @@ export function HomeScreen(props: HomeScreenProps) {
                 // Lifted above the rows so an iOS filter menu's dismissal morph is not covered.
                 ListHeaderComponentStyle={{ zIndex: 1 }}
                 ListFooterComponent={
-                  settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0 ? (
-                    <ThreadListV2ShowMoreRow
-                      hiddenCount={threadListV2Layout.hiddenSettledCount}
-                      {...(olderSettledShelf.loading
-                        ? { state: "loading" as const }
-                        : olderSettledShelf.failed
-                          ? { state: "failed" as const }
-                          : {})}
-                      onPress={() => {
-                        olderSettledShelf.retry();
-                        showMoreSettled();
-                      }}
-                    />
-                  ) : null
+                  <>
+                    {projectFolderWindow &&
+                    (projectFolderWindow.nextWindowDays !== null ||
+                      projectFolderWindow.canShowLess) ? (
+                      <View className="flex-row items-center justify-center gap-3 px-4 py-3">
+                        {projectFolderWindow.nextWindowDays !== null ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            testID="project-window-show-more"
+                            onPress={() => setProjectWindowStep(projectFolderWindow.nextStep)}
+                            className="rounded-full bg-grouped-card px-4 py-2 active:opacity-70"
+                          >
+                            <Text className="text-xs font-t3-medium text-foreground">
+                              {projectFolderWindow.nextWindowDays === "all"
+                                ? gt("Show all")
+                                : projectFolderWindow.nextWindowDays === 0
+                                  ? gt("Show all of today")
+                                  : projectFolderWindow.nextWindowDays === 7
+                                    ? gt("Show the last week")
+                                    : projectFolderWindow.nextWindowDays === 30
+                                      ? gt("Show the last month")
+                                      : gt("Show the last {count} days", {
+                                          count: projectFolderWindow.nextWindowDays,
+                                        })}
+                            </Text>
+                          </Pressable>
+                        ) : null}
+                        {projectFolderWindow.canShowLess ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            testID="project-window-show-less"
+                            onPress={() => setProjectWindowStep(0)}
+                            className="rounded-full bg-grouped-card px-4 py-2 active:opacity-70"
+                          >
+                            <Text className="text-xs font-t3-medium text-foreground-muted">
+                              {gt("Show less")}
+                            </Text>
+                          </Pressable>
+                        ) : null}
+                      </View>
+                    ) : null}
+                    {settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0 ? (
+                      <ThreadListV2ShowMoreRow
+                        hiddenCount={threadListV2Layout.hiddenSettledCount}
+                        {...(olderSettledShelf.loading
+                          ? { state: "loading" as const }
+                          : olderSettledShelf.failed
+                            ? { state: "failed" as const }
+                            : {})}
+                        onPress={() => {
+                          olderSettledShelf.retry();
+                          showMoreSettled();
+                        }}
+                      />
+                    ) : null}
+                  </>
                 }
                 ListEmptyComponent={v2ListEmpty}
                 style={{ flex: 1 }}

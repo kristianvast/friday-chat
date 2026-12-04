@@ -142,6 +142,16 @@ const widgetsPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
           initialLayout: "./src/widgets/AgentActivityWidget.tsx",
         },
       },
+      {
+        name: "TodayWidget",
+        displayName: "Today",
+        description: "Your Friday Today list, open items first.",
+        android: null,
+        ios: {
+          supportedFamilies: ["systemSmall", "systemMedium"],
+          initialLayout: "./src/widgets/TodayWidget.tsx",
+        },
+      },
     ],
   },
 ];
@@ -208,6 +218,7 @@ const config: ExpoConfig = {
       // Built with the iOS 27 SDK, only view controllers can hide or style the status bar.
       UIViewControllerBasedStatusBarAppearance: true,
       NSPhotoLibraryAddUsageDescription: "Allow Friday to save images to your photo library.",
+      NSSpeechRecognitionUsageDescription: "Friday transcribes your speech into the message box.",
       // System picture in picture needs background audio to start and survive outside the app.
       UIBackgroundModes: ["audio"],
       ITSAppUsesNonExemptEncryption: false,
@@ -370,6 +381,7 @@ const config: ExpoConfig = {
       },
     ],
     "./plugins/withIosCocoaPodsUuidCache.cjs",
+    "./plugins/withFridayAppIntents.cjs",
     // Compile out the unused pedometer to avoid an iOS motion purpose string.
     ["expo-sensors", { motionPermission: false }],
     // Mods run in reverse order; expo-widgets must create and wipe the target before assets are added.

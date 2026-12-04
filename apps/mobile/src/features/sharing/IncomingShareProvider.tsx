@@ -35,7 +35,8 @@ import { isDraftThreadRoute } from "../threads/thread-route-state";
 import { makeIncomingShareImports } from "../threads/incomingShareImport";
 import { liveNewTaskFlowKeys, newTaskFlowKey } from "../threads/new-task-flow-state";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { serverEnvironment } from "../../state/server";
+import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
+import { fridayCloudAccount } from "../cloud/fridayCloudAccount";
 import {
   getComposerDraftSnapshot,
   mergeComposerDraftContent,
@@ -319,6 +320,36 @@ export function presentPendingIncomingShare(): void {
   });
   presentation = transition.state;
   if (!transition.shareIdToPresent) return;
+
+  const shareDraft = snapshot.drafts.find((d) => d.id === transition.shareIdToPresent);
+  const hasAgentEnvironments = appAtomRegistry.get(environmentServerConfigsAtom).size > 0;
+  if (shareDraft && !hasAgentEnvironments && fridayCloudAccount.getSnapshot().signedIn) {
+    const shareText = shareDraft.text;
+    const imageAttachments = shareDraft.attachments.filter((att) => att.type === "image");
+    void (async () => {
+      const shareImages: string[] = [];
+      for (const img of imageAttachments) {
+        try {
+          if (img.dataUrl?.startsWith("data:")) {
+            const comma = img.dataUrl.indexOf(",");
+            if (comma >= 0) shareImages.push(img.dataUrl.slice(comma + 1));
+          } else {
+            const uri = img.fileUri ?? img.previewUri;
+            if (uri) shareImages.push(await readBase64(uri));
+          }
+        } catch {}
+      }
+      await consumeShare(shareDraft.id);
+      rootNavigationRef.dispatch(
+        CommonActions.navigate({
+          name: "FridayChat",
+          params: { shareText, shareImages },
+        }),
+      );
+    })();
+    return;
+  }
+
   rootNavigationRef.dispatch(
     selectWorkspaceDetail({
       name: "Thread",

@@ -220,13 +220,12 @@ function PairingForm({
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
         return;
       }
+      const pairing = parsed.gateway
+        ? { mac: parsed.mac, secret: parsed.secret, gateway: parsed.gateway }
+        : { mac: parsed.mac, secret: parsed.secret };
       setIsSubmitting(true);
       try {
-        await fridayRelayPairingStore.put({
-          mac: parsed.mac,
-          secret: parsed.secret,
-          ...(parsed.gateway ? { gateway: parsed.gateway } : {}),
-        });
+        await fridayRelayPairingStore.put(pairing);
       } catch (error) {
         setIsSubmitting(false);
         setSubmitError(

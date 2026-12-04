@@ -1,5 +1,6 @@
 /** Settings pages a Settings row opens. */
 export const SETTINGS_PAGE_TARGETS = [
+  "SettingsFridayAccount",
   "SettingsEnvironments",
   "SettingsNotifications",
   "SettingsThreads",
@@ -16,6 +17,8 @@ export const SETTINGS_PAGE_TARGETS = [
   "SettingsLabs",
   "SettingsEnvironmentMaintenance",
   "SettingsProviderAccounts",
+  "SettingsModels",
+  "SettingsAddons",
   "SettingsKeyboard",
   "SettingsVoice",
   "SettingsFollowUp",

@@ -41,6 +41,8 @@ export type ModelOption = {
   readonly label: string;
   readonly shortName?: string;
   readonly subtitle: string;
+  readonly subProvider?: string | undefined;
+  readonly resolvesTo?: string | undefined;
   readonly providerKey: string;
   readonly providerLabel: string;
   readonly providerDriver: string;
@@ -339,6 +341,7 @@ export function buildModelOptions(
   const matchesLockedProvider = (provider: T3ServerConfig["providers"][number]) => {
     if (providerInstanceId === undefined || provider.instanceId === providerInstanceId) return true;
     if (!lockedProvider || provider.driver !== lockedProvider.driver) return false;
+    if (provider.driver === "omo") return false;
     const groupKey = lockedProvider.continuation?.groupKey;
     if (groupKey) return provider.continuation?.groupKey === groupKey;
     return provider.driver !== "antigravity";
@@ -422,6 +425,8 @@ export function buildModelOptions(
         label: model.name,
         ...(shortName ? { shortName } : {}),
         subtitle: model.subProvider ?? "",
+        ...(model.subProvider ? { subProvider: model.subProvider } : {}),
+        ...(model.resolvesTo ? { resolvesTo: model.resolvesTo } : {}),
         providerKey: provider.instanceId,
         providerLabel,
         providerDriver: provider.driver,
@@ -492,6 +497,8 @@ export function buildModelOptions(
         label: model?.name ?? fallbackModelSelection.model,
         ...(shortName ? { shortName } : {}),
         subtitle: model?.subProvider ?? "",
+        ...(model?.subProvider ? { subProvider: model.subProvider } : {}),
+        ...(model?.resolvesTo ? { resolvesTo: model.resolvesTo } : {}),
         providerKey: fallbackModelSelection.instanceId,
         providerLabel,
         providerDriver,
@@ -510,6 +517,34 @@ export function buildModelOptions(
   }
 
   return [...options.values()];
+}
+
+export function resolveDisplayModelOption(
+  options: ReadonlyArray<ModelOption>,
+  option: ModelOption | null,
+): ModelOption | null {
+  if (!option) return null;
+  if (
+    option.providerDriver !== "omo" ||
+    option.selection.model !== "default" ||
+    !option.resolvesTo
+  ) {
+    return option;
+  }
+  const target = option.resolvesTo;
+  const resolved = options.find(
+    (candidate) =>
+      candidate.providerKey === option.providerKey &&
+      (candidate.selection.model === target || candidate.selection.model.endsWith(`/${target}`)),
+  );
+  if (!resolved) return option;
+  return {
+    ...option,
+    label: resolved.label,
+    ...(resolved.shortName ? { shortName: resolved.shortName } : {}),
+    ...(resolved.subProvider ? { subProvider: resolved.subProvider } : {}),
+    subtitle: resolved.subtitle,
+  };
 }
 
 export function groupByProvider(options: ReadonlyArray<ModelOption>): ReadonlyArray<ProviderGroup> {

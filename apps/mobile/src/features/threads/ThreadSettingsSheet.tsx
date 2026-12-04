@@ -6,7 +6,14 @@ import { T, useGT, useLocale, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { createV5StackNavigator as createNativeStackNavigator } from "../../native/createV5StackNavigator";
 import { useSheetStackOptions } from "../layout/nested-stacks";
-import { DEFAULT_SERVER_SETTINGS, ProviderInstanceId } from "@t3tools/contracts";
+import {
+  CASUAL_PROVIDER_INSTANCE_ID,
+  DEFAULT_SERVER_SETTINGS,
+  defaultInstanceIdForDriver,
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@t3tools/contracts";
+import { subProviderDisplayName, type ResolvedLaneDisplay } from "@t3tools/shared/fridayModelLanes";
 import {
   modelPreferencesMigrationPatch,
   resolveModelPreferences,
@@ -60,7 +67,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { AppBar } from "../../components/ui/AppBar";
-import { ProviderIcon } from "../../components/ProviderIcon";
+import { ProviderIcon, SubProviderLogo } from "../../components/ProviderIcon";
+import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { ModelPickerProfiles } from "./ModelPickerProfiles";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { cn } from "../../lib/cn";
 import { useReduceMotionEnabled } from "../../lib/appState";
@@ -350,7 +359,7 @@ type ThreadSettingsSessionValue = {
   readonly setSearchQuery: (query: string) => void;
   readonly setShowLegacy: (showLegacy: boolean) => void;
   readonly toggleProvider: (providerKey: string) => void;
-  /** The provider whose catalog for this folder the picker keeps fresh. */
+  readonly selectImmediateModel: (option: ModelOption) => void;
   readonly workspaceScan: { readonly instanceId: ProviderInstanceId; readonly cwd: string } | null;
 };
 
@@ -653,6 +662,12 @@ function ThreadSettingsSessionProvider(
   const workspaceScan =
     props.cwd && scannedInstanceId ? { instanceId: scannedInstanceId, cwd: props.cwd } : null;
 
+  const selectImmediateModel = (option: ModelOption) => {
+    setPendingModel(null);
+    setPendingPrompt(null);
+    props.onSelectModel(option);
+  };
+
   const value = {
     environmentId,
     providerInstanceId: props.providerInstanceId,
@@ -682,6 +697,7 @@ function ThreadSettingsSessionProvider(
     isApplied,
     isDisplayed,
     pressModel,
+    selectImmediateModel,
     setFavoritesOnly,
     setProviderFilter,
     setSearchQuery,
@@ -756,6 +772,7 @@ type ThreadSettingsCatalogItem =
       readonly detail: string | undefined;
       readonly collapsed: boolean;
       readonly modelCount: number;
+      readonly rawSubProvider?: string | undefined;
     }
   | {
       readonly kind: "model";
@@ -857,7 +874,12 @@ function ThreadSettingsSubProviderListHeader(props: {
 
   return (
     <ProviderHeader
-      nested
+      nested={!props.item.rawSubProvider}
+      icon={
+        props.item.rawSubProvider ? (
+          <SubProviderLogo subProvider={props.item.rawSubProvider} size={15} />
+        ) : undefined
+      }
       collapsible={props.item.detail === undefined}
       collapsed={props.item.collapsed}
       detail={props.item.detail}
@@ -938,17 +960,90 @@ function subProviderCatalogItems(
   ];
 }
 
+function buildOmoSubProviderCatalogItems(
+  session: ThreadSettingsSessionValue,
+  group: ProviderGroup,
+  models: ReadonlyArray<ModelOption>,
+): ReadonlyArray<ThreadSettingsCatalogItem> {
+  const byProvider = new Map<
+    string,
+    { label: string; rawSubProvider: string; models: ModelOption[] }
+  >();
+  const ungrouped: ModelOption[] = [];
+  for (const option of models) {
+    const raw = option.subProvider?.trim();
+    if (!raw) {
+      ungrouped.push(option);
+      continue;
+    }
+    const label = subProviderDisplayName(raw);
+    const existing = byProvider.get(label);
+    if (existing) {
+      existing.models.push(option);
+    } else {
+      byProvider.set(label, { label, rawSubProvider: raw, models: [option] });
+    }
+  }
+  const isNarrowed =
+    session.favoritesOnly ||
+    session.providerFilter !== null ||
+    session.searchQuery.trim().length > 0;
+  const items: ThreadSettingsCatalogItem[] = [...modelItems(ungrouped)];
+  for (const { label, rawSubProvider, models: providerModels } of byProvider.values()) {
+    const expansionKey = `${group.providerKey}:omo-sub:${label}`;
+    const collapsed = providerSectionIsCollapsed({
+      defaultExpanded: true,
+      hasExpansionOverride: session.providerExpansionOverrides.has(expansionKey),
+      isNarrowed,
+    });
+    items.push({
+      kind: "subProvider",
+      key: `sub-provider:${expansionKey}`,
+      expansionKey,
+      label,
+      detail: undefined,
+      collapsed,
+      modelCount: providerModels.length,
+      rawSubProvider,
+    });
+    if (!collapsed) {
+      items.push(
+        ...modelItems(
+          providerModels.map((option) => ({ ...option, subtitle: "" })),
+          { showProvider: true },
+        ),
+      );
+    }
+  }
+  return items;
+}
+
 function buildThreadSettingsCatalogItems(
   session: ThreadSettingsSessionValue,
   resolve: MessageResolver,
   locale: string,
 ): ReadonlyArray<ThreadSettingsCatalogItem> {
+  const complexInstanceId = defaultInstanceIdForDriver(ProviderDriverKind.make("omo"));
+  const activeIsOmoInstance =
+    session.providerInstanceId === complexInstanceId ||
+    session.providerInstanceId === CASUAL_PROVIDER_INSTANCE_ID;
+  const activeGroups = activeIsOmoInstance
+    ? session.providerGroups.filter((group) => group.providerKey === session.providerInstanceId)
+    : session.providerGroups;
+  const sanitizedGroups = activeGroups.map((group) => {
+    const isOmo = group.models[0]?.providerDriver === "omo";
+    if (!isOmo) return group;
+    return {
+      ...group,
+      models: group.models.filter((option) => option.selection.model !== "default"),
+    };
+  });
   const isUnfiltered =
     !session.favoritesOnly &&
     session.providerFilter === null &&
     session.searchQuery.trim().length === 0;
   const favoriteModels = isUnfiltered
-    ? favoriteCatalogModels(session.providerGroups, session.favoriteKeys)
+    ? favoriteCatalogModels(sanitizedGroups, session.favoriteKeys)
     : [];
   const favoritesCollapsed = providerSectionIsCollapsed({
     defaultExpanded: true,
@@ -973,7 +1068,7 @@ function buildThreadSettingsCatalogItems(
 
   return [
     ...favoritesItems,
-    ...session.providerGroups.flatMap((group) => {
+    ...sanitizedGroups.flatMap((group) => {
       if (session.providerFilter !== null && group.providerKey !== session.providerFilter) {
         return [];
       }
@@ -998,6 +1093,9 @@ function buildThreadSettingsCatalogItems(
           : null;
       if (visibleModels.length === 0 && !updateRequiredNotice) {
         return [];
+      }
+      if (driver === "omo") {
+        return buildOmoSubProviderCatalogItems(session, group, visibleModels);
       }
       const isPrimary = driver !== undefined && PRIMARY_PROVIDER_DRIVERS.has(driver);
       const containsAppliedSelection = group.models.some(session.isApplied);
@@ -1144,6 +1242,7 @@ function ThreadSettingsOptionsItem(props: {
 
 function ThreadSettingsMainContent(props: {
   readonly bottomInset: number;
+  readonly header?: ReactNode;
   readonly onOpenSubmenu: (submenu: ThreadSettingsSubmenuPage) => void;
 }) {
   const gt = useGT();
@@ -1272,6 +1371,9 @@ function ThreadSettingsMainContent(props: {
       }
       itemLayoutAnimation={THREAD_SETTINGS_CATALOG_LAYOUT_TRANSITION}
       keyExtractor={(item) => item.key}
+      ListHeaderComponent={
+        props.header ? <View className="px-4 pb-2 pt-1">{props.header}</View> : null
+      }
       keyboardDismissMode="on-drag"
       keyboardShouldPersistTaps="handled"
       maintainVisibleContentPosition={THREAD_SETTINGS_MAINTAIN_VISIBLE_CONTENT_POSITION}
@@ -1420,20 +1522,80 @@ function ThreadSettingsModelsScreen() {
   const session = useThreadSettingsSession();
   const presentation = useThreadSettingsPickerPresentation();
   const navigation = useNavigation<NativeStackNavigationProp<ThreadSettingsPickerStackParams>>();
+  const refreshProvidersCommand = useAtomCommand(serverEnvironment.refreshProviders, {
+    reportFailure: false,
+  });
+  const complexInstanceId = defaultInstanceIdForDriver(ProviderDriverKind.make("omo"));
+  const offersProfiles =
+    session.providerInstanceId === complexInstanceId ||
+    session.providerInstanceId === CASUAL_PROVIDER_INSTANCE_ID;
+  const [pickMode, setPickMode] = useState<"profile" | "specific">(() =>
+    offersProfiles && session.displayedModelSelection?.model === "default" ? "profile" : "specific",
+  );
+  const showProfiles = offersProfiles && pickMode === "profile";
+  const activeInstanceGroup = session.providerGroups.find(
+    (group) => group.providerKey === session.providerInstanceId,
+  );
+  const activeInstanceOptions = activeInstanceGroup?.models ?? [];
+  const currentEffort = (() => {
+    const primary = session.promptTraits.primarySelectDescriptor;
+    if (!primary) return null;
+    const raw = getProviderOptionCurrentValue(
+      primary,
+      session.displayedModelSelection,
+      session.reportedModelSelection,
+    );
+    return typeof raw === "string" ? raw : null;
+  })();
+  const handlePickComplexLane = async () => {
+    const defaultOpt = activeInstanceOptions.find((opt) => opt.selection.model === "default");
+    if (defaultOpt) {
+      session.selectImmediateModel(defaultOpt);
+    }
+    if (session.environmentId) {
+      await refreshProvidersCommand({
+        environmentId: session.environmentId,
+        input: { modelCatalogOnly: true },
+      });
+    }
+  };
+  const handlePickCasualLane = (lane: ResolvedLaneDisplay) => {
+    const match =
+      activeInstanceOptions.find((opt) => opt.selection.model === lane.slug) ??
+      activeInstanceOptions.find((opt) => opt.selection.model.endsWith(`/${lane.model}`));
+    if (!match) return;
+    const descriptors = resolveProviderOptionDescriptors({
+      capabilities: match.capabilities,
+      selections: match.selection.options,
+    });
+    const effortDesc = descriptors.find((d) => d.type === "select");
+    const nextOptions = effortDesc
+      ? applyProviderOptionSelection(descriptors, { id: effortDesc.id, value: lane.variant })
+      : match.selection.options;
+    session.selectImmediateModel({
+      ...match,
+      selection: {
+        ...match.selection,
+        ...(nextOptions ? { options: nextOptions } : {}),
+      },
+    });
+  };
   const hasCustomCatalogFilter =
     session.favoritesOnly || session.providerFilter !== null || session.showLegacy;
   const commitAndClose = useEffectEvent(() => {
     if (!session.commitPendingModel()) return;
     presentation.onClose();
   });
-  const search: AppBarSearch = {
-    value: session.searchQuery,
-    onChangeText: session.setSearchQuery,
-    placeholder: gt("Find a model"),
-    clearAccessibilityLabel: gt("Clear model search"),
-    mode: "inline",
-    compactToolbar: true,
-  };
+  const search: AppBarSearch | undefined = showProfiles
+    ? undefined
+    : {
+        value: session.searchQuery,
+        onChangeText: session.setSearchQuery,
+        placeholder: gt("Find a model"),
+        clearAccessibilityLabel: gt("Clear model search"),
+        mode: "inline",
+        compactToolbar: true,
+      };
   const searchToolbarInset = useSearchToolbarInset(search);
   const providerFilters = [
     { id: "all-providers", title: gt("All providers"), value: null },
@@ -1443,6 +1605,20 @@ function ThreadSettingsModelsScreen() {
       value: group.providerKey,
     })),
   ];
+
+  const modeSwitch = offersProfiles ? (
+    <View testID="model-picker-mode-switch">
+      <SegmentedControl<"profile" | "specific">
+        size="compact"
+        options={[
+          { value: "profile", label: gt("Profile") },
+          { value: "specific", label: gt("Specific") },
+        ]}
+        selected={pickMode}
+        onSelect={setPickMode}
+      />
+    </View>
+  ) : null;
 
   return (
     <>
@@ -1503,18 +1679,32 @@ function ThreadSettingsModelsScreen() {
         hideBottomBorder
       />
       <ScreenContent>
-        <ThreadSettingsMainContent
-          bottomInset={searchToolbarInset}
-          onOpenSubmenu={(submenu) => {
-            const title =
-              submenu.kind === "runtime"
-                ? gt("Runtime", { $context: "agent permission mode setting" })
-                : (session.displayedDescriptors.find(
-                    (descriptor) => descriptor.type === "select" && descriptor.id === submenu.id,
-                  )?.label ?? gt("Option"));
-            navigation.navigate("ThreadSettingsChoice", { ...submenu, title });
-          }}
-        />
+        {showProfiles && session.providerInstanceId ? (
+          <ModelPickerProfiles
+            environmentId={session.environmentId}
+            instanceId={session.providerInstanceId}
+            selectedModelSlug={session.displayedModelSelection?.model}
+            currentEffort={currentEffort}
+            instanceOptions={activeInstanceOptions}
+            header={modeSwitch}
+            onPickComplexLane={handlePickComplexLane}
+            onPickCasualLane={handlePickCasualLane}
+          />
+        ) : (
+          <ThreadSettingsMainContent
+            bottomInset={searchToolbarInset}
+            header={modeSwitch}
+            onOpenSubmenu={(submenu) => {
+              const title =
+                submenu.kind === "runtime"
+                  ? gt("Runtime", { $context: "agent permission mode setting" })
+                  : (session.displayedDescriptors.find(
+                      (descriptor) => descriptor.type === "select" && descriptor.id === submenu.id,
+                    )?.label ?? gt("Option"));
+              navigation.navigate("ThreadSettingsChoice", { ...submenu, title });
+            }}
+          />
+        )}
       </ScreenContent>
     </>
   );

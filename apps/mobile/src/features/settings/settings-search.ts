@@ -14,6 +14,13 @@ const SETTINGS_SEARCH_TERMS = {
     "clerk",
     msg("connect", { $context: "settings search keyword" }),
   ],
+  SettingsFridayAccount: [
+    msg("sign in", { $context: "settings search keyword" }),
+    msg("sign out", { $context: "settings search keyword" }),
+    msg("login", { $context: "settings search keyword" }),
+    msg("friday cloud", { $context: "settings search keyword" }),
+    msg("account", { $context: "settings search keyword" }),
+  ],
   SettingsEnvironments: [
     msg("servers", { $context: "settings search keyword" }),
     msg("connections", { $context: "settings search keyword" }),
@@ -145,6 +152,23 @@ const SETTINGS_SEARCH_TERMS = {
     msg("sign in", { $context: "settings search keyword" }),
     msg("login", { $context: "settings search keyword" }),
     msg("auth", { $context: "settings search keyword" }),
+  ],
+  SettingsModels: [
+    msg("models", { $context: "settings search keyword" }),
+    msg("model routing", { $context: "settings search keyword" }),
+    msg("profiles", { $context: "settings search keyword" }),
+    msg("providers", { $context: "settings search keyword" }),
+    "codexbar",
+    "models.json",
+  ],
+  SettingsAddons: [
+    msg("add-ons", { $context: "settings search keyword" }),
+    msg("addons", { $context: "settings search keyword" }),
+    msg("skills", { $context: "settings search keyword" }),
+    msg("packages", { $context: "settings search keyword" }),
+    "mcp",
+    "casual",
+    "complex",
   ],
   SettingsEnvironmentSourceControl: [
     "git",
