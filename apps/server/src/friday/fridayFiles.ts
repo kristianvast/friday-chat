@@ -50,7 +50,7 @@ export async function readText(path: string, maxBytes: number): Promise<string> 
         detail: "Not a supported file or the file is too large.",
       });
     }
-    const buffer = Buffer.alloc(Math.min(stat.size + 1, maxBytes + 1));
+    const buffer = Buffer.alloc(stat.size + 1);
     const { bytesRead } = await fd.read(buffer, 0, buffer.length, 0);
     if (bytesRead > stat.size)
       throw new FridayError({ status: 409, detail: "File changed while being read." });
@@ -88,8 +88,9 @@ export async function atomicWrite(path: string, contents: string): Promise<void>
       await fd.close();
     }
     await NodeFSP.rename(temporary, path);
-  } finally {
+  } catch (error) {
     await NodeFSP.rm(temporary, { force: true });
+    throw error;
   }
 }
 
@@ -101,11 +102,7 @@ export async function updateJson(
 ): Promise<JsonObject> {
   const predecessor = writes.get(path);
   const write = (async () => {
-    if (predecessor)
-      await predecessor.then(
-        () => undefined,
-        () => undefined,
-      );
+    if (predecessor) await predecessor.catch(() => undefined);
     const next = transform(await readJson(path));
     await atomicWrite(path, `${JSON.stringify(next, null, 2)}\n`);
     return next;

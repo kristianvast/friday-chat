@@ -99,8 +99,9 @@ async function checkSecureInput() {
     ["-l", "JavaScript", "-e", secureInputPreflight],
     commandOptions,
   );
-  if (stdout.trim() === "enabled") return true;
-  if (stdout.trim() === "disabled") return false;
+  const state = stdout.trim();
+  if (state === "enabled") return true;
+  if (state === "disabled") return false;
   throw new FridayError({ status: 500, detail: "Could not check secure input." });
 }
 
@@ -183,12 +184,12 @@ export function createFridayComputerUseService({
       const parsed = safetyGatesPatch.safeParse(patch);
       if (!parsed.success)
         throw new FridayError({ status: 400, detail: "Invalid computer-use safety gates." });
-      gates = safetyGates.parse({
-        ...gates,
-        ...Object.fromEntries(
-          Object.entries(parsed.data).filter(([, value]) => value !== undefined),
-        ),
-      });
+      gates = {
+        confirm2FA: parsed.data.confirm2FA ?? gates.confirm2FA,
+        confirmPayment: parsed.data.confirmPayment ?? gates.confirmPayment,
+        confirmDestructive: parsed.data.confirmDestructive ?? gates.confirmDestructive,
+        pauseOnSecureInput: parsed.data.pauseOnSecureInput ?? gates.pauseOnSecureInput,
+      };
       return getComputerUseStatus();
     },
     requestApproval(gate: Exclude<keyof Gates, "pauseOnSecureInput">, reason: string) {

@@ -40,16 +40,18 @@ async function directory(path: string) {
 }
 
 function isMarkdown(path: string) {
-  return [".md", ".markdown"].includes(NodePath.extname(path).toLowerCase());
+  const ext = NodePath.extname(path).toLowerCase();
+  return ext === ".md" || ext === ".markdown";
 }
 
 async function guardedFile(root: string, path: string, create: boolean) {
+  const parts = path.split("/");
   if (
     !path ||
     path.includes("\0") ||
-    NodePath.isAbsolute(path) ||
-    path.split(/[\\/]/).some((part) => !part || part === "." || part === ".." || part === ".git") ||
     path.includes("\\") ||
+    NodePath.isAbsolute(path) ||
+    parts.some((part) => !part || part === "." || part === ".." || part === ".git") ||
     !isMarkdown(path)
   ) {
     throw new FridayError({
@@ -57,7 +59,6 @@ async function guardedFile(root: string, path: string, create: boolean) {
       detail: "Expected a Markdown path inside the memory store.",
     });
   }
-  const parts = path.split("/");
   let current = root;
   for (const [index, part] of parts.entries()) {
     current = NodePath.join(current, part);
@@ -157,7 +158,8 @@ export function createFridayMemoryService(paths: FridayPaths) {
     },
     async searchMemory(storeId: string, query: string) {
       const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-      if (terms.length === 0 || query.length > 512)
+      const firstTerm = terms[0];
+      if (!firstTerm || query.length > 512)
         throw new FridayError({ status: 400, detail: "Invalid memory search query." });
       const root = await storeRoot(storeId);
       const hits: { path: string; line: number; snippet: string }[] = [];
@@ -169,7 +171,7 @@ export function createFridayMemoryService(paths: FridayPaths) {
         for (const [index, snippet] of content.split(/\r?\n/).entries()) {
           const lower = snippet.toLowerCase();
           if (!terms.every((term) => lower.includes(term))) continue;
-          const start = Math.max(0, lower.indexOf(terms[0] ?? "") - 40);
+          const start = Math.max(0, lower.indexOf(firstTerm) - 40);
           hits.push({
             path: entry.path,
             line: index + 1,
@@ -199,7 +201,10 @@ export function createFridayMemoryService(paths: FridayPaths) {
         const fields = log.split("\0");
         const commits = [];
         for (let index = 0; index + 3 < fields.length; index += 4) {
-          const [hash, date, author, subject] = fields.slice(index, index + 4);
+          const hash = fields[index];
+          const date = fields[index + 1];
+          const author = fields[index + 2];
+          const subject = fields[index + 3];
           if (hash && date && author !== undefined && subject !== undefined)
             commits.push({ hash, date, author, subject });
         }
