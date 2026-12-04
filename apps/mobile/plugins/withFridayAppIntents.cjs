@@ -23,7 +23,7 @@ private enum FridayIntentShared {
 
   static var contextURL: URL {
     #if DEBUG
-    if let raw = UserDefaults.standard.string(forKey: "contextURL") ?? sharedDefaults?.string(forKey: "contextURL"),
+    if let raw = UserDefaults.standard.string(forKey: "contextURL"),
        let url = URL(string: raw) {
       return url
     }

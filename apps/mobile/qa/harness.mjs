@@ -55,11 +55,12 @@ const upstream = Bun.serve({
     if (pathname === "/live" && server.upgrade(request, { data: { inputs: 0 } })) return;
     const body = await request.json();
     const last = body.contents.at(-1);
-    const asked = (last.parts ?? [])
+    const parts = last.parts ?? [];
+    const asked = parts
       .map((part) => part.text ?? "")
       .join(" ")
       .toLowerCase();
-    const called = (last.parts ?? []).some((part) => part.functionResponse);
+    const called = parts.some((part) => part.functionResponse);
     return new Response(
       new ReadableStream({
         async start(controller) {
@@ -137,23 +138,28 @@ const upstream = Bun.serve({
               }),
             );
           } else {
-            const macTaskReply = (last.parts ?? []).find(
+            const macTaskReply = parts.find(
               (part) => part.functionResponse?.name === "friday_mac_task",
             )?.functionResponse?.response;
-            const questionReply = (last.parts ?? []).find(
+            const questionReply = parts.find(
               (part) => part.functionResponse?.name === "ask_question",
             )?.functionResponse?.response;
-            const text = macTaskReply
-              ? `Sent to your Mac: **Open the ferry timetable**.\n\n${macTaskReply.message ?? "It will run once approved on your Mac."}`
-              : questionReply
-                ? questionReply.status === "cancelled"
-                  ? "Okay, skipped the question."
-                  : `Got it — recorded your answer: ${JSON.stringify(questionReply.answers ?? {})}${questionReply.text ? ` (${questionReply.text})` : ""}.`
-                : asked.includes("short")
-                  ? "Short answer: **yes**."
-                  : asked.includes("long")
-                    ? long
-                    : answer;
+            let text;
+            if (macTaskReply) {
+              text = `Sent to your Mac: **Open the ferry timetable**.\n\n${macTaskReply.message ?? "It will run once approved on your Mac."}`;
+            } else if (questionReply && questionReply.status === "cancelled") {
+              text = "Okay, skipped the question.";
+            } else if (questionReply) {
+              const extra = questionReply.text ? ` (${questionReply.text})` : "";
+              text = `Got it — recorded your answer: ${JSON.stringify(questionReply.answers ?? {})}${extra}.`;
+            } else if (asked.includes("short")) {
+              text = "Short answer: **yes**.";
+            } else if (asked.includes("long")) {
+              text = long;
+            } else {
+              text = answer;
+            }
+            const chunkMs = Number(process.env.CHUNK_MS ?? 25);
             for (let at = 0; at < text.length; at += 24) {
               controller.enqueue(
                 sse({
@@ -162,7 +168,7 @@ const upstream = Bun.serve({
                   ],
                 }),
               );
-              await Bun.sleep(Number(process.env.CHUNK_MS ?? 25));
+              await Bun.sleep(chunkMs);
             }
           }
           controller.enqueue(

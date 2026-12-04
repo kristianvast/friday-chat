@@ -27,9 +27,8 @@ type ProviderIconProps = {
 
 export function SubProviderLogo(props: { readonly subProvider: string; readonly size?: number }) {
   const { themeAppearance } = useAppearancePreferences();
-  const isDarkMode = themeAppearance === "dark";
   const size = props.size ?? 16;
-  const mono = isDarkMode ? "#e5e5e5" : "#171717";
+  const mono = themeAppearance === "dark" ? "#e5e5e5" : "#171717";
   const name = subProviderDisplayName(props.subProvider);
 
   if (name === "Anthropic") {

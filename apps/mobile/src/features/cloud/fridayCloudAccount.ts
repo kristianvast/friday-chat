@@ -37,52 +37,47 @@ interface TokenExchangeReply {
   readonly expires_in: string;
 }
 
-function trimTrailingSlash(url: string): string {
-  return url.replace(/\/+$/, "");
-}
-
 function readEnv(key: string): string | null {
   if (typeof process === "undefined") return null;
-  const val = process.env[key]?.trim();
-  return val && val.length > 0 ? val : null;
+  return process.env[key]?.trim() || null;
 }
 
 function resolveScheme(): string {
   const raw = Constants.expoConfig?.scheme;
-  if (typeof raw === "string" && raw.trim().length > 0) return raw.trim();
-  if (Array.isArray(raw) && typeof raw[0] === "string" && raw[0].trim().length > 0) {
-    return raw[0].trim();
-  }
-  return "friday";
+  const candidate = Array.isArray(raw) ? raw[0] : raw;
+  const trimmed = typeof candidate === "string" ? candidate.trim() : "";
+  return trimmed || "friday";
+}
+
+function resolveServiceURL(argName: string, envKey: string, fallback: string): string {
+  const override = getFridayLaunchArg(argName) || readEnv(envKey);
+  return override ? override.replace(/\/+$/, "") : fallback;
 }
 
 function resolveGatewayURL(): string {
-  const fromArg = getFridayLaunchArg("gatewayURL");
-  if (fromArg) return trimTrailingSlash(fromArg);
-  const fromEnv = readEnv("EXPO_PUBLIC_FRIDAY_GATEWAY_URL");
-  if (fromEnv) return trimTrailingSlash(fromEnv);
-  return DEFAULT_FRIDAY_GATEWAY_URL;
+  return resolveServiceURL(
+    "gatewayURL",
+    "EXPO_PUBLIC_FRIDAY_GATEWAY_URL",
+    DEFAULT_FRIDAY_GATEWAY_URL,
+  );
 }
 
 function resolveContextURL(): string {
-  const fromArg = getFridayLaunchArg("contextURL");
-  if (fromArg) return trimTrailingSlash(fromArg);
-  const fromEnv = readEnv("EXPO_PUBLIC_FRIDAY_CONTEXT_URL");
-  if (fromEnv) return trimTrailingSlash(fromEnv);
-  return DEFAULT_FRIDAY_CONTEXT_URL;
+  return resolveServiceURL(
+    "contextURL",
+    "EXPO_PUBLIC_FRIDAY_CONTEXT_URL",
+    DEFAULT_FRIDAY_CONTEXT_URL,
+  );
 }
 
 function resolveDebugToken(): string | null {
   return getFridayLaunchArg("idToken") ?? readEnv("EXPO_PUBLIC_FRIDAY_CLOUD_ID_TOKEN");
 }
 
-function randomHexState(byteCount = 32): string {
-  const bytes = Crypto.getRandomBytes(byteCount);
-  let out = "";
-  for (let i = 0; i < bytes.length; i += 1) {
-    out += bytes[i]!.toString(16).padStart(2, "0");
-  }
-  return out;
+function randomHexState(): string {
+  return Array.from(Crypto.getRandomBytes(32), (byte) => byte.toString(16).padStart(2, "0")).join(
+    "",
+  );
 }
 
 function singleQueryParam(url: URL, name: string): string | null {
@@ -142,13 +137,7 @@ class FridayCloudAccountController {
   }
 
   #syncRelayProvider(signedIn: boolean): void {
-    if (signedIn) {
-      setFridayCloudTokenProvider({
-        getIdToken: () => this.getIdToken(),
-      });
-    } else {
-      setFridayCloudTokenProvider(null);
-    }
+    setFridayCloudTokenProvider(signedIn ? { getIdToken: () => this.getIdToken() } : null);
   }
 
   async hydrate(): Promise<void> {
@@ -193,7 +182,7 @@ class FridayCloudAccountController {
 
   async signIn(): Promise<boolean> {
     if (this.#snapshot.signingIn) return false;
-    const state = randomHexState(32);
+    const state = randomHexState();
     this.#pendingState = state;
     this.#emit({ signingIn: true, failure: null });
 
