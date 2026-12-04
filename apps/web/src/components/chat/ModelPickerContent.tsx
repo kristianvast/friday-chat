@@ -89,6 +89,7 @@ type ModelPickerItem = {
   name: string;
   shortName?: string;
   subProvider?: string;
+  logoSubProvider?: string;
   badge?: "new";
   instanceId: ProviderInstanceId;
   driverKind: ProviderDriverKind;
@@ -629,6 +630,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           name: model.name,
           ...(model.shortName ? { shortName: model.shortName } : {}),
           ...(model.subProvider ? { subProvider: model.subProvider } : {}),
+          ...(model.logoSubProvider ? { logoSubProvider: model.logoSubProvider } : {}),
           ...(model.badge ? { badge: model.badge } : {}),
           ...(model.isLegacy ? { isLegacy: true } : {}),
           ...(model.isUnavailable ? { isUnavailable: true } : {}),
@@ -1367,7 +1369,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     subProvider={
                       engineInstanceId !== null && !isSearching ? undefined : model.subProvider
                     }
-                    logoSubProvider={model.subProvider}
+                    logoSubProvider={model.subProvider ?? model.logoSubProvider}
                     instanceId={model.instanceId}
                     driverKind={model.driverKind}
                     providerDisplayName={model.instanceDisplayName}

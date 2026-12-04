@@ -51,8 +51,14 @@ export async function discoverOmo(input: {
     });
     const providerNames = models.flatMap((model) => (model.subProvider ? [model.subProvider] : []));
     const subProviders = [...new Set(providerNames)].map((name) => ({ name }));
+    const defaultProvider = string(record(record(state).model).provider);
     return {
-      models: [OMO_DEFAULT_MODEL, ...models],
+      models: [
+        defaultProvider
+          ? { ...OMO_DEFAULT_MODEL, logoSubProvider: defaultProvider }
+          : OMO_DEFAULT_MODEL,
+        ...models,
+      ],
       subProviders,
       ...parseOmoDiscoveredCommands(commands),
     };
