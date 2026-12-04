@@ -52,6 +52,12 @@ const readKeybindingsConfig = (configPath: string) =>
     return yield* decodeKeybindingsConfigJson(rawConfig);
   });
 
+const chatNewModT = {
+  key: "mod+t",
+  command: "chat.new",
+  when: "!rightPanelOpen && !terminalFocus",
+} as const;
+
 function scriptBindingsAtChatNewCutoff(hiddenChatNewBindings: 0 | 1) {
   const defaults = SharedKeybindings.DEFAULT_RESOLVED_KEYBINDINGS;
   const firstChatNew = defaults.findIndex((binding) => binding.command === "chat.new");
@@ -508,6 +514,7 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
         rule.command === target.command || rule.command === unrelated.command;
       const expected = SharedKeybindings.compileResolvedKeybindingsConfig([
         sibling,
+        chatNewModT,
         unrelated,
         replacement,
       ]);
@@ -532,6 +539,7 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
         SharedKeybindings.compileResolvedKeybindingsConfig([
           { key: "mod+n", command: added.command, when: "!terminalFocus" },
           { key: "mod+shift+o", command: added.command, when: "!terminalFocus" },
+          chatNewModT,
           added,
         ]),
       );
@@ -574,14 +582,14 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       const before = yield* keybindings.getSnapshot;
       assert.deepEqual(
         before.keybindings.filter(relevant),
-        SharedKeybindings.compileResolvedKeybindingsConfig([target, local]),
+        SharedKeybindings.compileResolvedKeybindingsConfig([target, chatNewModT, local]),
       );
 
       const replacement = { ...target, key: "f8" };
       const saved = yield* keybindings.upsertKeybindingRule({ ...replacement, replace: target });
       assert.deepEqual(
         saved.keybindings.filter(relevant),
-        SharedKeybindings.compileResolvedKeybindingsConfig([local, replacement]),
+        SharedKeybindings.compileResolvedKeybindingsConfig([local, chatNewModT, replacement]),
       );
     }).pipe(Effect.provide(layerKeybindings())),
   );
@@ -601,7 +609,7 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
         const before = yield* keybindings.getSnapshot;
         assert.deepEqual(
           before.keybindings.filter(isChatNew),
-          SharedKeybindings.compileResolvedKeybindingsConfig([target, sibling]),
+          SharedKeybindings.compileResolvedKeybindingsConfig([target, sibling, chatNewModT]),
         );
 
         const afterUnrelatedSave = yield* keybindings.upsertKeybindingRule({
@@ -610,14 +618,14 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
         });
         assert.deepEqual(
           afterUnrelatedSave.keybindings.filter(isChatNew),
-          SharedKeybindings.compileResolvedKeybindingsConfig([sibling]),
+          SharedKeybindings.compileResolvedKeybindingsConfig([sibling, chatNewModT]),
         );
 
         const replacement = { ...target, key: "f8" };
         const saved = yield* keybindings.upsertKeybindingRule({ ...replacement, replace: target });
         assert.deepEqual(
           saved.keybindings.filter(isChatNew),
-          SharedKeybindings.compileResolvedKeybindingsConfig([sibling, replacement]),
+          SharedKeybindings.compileResolvedKeybindingsConfig([sibling, chatNewModT, replacement]),
         );
       }).pipe(Effect.provide(layerKeybindings())),
   );

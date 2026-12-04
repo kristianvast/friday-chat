@@ -114,6 +114,11 @@ const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
       when: "composerFocus && draftThreadRoute",
     },
   },
+  {
+    id: "chat.new:mod+t",
+    alongside: { key: "mod+n", command: "chat.new", when: "!terminalFocus" },
+    rule: { key: "mod+t", command: "chat.new", when: "!rightPanelOpen && !terminalFocus" },
+  },
 ];
 
 function keybindingShortcutContext(rule: KeybindingRule): string | null {
