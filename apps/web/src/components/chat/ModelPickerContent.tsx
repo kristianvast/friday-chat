@@ -89,7 +89,6 @@ type ModelPickerItem = {
   name: string;
   shortName?: string;
   subProvider?: string;
-  logoSubProvider?: string;
   badge?: "new";
   instanceId: ProviderInstanceId;
   driverKind: ProviderDriverKind;
@@ -116,7 +115,9 @@ export function resolveModelPickerSelectedModel(input: {
       availableModels.find((option) => option.isDefault)
     );
   }
-  return input.options.find((option) => option.slug === input.model);
+  const option = input.options.find((candidate) => candidate.slug === input.model);
+  const resolvesTo = option?.resolvesTo;
+  return (resolvesTo && input.options.find((candidate) => candidate.slug === resolvesTo)) || option;
 }
 
 function shouldIncludeModelPickerOption(input: {
@@ -128,6 +129,8 @@ function shouldIncludeModelPickerOption(input: {
   if (input.entry.driverKind === "antigravity" && input.option.slug === ANTIGRAVITY_DEFAULT_MODEL) {
     return false;
   }
+  // OmO's Default follows the Profile tab, which shows the active lane.
+  if (input.entry.driverKind === "omo" && input.option.slug === "default") return false;
   if (isProviderInstancePickerReady(input.entry)) return true;
   return (
     input.entry.enabled &&
@@ -630,7 +633,6 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           name: model.name,
           ...(model.shortName ? { shortName: model.shortName } : {}),
           ...(model.subProvider ? { subProvider: model.subProvider } : {}),
-          ...(model.logoSubProvider ? { logoSubProvider: model.logoSubProvider } : {}),
           ...(model.badge ? { badge: model.badge } : {}),
           ...(model.isLegacy ? { isLegacy: true } : {}),
           ...(model.isUnavailable ? { isUnavailable: true } : {}),
@@ -1369,7 +1371,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     subProvider={
                       engineInstanceId !== null && !isSearching ? undefined : model.subProvider
                     }
-                    logoSubProvider={model.subProvider ?? model.logoSubProvider}
+                    logoSubProvider={model.subProvider}
                     instanceId={model.instanceId}
                     driverKind={model.driverKind}
                     providerDisplayName={model.instanceDisplayName}

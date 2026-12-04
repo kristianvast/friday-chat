@@ -66,7 +66,7 @@ export interface AppModelOption {
   name: string;
   shortName?: string;
   subProvider?: string;
-  logoSubProvider?: string;
+  resolvesTo?: string;
   aliases?: ReadonlyArray<string>;
   badge?: "new";
   isCustom: boolean;
@@ -106,7 +106,7 @@ function toAppModelOption(
   const shortName = resolveModelShortName(model, driverKind);
   if (shortName) option.shortName = shortName;
   if (model.subProvider) option.subProvider = model.subProvider;
-  if (model.logoSubProvider) option.logoSubProvider = model.logoSubProvider;
+  if (model.resolvesTo) option.resolvesTo = model.resolvesTo;
   if (model.aliases) option.aliases = model.aliases;
   if (model.badge) option.badge = model.badge;
   if (model.isDefault) option.isDefault = true;

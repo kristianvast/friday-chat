@@ -271,7 +271,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     return {
       ...selection,
       entry,
-      subProvider: model?.subProvider ?? model?.logoSubProvider,
+      subProvider: model?.subProvider,
       label: model
         ? withUnavailable(getTriggerDisplayModelName(model, entry?.driverKind), model.isUnavailable)
         : selection.model,
@@ -446,7 +446,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 accentColor={activeEntry.accentColor}
                 acpRegistryAgentId={activeEntry.acpRegistryAgentId}
                 acpRegistryIconUrl={activeEntry.acpRegistryIconUrl}
-                subProvider={selectedModel?.subProvider ?? selectedModel?.logoSubProvider}
+                subProvider={selectedModel?.subProvider}
                 showBadge={showInstanceBadge}
                 className="size-4"
                 iconClassName={cn("size-4", props.activeProviderIconClassName)}
@@ -526,13 +526,24 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           <>
             <ModelPickerProfiles
               agent={activeInstanceId === COMPLEX_INSTANCE_ID ? "complex" : "casual"}
-              model={props.model}
+              // Casual's Default is matched to a lane by the model it runs.
+              model={
+                activeInstanceId === COMPLEX_INSTANCE_ID
+                  ? props.model
+                  : (selectedModel?.slug ?? props.model)
+              }
               effort={props.currentEffort ?? null}
               options={selectedInstanceOptions}
               onPick={(lane) => {
-                if (activeInstanceId === COMPLEX_INSTANCE_ID)
+                if (activeInstanceId === COMPLEX_INSTANCE_ID) {
                   props.onInstanceModelChange(COMPLEX_INSTANCE_ID, "default");
-                else props.onLanePick?.(activeInstanceId, lane.slug, lane.variant);
+                  // Default now runs the new lane's model; re-read it for the trigger.
+                  if (props.environmentId !== null)
+                    void refreshProviders({
+                      environmentId: props.environmentId,
+                      input: { instanceId: COMPLEX_INSTANCE_ID },
+                    });
+                } else props.onLanePick?.(activeInstanceId, lane.slug, lane.variant);
                 setIsMenuOpen(false);
               }}
             />

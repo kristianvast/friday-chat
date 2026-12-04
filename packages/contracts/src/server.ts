@@ -81,8 +81,8 @@ export const ServerProviderModel = Schema.Struct({
   name: TrimmedNonEmptyString,
   shortName: Schema.optional(TrimmedNonEmptyString),
   subProvider: Schema.optional(TrimmedNonEmptyString),
-  /** The service an alias such as Default runs on now; pickers show its logo. */
-  logoSubProvider: Schema.optional(TrimmedNonEmptyString),
+  /** The model an alias such as Default runs now; pickers show that model in its place. */
+  resolvesTo: Schema.optional(TrimmedNonEmptyString),
   aliases: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   badge: Schema.optional(Schema.Literal("new")),
   isCustom: Schema.Boolean,
