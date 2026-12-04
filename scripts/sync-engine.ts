@@ -123,8 +123,8 @@ function writeWrapper(
 # Keeps upstream omo-native untouched while injecting Friday Agents identity.
 export FRIDAY_DESKTOP_ENGINE="1"
 export SENPI_DESKTOP_HOST_APP="Friday"
-OMO_BIN="$HOME/.local/bin/omo"
-[ -x "$OMO_BIN" ] || OMO_BIN=$(ls -t "$HOME"/.omo/binary-runtime/*/omo 2>/dev/null | head -n 1)
+OMO_BIN=$(ls -t "$HOME"/.omo/binary-runtime/*/omo 2>/dev/null | head -n 1)
+[ -n "$OMO_BIN" ] || { [ -x "$HOME/.local/bin/omo" ] && OMO_BIN="$HOME/.local/bin/omo"; }
 [ -n "$OMO_BIN" ] || OMO_BIN=${JSON.stringify(omoBin)}
 ${pluginDir ? `exec "$OMO_BIN" --extension ${JSON.stringify(pluginDir)} "$@"` : `exec "$OMO_BIN" "$@"`}
 `;

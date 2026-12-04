@@ -113,12 +113,12 @@ export function resolveOmoBinary({
 } = {}): string {
   const override = env["FRIDAY_OMO_BIN"]?.trim();
   if (override) return override;
-  for (const path of [
-    NodePath.join(repoRoot, ".friday-runtime", "omo", "bin", "friday-omo"),
-    NodePath.join(homeDir, ".local", "bin", "omo"),
-  ]) {
-    if (executable(path) !== undefined) return path;
-  }
+  const bundled = NodePath.join(repoRoot, ".friday-runtime", "omo", "bin", "friday-omo");
+  if (executable(bundled) !== undefined) return bundled;
+  // The provisioned runtime comes before ~/.local/bin/omo: omo's PTY layer reads the package.json
+  // beside the executable, and without it every bash, grep and monitor tool call fails.
+  const local = NodePath.join(homeDir, ".local", "bin", "omo");
+  const fallback = executable(local) === undefined ? "omo" : local;
   const runtime = NodePath.join(homeDir, ".omo", "binary-runtime");
   try {
     const candidates = NodeFS.readdirSync(runtime).flatMap((name) => {
@@ -129,9 +129,9 @@ export function resolveOmoBinary({
     candidates.sort(
       (a, b) => b.mtime - a.mtime || b.path.localeCompare(a.path, undefined, { numeric: true }),
     );
-    return candidates[0]?.path ?? "omo";
+    return candidates[0]?.path ?? fallback;
   } catch (error) {
-    if (error instanceof Error && "code" in error) return "omo";
+    if (error instanceof Error && "code" in error) return fallback;
     throw error;
   }
 }

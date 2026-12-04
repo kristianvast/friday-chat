@@ -6,7 +6,7 @@ import { expect, it } from "vite-plus/test";
 
 import { resolveOmoBinary } from "./binary.ts";
 
-it("prefers the explicit engine, then bundled and local builds, then the newest executable runtime", async () => {
+it("prefers the explicit engine, then the bundled build, then the newest executable runtime, then ~/.local/bin", async () => {
   const homeDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "omo-binary-test-"));
   try {
     const repoRoot = NodePath.join(homeDir, "repo");
@@ -19,12 +19,12 @@ it("prefers the explicit engine, then bundled and local builds, then the newest 
     };
     const discover = () => resolveOmoBinary({ homeDir, repoRoot, env: {} });
     expect(discover()).toBe("omo");
+    const local = await candidate(".local/bin/omo", 1_600_000_000);
+    expect(discover()).toBe(local);
     const newest = await candidate(".omo/binary-runtime/2.0/omo", 1_800_000_000);
     await candidate(".omo/binary-runtime/1.0/omo", 1_500_000_000);
     await candidate(".omo/binary-runtime/3.0/omo", 1_900_000_000, 0o600);
     expect(discover()).toBe(newest);
-    const local = await candidate(".local/bin/omo", 1_600_000_000);
-    expect(discover()).toBe(local);
     const bundled = await candidate("repo/.friday-runtime/omo/bin/friday-omo", 1_400_000_000);
     expect(discover()).toBe(bundled);
     expect(resolveOmoBinary({ homeDir, repoRoot, env: { FRIDAY_OMO_BIN: " custom-omo " } })).toBe(
