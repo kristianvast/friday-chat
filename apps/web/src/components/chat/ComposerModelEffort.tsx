@@ -93,7 +93,6 @@ export function describeComposerEffort(
   detail: string | null;
   reasoningLabel: string | null;
   reasoningGlyph: ReturnType<typeof resolveEffortGlyph>;
-  hasReasoning: boolean;
   modelExtrasSuffix: ReactNode;
 } {
   if (!traits)
@@ -102,7 +101,6 @@ export function describeComposerEffort(
       detail: null,
       reasoningLabel: null,
       reasoningGlyph: null,
-      hasReasoning: false,
       modelExtrasSuffix: null,
     };
   const visibility = getTraitsSectionVisibility({ ...traits, resolve });
@@ -112,7 +110,6 @@ export function describeComposerEffort(
       detail: null,
       reasoningLabel: null,
       reasoningGlyph: null,
-      hasReasoning: false,
       modelExtrasSuffix: null,
     };
   const modelSelection =
@@ -175,14 +172,12 @@ export function describeComposerEffort(
       detail: display.label,
       reasoningLabel: null,
       reasoningGlyph: null,
-      hasReasoning: reasoning !== null,
       modelExtrasSuffix: null,
     };
   return {
     detail: display.label,
     reasoningLabel: word,
     reasoningGlyph: glyph,
-    hasReasoning: reasoning !== null,
     suffix: (
       <span
         className={cn(

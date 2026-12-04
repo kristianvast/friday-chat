@@ -734,14 +734,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         counts.set(model.subProvider, (counts.get(model.subProvider) ?? 0) + 1);
     }
     return [...counts]
-      .map(([subProvider, count]) => {
-        return {
-          selection: `sub:${subProvider}` as const,
-          label: subProviderDisplayName(subProvider),
-          subProvider,
-          count,
-        };
-      })
+      .map(([subProvider, count]) => ({
+        selection: `sub:${subProvider}` as const,
+        label: subProviderDisplayName(subProvider),
+        subProvider,
+        count,
+      }))
       .sort((a, b) => a.label.localeCompare(b.label));
   })();
   const matchesSidebarSelection = (model: ModelPickerItem) =>
