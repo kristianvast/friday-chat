@@ -26,6 +26,8 @@ export function sessionLaunchEnv(
     // auto_title_sessions: OmO names each session itself, as its own TUI does.
     OMO_RPC_CLIENT_CAPABILITIES:
       "question,interactive_user,extension_events,grant_select,auto_title_sessions",
+    // A person chats here: extensions such as Friday's connector treat it like OmO's desktop app.
+    OMO_NATIVE_SURFACE: "desktop",
     ...(config ? { T3_MCP_URL: config.endpoint, T3_MCP_AUTH: config.authorizationHeader } : {}),
   };
 }

@@ -47,6 +47,7 @@ done
     const launchEnv = sessionLaunchEnv(baseEnv, undefined);
     expect(launchEnv["HOME"]).toBe(scratchHome);
     expect(launchEnv["OMO_CODING_AGENT_DIR"]).toBe(agentDir);
+    expect(launchEnv["OMO_NATIVE_SURFACE"]).toBe("desktop");
 
     rpc = connectOmo({
       binary,
