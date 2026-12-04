@@ -39,6 +39,7 @@ import {
 
 import { now, ref } from "./turn.ts";
 import { activeTurn } from "./activeTurn.ts";
+import { dialogRouter, isAsyncQuestion, isResolvedDialog } from "./dialogs.ts";
 import { pendingWork, samePendingWork, wakeNotification } from "./background.ts";
 import { history, invalid } from "./history.ts";
 import { presets, sessionLaunch } from "./launch.ts";
@@ -167,6 +168,18 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
         let boundThread: OrchestrationV2ProviderThread | undefined;
         let contextWindow: number | undefined;
         let waitingWork: OrchestrationV2PendingBackgroundTask[] = [];
+        const dialogs = dialogRouter(
+          publish,
+          (id, response) => rpc.respond(id, response),
+          () =>
+            boundThread?.appThreadId
+              ? {
+                  threadId: boundThread.appThreadId,
+                  providerThreadId: boundThread.id,
+                  providerSessionId: input.providerSessionId,
+                }
+              : undefined,
+        );
         // A run OmO starts itself when a monitor or background job wakes it; held until a continuation run claims it.
         // The continuation is offered at the run's first message, so it can carry OmO's wake message as its notification.
         let wake:
@@ -248,6 +261,7 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
               onExit() {
                 current?.finish(true);
                 current = undefined;
+                dialogs.close();
                 Queue.endUnsafe(queue);
               },
               onEvent(event) {
@@ -274,6 +288,11 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
                   }
                 }
                 const a = current;
+                if (!a && isAsyncQuestion(event)) {
+                  dialogs.handle(event);
+                  return;
+                }
+                if (!a && isResolvedDialog(event)) dialogs.handle(event);
                 if (!a) {
                   if (wake) {
                     wake.events.push(event);
@@ -381,7 +400,9 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
           providerSession,
           canResumeAfterRestart: Boolean(nativeId),
           events: Stream.fromQueue(queue),
-          hasPendingBackgroundWork: Effect.sync(() => waitingWork.length > 0 || wake !== undefined),
+          hasPendingBackgroundWork: Effect.sync(
+            () => waitingWork.length > 0 || wake !== undefined || dialogs.hasOpenQuestions(),
+          ),
           backgroundTasksEndWithProcess: true,
           ensureThread: Effect.fn("OmoAdapter.ensureThread")(function* (thread) {
             if (thread.forceNewNativeThread && input.initialNativeThreadId) {
@@ -441,7 +462,7 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
               startedAt: now(),
               completedAt: null,
             };
-            const active = activeTurn(turnInput, turn, publish, rpc.respond);
+            const active = activeTurn(turnInput, turn, publish, dialogs);
             const payload = continuation
               ? undefined
               : yield* promptPayload(turnInput.message.text, turnInput.message.attachments).pipe(
@@ -554,10 +575,7 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
           }),
           respondToRuntimeRequest: (r) =>
             Effect.try({
-              try: () => {
-                if (!current) throw new Error();
-                current.dialogs.answer(r);
-              },
+              try: () => dialogs.answer(r),
               catch: () => invalid("Unknown or expired OmO request"),
             }),
           ...historyApi.api,

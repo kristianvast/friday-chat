@@ -1,6 +1,10 @@
 import {
   NodeId,
   RuntimeRequestId,
+  TurnItemId,
+  type ProviderSessionId,
+  type ProviderThreadId,
+  type ThreadId,
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2TurnItem,
@@ -10,9 +14,20 @@ import {
 import type { ProviderAdapterV2RuntimeRequestResponseInput as Response } from "@t3tools/provider-core/server/ProviderAdapter";
 import { OMO_PROVIDER as driver } from "./capabilities.ts";
 import { record, string } from "./rpc.ts";
-import { now, ref, type TurnContext } from "./turn.ts";
+import { now, ref, type Publish, type TurnContext } from "./turn.ts";
 
 type Frame = Record<string, unknown>;
+export type DialogSession = {
+  readonly threadId: ThreadId;
+  readonly providerThreadId: ProviderThreadId;
+  readonly providerSessionId: ProviderSessionId;
+};
+
+/** OmO keeps a question the agent asked without waiting open past the turn, until it is answered or times out. */
+export const isAsyncQuestion = (e: Frame) =>
+  e.type === "extension_ui_request" && e.method === "question" && e.waitForAnswer === false;
+export const isResolvedDialog = (e: Frame) =>
+  e.type === "question_resolved" || e.type === "ui_request_resolved";
 const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor", "question"]);
 const ALLOW_ONCE_RE = /^allow(?: once| this change)?$/i;
 const ALLOW_ALWAYS_RE = /^allow always$/i;
@@ -128,20 +143,84 @@ function reply(
     : { cancelled: true };
 }
 
-export function dialogRouter(ctx: TurnContext, send: (id: string, response: Frame) => void) {
+function turnPlace(ctx: TurnContext, id: string) {
+  const base = ctx.base(`dialog:${id}`);
+  return {
+    base,
+    requestId: RuntimeRequestId.make(base.id),
+    parentNodeId: ctx.input.rootNodeId,
+    rootNodeId: ctx.input.rootNodeId,
+    providerSessionId: ctx.input.providerThread.providerSessionId!,
+  };
+}
+
+function sessionPlace(session: DialogSession, id: string) {
+  const requestId = RuntimeRequestId.make(`${session.providerSessionId}:dialog:${id}`);
+  const stamp = now();
+  return {
+    base: {
+      id: TurnItemId.make(requestId),
+      threadId: session.threadId,
+      runId: null,
+      nodeId: NodeId.make(requestId),
+      providerThreadId: session.providerThreadId,
+      providerTurnId: null,
+      nativeItemRef: ref(id),
+      parentItemId: null,
+      ordinal: 1,
+      startedAt: stamp,
+      updatedAt: stamp,
+      completedAt: null,
+    },
+    requestId,
+    parentNodeId: null,
+    rootNodeId: NodeId.make(requestId),
+    providerSessionId: session.providerSessionId,
+  };
+}
+
+function resolvedStatus(e: Frame): OrchestrationV2RuntimeRequest["status"] {
+  if (e.outcome === "answered" || e.outcome === "comment-submitted") return "resolved";
+  return e.outcome === "timed_out" ? "expired" : "cancelled";
+}
+
+export type DialogRouter = ReturnType<typeof dialogRouter>;
+
+export function dialogRouter(
+  publish: Publish,
+  send: (id: string, response: Frame) => void,
+  session: () => DialogSession | undefined,
+) {
   const pending = new Map<
     string,
-    { answer: (r: Response) => void; close: () => void; nativeId: string }
+    {
+      answer: (r: Response) => void;
+      close: (status: OrchestrationV2RuntimeRequest["status"]) => void;
+      nativeId: string;
+      outlivesTurn: boolean;
+    }
   >();
   const feedbackByToolCall = new Map<string, string>();
   return {
-    handle(e: Frame) {
-      if (e.type === "question_resolved" || e.type === "ui_request_resolved") {
-        for (const p of pending.values()) if (p.nativeId === (e.id ?? e.uiRequestId)) p.close();
+    handle(e: Frame, ctx?: TurnContext) {
+      if (isResolvedDialog(e)) {
+        for (const p of pending.values())
+          if (p.nativeId === (e.id ?? e.uiRequestId)) p.close(resolvedStatus(e));
         return;
       }
       const id = string(e.id);
       if (e.type !== "extension_ui_request" || !id || !DIALOG_METHODS.has(String(e.method))) return;
+      const outlivesTurn = isAsyncQuestion(e);
+      let place: ReturnType<typeof turnPlace> | ReturnType<typeof sessionPlace>;
+      if (outlivesTurn) {
+        const s = session();
+        if (!s) return;
+        place = sessionPlace(s, id);
+      } else {
+        if (!ctx) return;
+        place = turnPlace(ctx, id);
+      }
+      const { base, requestId } = place;
       const toolCallId = string(e.toolCallId);
       if (e.method === "input" && toolCallId) {
         const text = feedbackByToolCall.get(toolCallId);
@@ -151,8 +230,6 @@ export function dialogRouter(ctx: TurnContext, send: (id: string, response: Fram
           return;
         }
       }
-      const base = ctx.base(`dialog:${id}`);
-      const requestId = RuntimeRequestId.make(base.id);
       if (pending.has(requestId)) return;
       const title = string(e.title) ?? "Question";
       const nodeId = NodeId.make(requestId);
@@ -173,13 +250,13 @@ export function dialogRouter(ctx: TurnContext, send: (id: string, response: Fram
       const request: OrchestrationV2RuntimeRequest = {
         id: requestId,
         nodeId,
-        providerTurnId: ctx.turn.id,
+        providerTurnId: base.providerTurnId,
         nativeRequestRef: ref(id),
         kind: approval ? kind : "user_input",
         status: "pending",
         responseCapability: {
           type: "live",
-          providerSessionId: ctx.input.providerThread.providerSessionId!,
+          providerSessionId: place.providerSessionId,
           ...(supportsFeedback ? { supportsFeedback: true } : {}),
         },
         createdAt: base.startedAt,
@@ -189,8 +266,8 @@ export function dialogRouter(ctx: TurnContext, send: (id: string, response: Fram
         id: nodeId,
         threadId: base.threadId,
         runId: base.runId,
-        parentNodeId: ctx.input.rootNodeId,
-        rootNodeId: ctx.input.rootNodeId,
+        parentNodeId: place.parentNodeId,
+        rootNodeId: place.rootNodeId,
         kind: approval ? "approval_request" : "user_input_request",
         status: "waiting",
         countsForRun: false,
@@ -217,18 +294,22 @@ export function dialogRouter(ctx: TurnContext, send: (id: string, response: Fram
         let phase: "waiting" | "completed" | "cancelled" = "cancelled";
         if (status === "pending") phase = "waiting";
         else if (status === "resolved") phase = "completed";
-        ctx.publish({
+        publish({
           type: "runtime_request.updated",
           driver,
           threadId: base.threadId,
           runtimeRequest: { ...request, status, resolvedAt: at },
         });
-        ctx.publish({
+        publish({
           type: "node.updated",
           driver,
           node: { ...node, status: phase, completedAt: at },
         });
-        ctx.item({ ...item, status: phase, completedAt: at, updatedAt: at ?? base.updatedAt });
+        publish({
+          type: "turn_item.updated",
+          driver,
+          turnItem: { ...item, status: phase, completedAt: at, updatedAt: at ?? base.updatedAt },
+        });
       };
       let timeout: AbortSignal | undefined;
       const expire = () => close("expired");
@@ -239,6 +320,8 @@ export function dialogRouter(ctx: TurnContext, send: (id: string, response: Fram
       };
       pending.set(requestId, {
         nativeId: id,
+        outlivesTurn,
+        close,
         answer(r) {
           send(
             id,
@@ -247,9 +330,6 @@ export function dialogRouter(ctx: TurnContext, send: (id: string, response: Fram
             }),
           );
           close("resolved");
-        },
-        close() {
-          close("cancelled");
         },
       });
       const ms = e.remainingMs ?? e.timeout;
@@ -264,9 +344,14 @@ export function dialogRouter(ctx: TurnContext, send: (id: string, response: Fram
       if (!p) throw new Error("Unknown or expired OmO request");
       p.answer(r);
     },
+    closeTurn() {
+      feedbackByToolCall.clear();
+      for (const p of pending.values()) if (!p.outlivesTurn) p.close("cancelled");
+    },
     close() {
       feedbackByToolCall.clear();
-      for (const p of pending.values()) p.close();
+      for (const p of pending.values()) p.close("cancelled");
     },
+    hasOpenQuestions: () => [...pending.values()].some((p) => p.outlivesTurn),
   };
 }

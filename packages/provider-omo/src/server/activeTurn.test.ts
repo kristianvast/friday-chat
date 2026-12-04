@@ -2,6 +2,7 @@ import type { OrchestrationV2ProviderTurn } from "@t3tools/contracts";
 import type * as Adapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { describe, expect, it } from "vite-plus/test";
 import { activeTurn } from "./activeTurn.ts";
+import { dialogRouter, type DialogSession } from "./dialogs.ts";
 
 const input = {
   threadId: "thread-1",
@@ -11,6 +12,11 @@ const input = {
   providerThread: { id: "provider-thread-1", providerInstanceId: "omo" },
 } as unknown as Adapter.ProviderAdapterV2TurnInput;
 const turn = { id: "turn-1", providerThreadId: "provider-thread-1" } as OrchestrationV2ProviderTurn;
+const noDialogs = dialogRouter(
+  () => {},
+  () => {},
+  () => undefined,
+);
 
 const say = (text: string) => [
   { type: "message_start", message: { role: "assistant" } },
@@ -23,12 +29,7 @@ const call = (toolCallId: string, toolName: string) => [
 
 function finalAnswers(events: ReadonlyArray<Record<string, unknown>>, interrupted = false) {
   const published: Adapter.ProviderAdapterV2Event[] = [];
-  const active = activeTurn(
-    input,
-    turn,
-    (e) => published.push(e),
-    () => {},
-  );
+  const active = activeTurn(input, turn, (e) => published.push(e), noDialogs);
   for (const e of events) active.handle(e);
   if (interrupted) active.interrupt();
   active.finish();
@@ -66,12 +67,7 @@ describe("omo turn answer", () => {
 describe("omo wakes during a turn", () => {
   it("shows each wake OmO receives as a notification, but not the context it adds", () => {
     const published: Adapter.ProviderAdapterV2Event[] = [];
-    const active = activeTurn(
-      input,
-      turn,
-      (e) => published.push(e),
-      () => {},
-    );
+    const active = activeTurn(input, turn, (e) => published.push(e), noDialogs);
     const custom = (customType: string, content: string) => ({
       type: "message_start",
       message: { role: "custom", customType, content, details: {} },
@@ -86,5 +82,71 @@ describe("omo wakes during a turn", () => {
           : [],
       ),
     ).toEqual(["Background code cell finished", "Continuing open todo work"]);
+  });
+});
+
+describe("omo questions", () => {
+  const session = {
+    threadId: "thread-1",
+    providerThreadId: "provider-thread-1",
+    providerSessionId: "session-1",
+  } as unknown as DialogSession;
+  const question = (id: string, waitForAnswer: boolean) => ({
+    type: "extension_ui_request",
+    id,
+    method: "question",
+    waitForAnswer,
+    questions: [{ id: "q1", header: "Sleep", question: "Sleep?", options: [{ label: "Yes" }] }],
+  });
+
+  function setup() {
+    const published: Adapter.ProviderAdapterV2Event[] = [];
+    const sent: Array<[string, Record<string, unknown>]> = [];
+    const dialogs = dialogRouter(
+      (e) => published.push(e),
+      (id, response) => sent.push([id, response]),
+      () => session,
+    );
+    const active = activeTurn(input, turn, (e) => published.push(e), dialogs);
+    const requests = () =>
+      published.flatMap((e) => (e.type === "runtime_request.updated" ? [e.runtimeRequest] : []));
+    return { dialogs, active, sent, requests };
+  }
+
+  it("keeps a question asked without waiting open after the turn ends, outside the turn", () => {
+    const { dialogs, active, requests } = setup();
+    active.handle(question("ask-1", false));
+    active.finish();
+    expect(requests().map((r) => [r.providerTurnId, r.status])).toEqual([[null, "pending"]]);
+    expect(dialogs.hasOpenQuestions()).toBe(true);
+  });
+
+  it("sends an answer given after the turn ended to OmO", () => {
+    const { dialogs, active, sent, requests } = setup();
+    active.handle(question("ask-1", false));
+    active.finish();
+    dialogs.answer({ requestId: requests()[0]!.id, answers: { q1: "Yes" } } as never);
+    expect(sent).toEqual([["ask-1", { answers: { q1: { selected: ["Yes"] } } }]]);
+    expect(requests().at(-1)?.status).toBe("resolved");
+    expect(dialogs.hasOpenQuestions()).toBe(false);
+  });
+
+  it("marks a question OmO timed out as expired", () => {
+    const { dialogs, active, requests } = setup();
+    active.handle(question("ask-1", false));
+    active.finish();
+    dialogs.handle({ type: "question_resolved", id: "ask-1", outcome: "timed_out" });
+    expect(requests().at(-1)?.status).toBe("expired");
+  });
+
+  it("still cancels a blocking question when its turn ends", () => {
+    const { dialogs, active, requests } = setup();
+    active.handle(question("ask-1", true));
+    active.finish();
+    expect(requests().map((r) => [r.providerTurnId, r.status])).toEqual([
+      ["turn-1", "pending"],
+      ["turn-1", "cancelled"],
+    ]);
+    expect(dialogs.hasOpenQuestions()).toBe(false);
   });
 });

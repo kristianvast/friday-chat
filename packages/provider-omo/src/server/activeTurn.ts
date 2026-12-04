@@ -3,7 +3,7 @@ import type * as Adapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import { OMO_PROVIDER as driver } from "./capabilities.ts";
 import { wakeNotification } from "./background.ts";
-import { dialogRouter } from "./dialogs.ts";
+import type { DialogRouter } from "./dialogs.ts";
 import { record, string } from "./rpc.ts";
 import { nativeActivity, now, ref, turnContext, turnStream, type Publish } from "./turn.ts";
 const tokens = (v: unknown) =>
@@ -12,12 +12,11 @@ export function activeTurn(
   input: Adapter.ProviderAdapterV2TurnInput,
   initial: OrchestrationV2ProviderTurn,
   publish: Publish,
-  send: (id: string, r: Record<string, unknown>) => void,
+  dialogs: DialogRouter,
 ) {
   const ctx = turnContext(input, initial, publish),
     stream = turnStream(ctx),
-    activity = nativeActivity(ctx),
-    dialogs = dialogRouter(ctx, send);
+    activity = nativeActivity(ctx);
   let turn = initial,
     stop: unknown,
     interrupted = false,
@@ -57,7 +56,6 @@ export function activeTurn(
   return {
     input,
     turn: initial,
-    dialogs,
     activity,
     report,
     interrupt() {
@@ -72,7 +70,7 @@ export function activeTurn(
     handle(e: Record<string, unknown>) {
       stream.handle(e);
       activity(e);
-      dialogs.handle(e);
+      dialogs.handle(e, ctx);
       const msg = record(e.message),
         u = record(msg.usage ?? record(record(e.assistantMessageEvent).partial).usage);
       if (msg.role === "assistant" || e.type === "message_update") usage(u, u.totalTokens);
@@ -103,7 +101,7 @@ export function activeTurn(
     checkpoint,
     finish(broken = false, failed = false) {
       stream.end({});
-      dialogs.close();
+      dialogs.closeTurn();
       const base = {
         type: "turn.terminal" as const,
         driver,
