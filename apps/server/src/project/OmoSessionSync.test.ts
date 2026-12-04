@@ -100,8 +100,6 @@ it.effect(
       yield* sync();
 
       expect(created).toEqual(["/work/fresh"]);
-      expect(imported.filter((id) => id === "known")).toHaveLength(2);
-      expect(imported.filter((id) => id === stored.get("/work/fresh")?.id)).toHaveLength(1);
-      expect(imported).not.toContain("removed");
+      expect(imported).toEqual(["known", stored.get("/work/fresh")?.id, "known"]);
     }),
 );

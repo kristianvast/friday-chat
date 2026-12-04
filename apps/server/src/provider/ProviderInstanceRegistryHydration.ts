@@ -142,7 +142,7 @@ export const seedCasualInstance = Effect.fn("ProviderInstanceRegistryHydration.s
       operation: "upsert",
       instanceId: CASUAL_PROVIDER_INSTANCE_ID,
       instance: {
-        driver: ProviderDriverKind.make("omo"),
+        driver: FRIDAY_ENGINE_DRIVER,
         displayName: "Casual",
         config: { agentFolder: CASUAL_AGENT_FOLDER, plain: true },
       },

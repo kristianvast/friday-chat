@@ -23,22 +23,24 @@ const FAVICON_CACHE_CAPACITY = 512;
 const ICON_SOURCE_SCAN_BYTES = 128 * 1024;
 // Logos often sit a few folders down (apps/web/public, site/, Assets/), so a bounded search for
 // usual names runs after every fixed spot misses: the shallowest hit wins, then the earlier name.
-const NESTED_ICON_NAMES = [
-  "favicon.svg",
-  "favicon.png",
-  "favicon.ico",
-  "apple-touch-icon.png",
-  "appicon.png",
-  "appicon.svg",
-  "appicon.icns",
-  "app-icon.png",
-  "app-icon.svg",
-  "icon.svg",
-  "icon.png",
-  "icon.icns",
-  "logo.svg",
-  "logo.png",
-] as const;
+const NESTED_ICON_RANKS = new Map(
+  [
+    "favicon.svg",
+    "favicon.png",
+    "favicon.ico",
+    "apple-touch-icon.png",
+    "appicon.png",
+    "appicon.svg",
+    "appicon.icns",
+    "app-icon.png",
+    "app-icon.svg",
+    "icon.svg",
+    "icon.png",
+    "icon.icns",
+    "logo.svg",
+    "logo.png",
+  ].map((name, rank) => [name, rank] as const),
+);
 const NESTED_ICON_DEPTH = 3;
 const NESTED_ICON_FOLDER_LIMIT = 200;
 const NESTED_ICON_SKIPPED_FOLDERS = new Set([
@@ -434,8 +436,8 @@ export const make = Effect.gen(function* () {
           .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
         for (const name of names.toSorted()) {
           const entry = path.join(folder, name);
-          const rank = (NESTED_ICON_NAMES as ReadonlyArray<string>).indexOf(name.toLowerCase());
-          if (rank >= 0) {
+          const rank = NESTED_ICON_RANKS.get(name.toLowerCase());
+          if (rank !== undefined) {
             if ((best === null || rank < best.rank) && (yield* typeOf(entry)) === "File") {
               best = { rank, path: entry };
             }

@@ -325,6 +325,13 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggle", {
     context: { usagePageOpen },
   });
+  const toggleLabel = isSidebarVisible ? gt("Hide sidebar") : gt("Show sidebar");
+  let toggleTooltipLabel = toggleLabel;
+  if (shortcutLabel) {
+    toggleTooltipLabel = isSidebarVisible
+      ? gt("Hide sidebar ({shortcut})", { shortcut: shortcutLabel })
+      : gt("Show sidebar ({shortcut})", { shortcut: shortcutLabel });
+  }
   // Desktop shows the toggle right-aligned inside the sidebar header (and inside the collapsed icon rail);
   // keep the outside trigger mounted but visually hidden so offcanvas collapse can still move focus onto it.
   const hideOutsideTrigger = !isMobile && (isSidebarVisible || collapseMode === "icon");
@@ -402,18 +409,10 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
               aria-hidden={hideOutsideTrigger || undefined}
               tabIndex={hideOutsideTrigger ? -1 : undefined}
               className={hideOutsideTrigger ? "pointer-events-none" : "pointer-events-auto"}
-              aria-label={isSidebarVisible ? gt("Hide sidebar") : gt("Show sidebar")}
+              aria-label={toggleLabel}
             />
           }
-          label={
-            shortcutLabel
-              ? isSidebarVisible
-                ? gt("Hide sidebar ({shortcut})", { shortcut: shortcutLabel })
-                : gt("Show sidebar ({shortcut})", { shortcut: shortcutLabel })
-              : isSidebarVisible
-                ? gt("Hide sidebar")
-                : gt("Show sidebar")
-          }
+          label={toggleTooltipLabel}
           side="bottom"
         />
       ) : null}
