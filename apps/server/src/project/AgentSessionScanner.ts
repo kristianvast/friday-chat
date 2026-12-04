@@ -130,7 +130,6 @@ const TranscriptMessage = Schema.Struct({
   content: Schema.optional(Schema.Union([Schema.String, Schema.Array(TranscriptContentBlock)])),
   model: Schema.optional(Schema.String),
   toolCallId: Schema.optional(Schema.String),
-  toolName: Schema.optional(Schema.String),
   isError: Schema.optional(Schema.Boolean),
   details: Schema.optional(TranscriptToolDetails),
 });
@@ -622,12 +621,6 @@ function boundToolInput(value: unknown): unknown {
   return out;
 }
 
-function recordObj(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
 function stringField(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
@@ -639,8 +632,7 @@ function boundPiToolRecord(record: DecodedTranscriptRecord): DecodedTranscriptRe
     const text = extractText(message.content);
     const details = message.details
       ? {
-          ...(message.details.exitCode === undefined ? {} : { exitCode: message.details.exitCode }),
-          ...(message.details.path === undefined ? {} : { path: message.details.path }),
+          ...message.details,
           ...(message.details.patch === undefined
             ? {}
             : { patch: truncateToolString(message.details.patch) }),
@@ -651,7 +643,6 @@ function boundPiToolRecord(record: DecodedTranscriptRecord): DecodedTranscriptRe
       message: {
         role: "toolResult",
         ...(message.toolCallId === undefined ? {} : { toolCallId: message.toolCallId }),
-        ...(message.toolName === undefined ? {} : { toolName: message.toolName }),
         ...(message.isError === undefined ? {} : { isError: message.isError }),
         ...(text.length === 0 ? {} : { content: truncateToolString(text) }),
         ...(details === undefined ? {} : { details }),
@@ -762,19 +753,9 @@ function parseAgentSessionRecords(
   }
 
   let conversationMessageCount = 0;
-  interface MutableToolCall {
-    toolCallId: string;
-    toolName: string;
-    input: unknown;
-    output?: string;
-    isError?: boolean;
-    exitCode?: number;
-    fileName?: string;
-    diffStr?: string;
-    newStr?: string;
-    createdAt: string;
-    afterMessageIndex: number;
-  }
+  type MutableToolCall = {
+    -readonly [K in keyof AgentSessionThreadToolCall]: AgentSessionThreadToolCall[K];
+  };
   const toolCalls: Array<MutableToolCall> = [];
   const toolCallById = new Map<string, MutableToolCall>();
 
@@ -854,7 +835,11 @@ function parseAgentSessionRecords(
       if (record.message.role === "assistant" && Array.isArray(record.message.content)) {
         for (const block of record.message.content) {
           if (block.type !== "toolCall" || !block.id || !block.name) continue;
-          const args = recordObj(boundToolInput(block.arguments));
+          const boundedArgs = boundToolInput(block.arguments);
+          const args =
+            typeof boundedArgs === "object" && boundedArgs !== null && !Array.isArray(boundedArgs)
+              ? (boundedArgs as Record<string, unknown>)
+              : {};
           const fileName = stringField(args.path) ?? stringField(args.file_path);
           const diffStr = block.name === "apply_patch" ? stringField(args.patch) : undefined;
           const newStr = block.name === "write" ? stringField(args.content) : undefined;

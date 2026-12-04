@@ -376,44 +376,47 @@ const make = Effect.gen(function* () {
                   title !== "" &&
                   title !== storedThread.title &&
                   storedThread.titleRenamed !== true &&
-                  (storedThread.titleRegeneration ?? null) === null;
-                const changed = historyCurrent
-                  ? []
-                  : toolCalls.length > 0
-                    ? threadHistoryEvents({
+                  storedThread.titleRegeneration == null;
+                const events: Array<OrchestrationV2DomainEvent> = [];
+                if (retitled) {
+                  events.push({
+                    id: EventId.make(`${IMPORT_EVENT_PREFIX}:thread:${threadId}:title`),
+                    type: "thread.metadata-updated",
+                    threadId,
+                    providerInstanceId: storedThread.providerInstanceId,
+                    occurredAt: yield* DateTime.now,
+                    payload: { ...storedThread, title },
+                  });
+                }
+                if (!historyCurrent) {
+                  if (thread.omittedMessageCount > 0) {
+                    events.push(
+                      historyTruncatedEvent({
+                        threadId,
+                        at: existing.value.thread.createdAt,
+                        omittedMessageCount: thread.omittedMessageCount,
+                      }),
+                    );
+                  }
+                  if (toolCalls.length > 0) {
+                    events.push(
+                      ...threadHistoryEvents({
                         threadId,
                         messages: thread.messages,
                         toolCalls,
-                      })
-                    : thread.messages.flatMap((message, index) =>
-                        stored[index]?.role === message.role && stored[index]?.text === message.text
-                          ? []
-                          : messageEvents({ threadId, index, message }),
-                      );
-                const events: Array<OrchestrationV2DomainEvent> = [
-                  ...(retitled
-                    ? [
-                        {
-                          id: EventId.make(`${IMPORT_EVENT_PREFIX}:thread:${threadId}:title`),
-                          type: "thread.metadata-updated" as const,
-                          threadId,
-                          providerInstanceId: storedThread.providerInstanceId,
-                          occurredAt: yield* DateTime.now,
-                          payload: { ...storedThread, title },
-                        },
-                      ]
-                    : []),
-                  ...(!historyCurrent && thread.omittedMessageCount > 0
-                    ? [
-                        historyTruncatedEvent({
-                          threadId,
-                          at: existing.value.thread.createdAt,
-                          omittedMessageCount: thread.omittedMessageCount,
-                        }),
-                      ]
-                    : []),
-                  ...changed,
-                ];
+                      }),
+                    );
+                  } else {
+                    for (const [index, message] of thread.messages.entries()) {
+                      if (
+                        stored[index]?.role !== message.role ||
+                        stored[index]?.text !== message.text
+                      ) {
+                        events.push(...messageEvents({ threadId, index, message }));
+                      }
+                    }
+                  }
+                }
                 if (events.length === 0) return true;
                 // Import event ids name a message slot, and a slot's later revisions need their own.
                 yield* eventSink.write({

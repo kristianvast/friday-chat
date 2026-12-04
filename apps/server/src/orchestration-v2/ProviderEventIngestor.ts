@@ -530,13 +530,11 @@ export const layer: Layer.Layer<
             }
             case "thread_title.updated": {
               const title = input.event.title.trim();
-              const thread = yield* projections.getThread(input.event.threadId).pipe(
-                Effect.catchTags({
-                  ProjectionStoreThreadNotFoundError: () => Effect.succeed(null),
-                }),
-              );
-              if (thread === null || title === "" || thread.titleRenamed === true) return [];
-              if (thread.title === title) return [];
+              if (title === "") return [];
+              const thread = yield* projections.findThread(input.event.threadId);
+              if (thread === null || thread.titleRenamed === true || thread.title === title) {
+                return [];
+              }
               const now = yield* DateTime.now;
               return [
                 yield* makeDomainEvent(input, {

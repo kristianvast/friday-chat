@@ -3723,20 +3723,23 @@ export const layerWithOptions = (
         }),
         releaseForTerminal: Effect.fn("ProviderSessionManager.releaseForTerminal")(
           function* (input) {
+            const fail = (
+              reason?: OrchestrationV2ReleaseThreadSessionError["reason"],
+              cause?: unknown,
+            ) =>
+              new OrchestrationV2ReleaseThreadSessionError({
+                threadId: input.threadId,
+                ...(reason === undefined ? {} : { reason }),
+                ...(cause === undefined ? {} : { cause }),
+              });
             const projection = yield* projectionStore
               .getThreadRecords(input.threadId, ["runs", "providerThreads"])
               .pipe(
                 Effect.mapError((cause) =>
-                  cause._tag === "ProjectionStoreThreadNotFoundError"
-                    ? new OrchestrationV2ReleaseThreadSessionError({
-                        threadId: input.threadId,
-                        reason: "not_found",
-                        cause,
-                      })
-                    : new OrchestrationV2ReleaseThreadSessionError({
-                        threadId: input.threadId,
-                        cause,
-                      }),
+                  fail(
+                    cause._tag === "ProjectionStoreThreadNotFoundError" ? "not_found" : undefined,
+                    cause,
+                  ),
                 ),
               );
             if (
@@ -3744,53 +3747,33 @@ export const layerWithOptions = (
                 (run) => WORKING_RUN_STATUSES.has(run.status) || run.status === "queued",
               )
             ) {
-              return yield* new OrchestrationV2ReleaseThreadSessionError({
-                threadId: input.threadId,
-                reason: "running",
-              });
+              return yield* fail("running");
             }
             const providerThread = projection.providerThreads.find(
               (candidate) => candidate.id === projection.thread.activeProviderThreadId,
             );
             if (providerThread === undefined) {
-              return yield* new OrchestrationV2ReleaseThreadSessionError({
-                threadId: input.threadId,
-                reason: "missing_native_session",
-              });
+              return yield* fail("missing_native_session");
             }
             const driver = providerThread.nativeThreadRef?.driver ?? providerThread.driver;
             if (driver !== "omo") {
-              return yield* new OrchestrationV2ReleaseThreadSessionError({
-                threadId: input.threadId,
-                reason: "unsupported_provider",
-              });
+              return yield* fail("unsupported_provider");
             }
             const sessionFile = providerThread.nativeThreadRef?.nativeId?.trim();
             if (!sessionFile) {
-              return yield* new OrchestrationV2ReleaseThreadSessionError({
-                threadId: input.threadId,
-                reason: "missing_native_session",
-              });
+              return yield* fail("missing_native_session");
             }
-            const project = Option.isSome(projectService)
-              ? yield* projectService.value.getById(projection.thread.projectId).pipe(
-                  Effect.mapError(
-                    (cause) =>
-                      new OrchestrationV2ReleaseThreadSessionError({
-                        threadId: input.threadId,
-                        cause,
-                      }),
-                  ),
-                )
-              : Option.none();
+            const project =
+              projection.thread.worktreePath === null && Option.isSome(projectService)
+                ? yield* projectService.value
+                    .getById(projection.thread.projectId)
+                    .pipe(Effect.mapError((cause) => fail(undefined, cause)))
+                : Option.none();
             const cwd = (
               projection.thread.worktreePath ?? Option.getOrUndefined(project)?.workspaceRoot
             )?.trim();
             if (!cwd) {
-              return yield* new OrchestrationV2ReleaseThreadSessionError({
-                threadId: input.threadId,
-                reason: "missing_workspace",
-              });
+              return yield* fail("missing_workspace");
             }
             let released = false;
             const providerSessionId = providerThread.providerSessionId;
@@ -3803,30 +3786,14 @@ export const layerWithOptions = (
                   reason: "manual_shutdown",
                   detail: "Released session to continue in terminal.",
                   keepIfBusyOtherThan: { providerThreadIds: [], throughRunOrdinal: 0 },
-                }).pipe(
-                  Effect.mapError(
-                    (cause) =>
-                      new OrchestrationV2ReleaseThreadSessionError({
-                        threadId: input.threadId,
-                        cause,
-                      }),
-                  ),
-                );
-                const stillHeld = (yield* Ref.get(sessions)).get(key)?.scope === before.scope;
-                if (stillHeld) {
-                  return yield* new OrchestrationV2ReleaseThreadSessionError({
-                    threadId: input.threadId,
-                    reason: "running",
-                  });
+                }).pipe(Effect.mapError((cause) => fail(undefined, cause)));
+                if ((yield* Ref.get(sessions)).get(key)?.scope === before.scope) {
+                  return yield* fail("running");
                 }
                 released = true;
               }
             }
-            return {
-              sessionFile,
-              cwd,
-              released,
-            };
+            return { sessionFile, cwd, released };
           },
         ),
         otherWorkingThreads: Effect.fn("ProviderSessionManager.otherWorkingThreads")(
