@@ -22,8 +22,7 @@ export function FridayVoiceRouteScreen() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the live voice session runs exactly while this screen is mounted
   useEffect(() => {
     void controller.start();
-    const rawSeconds = getFridayLaunchArg("voiceSeconds");
-    const seconds = rawSeconds ? Number(rawSeconds) : Number.NaN;
+    const seconds = Number(getFridayLaunchArg("voiceSeconds"));
     let timer: ReturnType<typeof setTimeout> | null = null;
     if (Number.isFinite(seconds) && seconds > 0) {
       timer = setTimeout(() => {

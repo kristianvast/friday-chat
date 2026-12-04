@@ -333,11 +333,13 @@ export function presentPendingIncomingShare(): void {
           if (img.dataUrl?.startsWith("data:")) {
             const comma = img.dataUrl.indexOf(",");
             if (comma >= 0) shareImages.push(img.dataUrl.slice(comma + 1));
-          } else {
-            const uri = img.fileUri ?? img.previewUri;
-            if (uri) shareImages.push(await readBase64(uri));
+            continue;
           }
-        } catch {}
+          const uri = img.fileUri ?? img.previewUri;
+          if (uri) shareImages.push(await readBase64(uri));
+        } catch {
+          continue;
+        }
       }
       await consumeShare(shareDraft.id);
       rootNavigationRef.dispatch(

@@ -15,7 +15,7 @@ import { SettingsSection } from "./components/SettingsSection";
 
 export function SettingsFridayAccountRouteScreen() {
   const gt = useGT();
-  const navigation = useNavigation();
+  const navigation = useNavigation() as unknown as { navigate: (name: string) => void };
   const account = useFridayCloudAccount();
 
   return (
@@ -89,29 +89,17 @@ export function SettingsFridayAccountRouteScreen() {
               <ListRow
                 icon="bubble.left.and.bubble.right"
                 label={gt("Friday Chat")}
-                onPress={() => {
-                  (navigation as unknown as { navigate: (name: string) => void }).navigate(
-                    "FridayChat",
-                  );
-                }}
+                onPress={() => navigation.navigate("FridayChat")}
               />
               <ListRow
                 icon="mic"
                 label={gt("Voice Mode")}
-                onPress={() => {
-                  (navigation as unknown as { navigate: (name: string) => void }).navigate(
-                    "FridayVoice",
-                  );
-                }}
+                onPress={() => navigation.navigate("FridayVoice")}
               />
               <ListRow
                 icon="brain"
                 label={gt("Context")}
-                onPress={() => {
-                  (navigation as unknown as { navigate: (name: string) => void }).navigate(
-                    "FridayContext",
-                  );
-                }}
+                onPress={() => navigation.navigate("FridayContext")}
               />
             </SettingsSection>
           ) : null}

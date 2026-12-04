@@ -9,8 +9,6 @@ import { useSheetStackOptions } from "../layout/nested-stacks";
 import {
   CASUAL_PROVIDER_INSTANCE_ID,
   DEFAULT_SERVER_SETTINGS,
-  defaultInstanceIdForDriver,
-  ProviderDriverKind,
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import { subProviderDisplayName, type ResolvedLaneDisplay } from "@t3tools/shared/fridayModelLanes";
@@ -110,7 +108,7 @@ import { environmentServerConfigsAtom, serverEnvironment } from "../../state/ser
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useNewTaskFlow } from "./new-task-flow-provider";
-import { ComposerAgentSwitch } from "./ComposerAgentSwitch";
+import { ComposerAgentSwitch, COMPLEX_PROVIDER_INSTANCE_ID } from "./ComposerAgentSwitch";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import {
   createProviderCatalogRefreshRunner,
@@ -972,10 +970,7 @@ function buildOmoSubProviderCatalogItems(
   group: ProviderGroup,
   models: ReadonlyArray<ModelOption>,
 ): ReadonlyArray<ThreadSettingsCatalogItem> {
-  const byProvider = new Map<
-    string,
-    { label: string; rawSubProvider: string; models: ModelOption[] }
-  >();
+  const byProvider = new Map<string, { rawSubProvider: string; models: ModelOption[] }>();
   const ungrouped: ModelOption[] = [];
   for (const option of models) {
     const raw = option.subProvider?.trim();
@@ -988,7 +983,7 @@ function buildOmoSubProviderCatalogItems(
     if (existing) {
       existing.models.push(option);
     } else {
-      byProvider.set(label, { label, rawSubProvider: raw, models: [option] });
+      byProvider.set(label, { rawSubProvider: raw, models: [option] });
     }
   }
   const isNarrowed =
@@ -996,7 +991,7 @@ function buildOmoSubProviderCatalogItems(
     session.providerFilter !== null ||
     session.searchQuery.trim().length > 0;
   const items: ThreadSettingsCatalogItem[] = [...modelItems(ungrouped)];
-  for (const { label, rawSubProvider, models: providerModels } of byProvider.values()) {
+  for (const [label, { rawSubProvider, models: providerModels }] of byProvider) {
     const expansionKey = `${group.providerKey}:omo-sub:${label}`;
     const collapsed = providerSectionIsCollapsed({
       defaultExpanded: true,
@@ -1030,9 +1025,8 @@ function buildThreadSettingsCatalogItems(
   resolve: MessageResolver,
   locale: string,
 ): ReadonlyArray<ThreadSettingsCatalogItem> {
-  const complexInstanceId = defaultInstanceIdForDriver(ProviderDriverKind.make("omo"));
   const activeIsOmoInstance =
-    session.providerInstanceId === complexInstanceId ||
+    session.providerInstanceId === COMPLEX_PROVIDER_INSTANCE_ID ||
     session.providerInstanceId === CASUAL_PROVIDER_INSTANCE_ID;
   const activeGroups = activeIsOmoInstance
     ? session.providerGroups.filter((group) => group.providerKey === session.providerInstanceId)
@@ -1532,9 +1526,8 @@ function ThreadSettingsModelsScreen() {
   const refreshProvidersCommand = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
-  const complexInstanceId = defaultInstanceIdForDriver(ProviderDriverKind.make("omo"));
   const offersProfiles =
-    session.providerInstanceId === complexInstanceId ||
+    session.providerInstanceId === COMPLEX_PROVIDER_INSTANCE_ID ||
     session.providerInstanceId === CASUAL_PROVIDER_INSTANCE_ID;
   const [pickMode, setPickMode] = useState<"profile" | "specific">(() =>
     offersProfiles && session.displayedModelSelection?.model === "default" ? "profile" : "specific",
@@ -1544,16 +1537,15 @@ function ThreadSettingsModelsScreen() {
     (group) => group.providerKey === session.providerInstanceId,
   );
   const activeInstanceOptions = activeInstanceGroup?.models ?? [];
-  const currentEffort = (() => {
-    const primary = session.promptTraits.primarySelectDescriptor;
-    if (!primary) return null;
-    const raw = getProviderOptionCurrentValue(
-      primary,
-      session.displayedModelSelection,
-      session.reportedModelSelection,
-    );
-    return typeof raw === "string" ? raw : null;
-  })();
+  const primaryDescriptor = session.promptTraits.primarySelectDescriptor;
+  const effort = primaryDescriptor
+    ? getProviderOptionCurrentValue(
+        primaryDescriptor,
+        session.displayedModelSelection,
+        session.reportedModelSelection,
+      )
+    : null;
+  const currentEffort = typeof effort === "string" ? effort : null;
   const handlePickComplexLane = async () => {
     const defaultOpt = activeInstanceOptions.find((opt) => opt.selection.model === "default");
     if (defaultOpt) {

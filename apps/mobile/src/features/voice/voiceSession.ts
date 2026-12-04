@@ -46,13 +46,10 @@ function voiceSystemInstruction(): string {
 }
 
 function liveWebSocketUrl(gatewayURL: string): string {
-  const base = gatewayURL.replace(/\/+$/, "");
-  const wsBase = base.startsWith("http://")
-    ? `ws://${base.slice(7)}`
-    : base.startsWith("https://")
-      ? `wss://${base.slice(8)}`
-      : base;
-  return `${wsBase}/v1/live`;
+  const endpoint = `${gatewayURL.replace(/\/+$/, "")}/v1/live`;
+  if (endpoint.startsWith("http://")) return `ws://${endpoint.slice(7)}`;
+  if (endpoint.startsWith("https://")) return `wss://${endpoint.slice(8)}`;
+  return endpoint;
 }
 
 export class FridayVoiceController {

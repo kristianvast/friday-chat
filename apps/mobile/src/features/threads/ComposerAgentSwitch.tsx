@@ -15,21 +15,21 @@ export const COMPLEX_PROVIDER_INSTANCE_ID = defaultInstanceIdForDriver(
   ProviderDriverKind.make("omo"),
 );
 
+function findUsable(serverConfig: T3ServerConfig | null, instanceId: ProviderInstanceId) {
+  const provider = serverConfig?.providers.find((candidate) => candidate.instanceId === instanceId);
+  return provider?.enabled && provider.installed && provider.auth.status !== "unauthenticated"
+    ? provider
+    : undefined;
+}
+
 export function resolveAgentSwitchTarget(input: {
   readonly targetInstanceId: ProviderInstanceId;
   readonly currentModelSlug: string | null | undefined;
   readonly serverConfig: T3ServerConfig | null;
   readonly modelOptions: ReadonlyArray<ModelOption>;
 }): { readonly instanceId: ProviderInstanceId; readonly model: string } | null {
-  const provider = input.serverConfig?.providers.find(
-    (candidate) => candidate.instanceId === input.targetInstanceId,
-  );
-  if (
-    !provider ||
-    !provider.enabled ||
-    !provider.installed ||
-    provider.auth.status === "unauthenticated"
-  ) {
+  const provider = findUsable(input.serverConfig, input.targetInstanceId);
+  if (!provider) {
     return null;
   }
   const targetOptions = input.modelOptions.filter(
@@ -57,19 +57,8 @@ export function ComposerAgentSwitch(props: {
   readonly onPick: (instanceId: ProviderInstanceId, model: string) => void;
 }) {
   const gt = useGT();
-  const findUsable = (instanceId: ProviderInstanceId) => {
-    const provider = props.serverConfig?.providers.find(
-      (candidate) => candidate.instanceId === instanceId,
-    );
-    return provider !== undefined &&
-      provider.enabled &&
-      provider.installed &&
-      provider.auth.status !== "unauthenticated"
-      ? provider
-      : undefined;
-  };
-  const casual = findUsable(CASUAL_PROVIDER_INSTANCE_ID);
-  const complex = findUsable(COMPLEX_PROVIDER_INSTANCE_ID);
+  const casual = findUsable(props.serverConfig, CASUAL_PROVIDER_INSTANCE_ID);
+  const complex = findUsable(props.serverConfig, COMPLEX_PROVIDER_INSTANCE_ID);
   if (!casual || !complex) {
     return null;
   }

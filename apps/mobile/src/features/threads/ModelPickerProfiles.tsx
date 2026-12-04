@@ -66,10 +66,6 @@ const PAD_ROWS: readonly (readonly [BuiltInLaneId, BuiltInLaneId])[] = [
   ["daily-normal", "geeky-normal"],
 ];
 
-function errorMessage(err: unknown, fallback: string): string {
-  return err instanceof Error ? err.message : fallback;
-}
-
 export function ModelPickerProfiles(props: {
   readonly environmentId: EnvironmentId | null;
   readonly instanceId: ProviderInstanceId;
@@ -100,9 +96,6 @@ export function ModelPickerProfiles(props: {
         props.instanceOptions.map((opt) => ({
           slug: opt.selection.model,
           name: opt.label,
-          shortName: opt.shortName,
-          subProvider: opt.subProvider,
-          resolvesTo: opt.resolvesTo,
         })),
       ),
     [routing, props.instanceOptions],
@@ -116,11 +109,12 @@ export function ModelPickerProfiles(props: {
     if (isComplex && props.selectedModelSlug === "default") {
       return isBuiltInLaneId(routing?.activeProfile) ? routing.activeProfile : "daily-normal";
     }
-    const defaultOpt = props.instanceOptions.find((opt) => opt.selection.model === "default");
+    const selectedModelSlug = props.selectedModelSlug ?? "";
     const slugToMatch =
-      props.selectedModelSlug === "default" && defaultOpt?.resolvesTo
-        ? defaultOpt.resolvesTo
-        : (props.selectedModelSlug ?? "");
+      selectedModelSlug === "default"
+        ? props.instanceOptions.find((opt) => opt.selection.model === "default")?.resolvesTo ||
+          selectedModelSlug
+        : selectedModelSlug;
     return matchLaneForConcreteSelection({
       modelSlug: slugToMatch,
       effort: props.currentEffort,
@@ -149,7 +143,8 @@ export function ModelPickerProfiles(props: {
           return props.onPickComplexLane(laneId);
         })
         .catch((err: unknown) => {
-          setSaveError(errorMessage(err, gt("Could not save profile.")));
+          const fallback = gt("Could not save profile.");
+          setSaveError(err instanceof Error ? err.message : fallback);
         })
         .finally(() => {
           setSavingLane(null);
