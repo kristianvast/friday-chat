@@ -44,7 +44,11 @@ function findLatestInstalledOmoBinary(): string | null {
     const versions = NodeFS.readdirSync(runtimeRoot)
       .map((name) => {
         const bin = NodePath.join(runtimeRoot, name, "omo");
-        if (!NodeFS.existsSync(bin)) return null;
+        if (
+          !NodeFS.existsSync(bin) ||
+          !NodeFS.existsSync(NodePath.join(runtimeRoot, name, ".provisioned"))
+        )
+          return null;
         return { bin, mtime: NodeFS.statSync(bin).mtimeMs };
       })
       .filter((entry): entry is { bin: string; mtime: number } => entry !== null)
@@ -123,7 +127,9 @@ function writeWrapper(
 # Keeps upstream omo-native untouched while injecting Friday Agents identity.
 export FRIDAY_DESKTOP_ENGINE="1"
 export SENPI_DESKTOP_HOST_APP="Friday"
-OMO_BIN=$(ls -t "$HOME"/.omo/binary-runtime/*/omo 2>/dev/null | head -n 1)
+MARK=$(ls -t "$HOME"/.omo/binary-runtime/*/.provisioned 2>/dev/null | head -n 1)
+OMO_BIN=""
+[ -n "$MARK" ] && [ -x "\${MARK%.provisioned}omo" ] && OMO_BIN="\${MARK%.provisioned}omo"
 [ -n "$OMO_BIN" ] || { [ -x "$HOME/.local/bin/omo" ] && OMO_BIN="$HOME/.local/bin/omo"; }
 [ -n "$OMO_BIN" ] || OMO_BIN=${JSON.stringify(omoBin)}
 ${pluginDir ? `exec "$OMO_BIN" --extension ${JSON.stringify(pluginDir)} "$@"` : `exec "$OMO_BIN" "$@"`}

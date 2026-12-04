@@ -116,7 +116,8 @@ export function resolveOmoBinary({
   const bundled = NodePath.join(repoRoot, ".friday-runtime", "omo", "bin", "friday-omo");
   if (executable(bundled) !== undefined) return bundled;
   // The provisioned runtime comes before ~/.local/bin/omo: omo's PTY layer reads the package.json
-  // beside the executable, and without it every bash, grep and monitor tool call fails.
+  // beside the executable, and without it every bash, grep and monitor tool call fails. omo writes
+  // .provisioned last, so a runtime still being unpacked by an update is skipped.
   const local = NodePath.join(homeDir, ".local", "bin", "omo");
   const fallback = executable(local) === undefined ? "omo" : local;
   const runtime = NodePath.join(homeDir, ".omo", "binary-runtime");
@@ -124,7 +125,10 @@ export function resolveOmoBinary({
     const candidates = NodeFS.readdirSync(runtime).flatMap((name) => {
       const path = NodePath.join(runtime, name, "omo");
       const mtime = executable(path);
-      return mtime === undefined ? [] : [{ path, mtime }];
+      if (mtime === undefined || !NodeFS.existsSync(NodePath.join(runtime, name, ".provisioned"))) {
+        return [];
+      }
+      return [{ path, mtime }];
     });
     candidates.sort(
       (a, b) => b.mtime - a.mtime || b.path.localeCompare(a.path, undefined, { numeric: true }),
