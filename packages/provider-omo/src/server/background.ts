@@ -1,5 +1,13 @@
-import type { OrchestrationV2PendingBackgroundTask } from "@t3tools/contracts";
+import type {
+  OrchestrationV2Notification,
+  OrchestrationV2PendingBackgroundTask,
+} from "@t3tools/contracts";
+import {
+  backgroundWorkNotification,
+  type BackgroundWorkReport,
+} from "@t3tools/provider-core/server/notification";
 import { record, string } from "./rpc.ts";
+import { contentText } from "./turn.ts";
 
 const SOURCES: Record<string, { kind: "monitor" | "command" | "background_task"; label: string }> =
   {
@@ -39,6 +47,112 @@ export function pendingWork(lifecycle: unknown): OrchestrationV2PendingBackgroun
       awaited: true,
     });
   return rows;
+}
+
+type Outcome = OrchestrationV2Notification["outcome"];
+
+const exitOutcome = (text: string): Outcome | undefined => {
+  const code = /exit code (-?\d+)/.exec(text)?.[1];
+  return code === undefined ? undefined : code === "0" ? "completed" : "failed";
+};
+
+const statusOutcome = (status: unknown): Outcome =>
+  status === "completed"
+    ? "completed"
+    : status === "failed" || status === "error"
+      ? "failed"
+      : status === "cancelled"
+        ? "cancelled"
+        : "unknown";
+
+// The message OmO adds when something it waited on wakes it; the omo CLI shows these as they arrive.
+export function wakeNotification(
+  message: Record<string, unknown>,
+): OrchestrationV2Notification | undefined {
+  if (message.role !== "custom") return undefined;
+  const text = contentText(message.content)
+    .replace(/<\/?system-reminder>/g, "")
+    .trim();
+  const details = record(message.details);
+  const withText = (notification: OrchestrationV2Notification) =>
+    text ? { ...notification, detail: text } : notification;
+  switch (message.customType) {
+    case "senpi-monitor:notification": {
+      const outcome = exitOutcome(text) ?? "updated";
+      const monitors = Array.isArray(details.monitors) ? details.monitors.map(record) : [];
+      const reports: BackgroundWorkReport[] = monitors.map((monitor) => ({
+        kind: "monitor",
+        label: string(monitor.description),
+        outcome,
+      }));
+      return withText(
+        backgroundWorkNotification(reports) ??
+          backgroundWorkNotification([{ kind: "monitor", outcome }]),
+      );
+    }
+    case "senpi-terminal:notification": {
+      const code = /exit code (-?\d+)/.exec(text)?.[1];
+      return withText(
+        backgroundWorkNotification([
+          {
+            kind: "command",
+            label:
+              string(record(details.backgroundAge).description) ??
+              /terminal session (\S+)/.exec(text)?.[1],
+            outcome:
+              exitOutcome(text) ?? (/\b(killed|failed)\b/.test(text) ? "failed" : "completed"),
+            ...(code === undefined ? {} : { exitCode: Number(code) }),
+          },
+        ]),
+      );
+    }
+    case "senpi-codemode:notification": {
+      const head = text.split("\n")[0] ?? "";
+      const outcome: Outcome = /\bfailed\b/.test(head)
+        ? "failed"
+        : /\b(cancelled|stopped)\b/.test(head)
+          ? "cancelled"
+          : "completed";
+      const verb =
+        outcome === "failed" ? "failed" : outcome === "cancelled" ? "was stopped" : "finished";
+      return withText({
+        source: { kind: "background_task" },
+        outcome,
+        summary: `Background code cell ${verb}`,
+      });
+    }
+    case "omo-senpi:wake": {
+      const producers = Array.isArray(details.producerDetails)
+        ? details.producerDetails.map(record)
+        : [];
+      const reports: BackgroundWorkReport[] = producers.flatMap((producer) =>
+        producer.customType === "senpi-task.completion" && Array.isArray(producer.details)
+          ? producer.details.map(record).map((task) => ({
+              kind: "subagent" as const,
+              label: string(task.description) ?? string(task.name) ?? string(task.task_id),
+              outcome: statusOutcome(task.status),
+            }))
+          : [],
+      );
+      return withText(
+        backgroundWorkNotification(reports) ??
+          backgroundWorkNotification([{ kind: "background_task", outcome: "updated" }]),
+      );
+    }
+    case "goal-continuation":
+      return {
+        source: { kind: "background_task" },
+        outcome: "updated",
+        summary: "Continuing toward the goal",
+      };
+    case "senpi.todo-owed":
+      return withText({
+        source: { kind: "background_task" },
+        outcome: "updated",
+        summary: "Continuing open todo work",
+      });
+  }
+  return undefined;
 }
 
 export const samePendingWork = (

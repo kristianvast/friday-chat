@@ -62,3 +62,29 @@ describe("omo turn answer", () => {
     expect(finalAnswers(say("Half way."), true)).toEqual([]);
   });
 });
+
+describe("omo wakes during a turn", () => {
+  it("shows each wake OmO receives as a notification, but not the context it adds", () => {
+    const published: Adapter.ProviderAdapterV2Event[] = [];
+    const active = activeTurn(
+      input,
+      turn,
+      (e) => published.push(e),
+      () => {},
+    );
+    const custom = (customType: string, content: string) => ({
+      type: "message_start",
+      message: { role: "custom", customType, content, details: {} },
+    });
+    active.handle(custom("environment-context", "<environment_context/>"));
+    active.handle(custom("senpi-codemode:notification", "Detached eval cell t1 (js) completed."));
+    active.handle(custom("senpi.todo-owed", "The turn ended with open todo work."));
+    expect(
+      published.flatMap((e) =>
+        e.type === "turn_item.updated" && e.turnItem.type === "notification"
+          ? [e.turnItem.summary]
+          : [],
+      ),
+    ).toEqual(["Background code cell finished", "Continuing open todo work"]);
+  });
+});

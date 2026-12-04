@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { pendingWork } from "./background.ts";
+import { pendingWork, wakeNotification } from "./background.ts";
 
 describe("omo waiting work", () => {
   it("lists monitors, shells and sub-agents OmO will wake for, but not its own deliveries", () => {
@@ -39,5 +39,57 @@ describe("omo waiting work", () => {
 
   it("is empty when OmO waits on nothing", () => {
     expect(pendingWork({ waitingOn: { children: 0, background: [], human: [] } })).toEqual([]);
+  });
+});
+
+describe("omo wake messages", () => {
+  const wake = (customType: string, content: string, details: unknown = {}) =>
+    wakeNotification({ role: "custom", customType, content, details });
+
+  it("names the monitor that woke OmO and whether its command succeeded", () => {
+    const content =
+      "<system-reminder>Monitor event(bundle build): BUILD_DONE\nwatcher completed (exit code 0)</system-reminder>";
+    expect(
+      wake("senpi-monitor:notification", content, {
+        monitors: [{ id: "bash_26", description: "bundle build" }],
+      }),
+    ).toEqual({
+      source: { kind: "monitor" },
+      outcome: "completed",
+      summary: 'Monitor "bundle build" finished',
+      detail: "Monitor event(bundle build): BUILD_DONE\nwatcher completed (exit code 0)",
+    });
+    expect(
+      wake("senpi-monitor:notification", "Monitor event(ci): line", {
+        monitors: [{ description: "ci" }],
+      })?.summary,
+    ).toBe('Monitor "ci" reported new output');
+  });
+
+  it("reports failed background shells, code cells and sub-agents", () => {
+    expect(
+      wake(
+        "senpi-terminal:notification",
+        "<system-reminder>Background terminal session bash_3 finished: killed (exit code 1).</system-reminder>",
+      ),
+    ).toMatchObject({ outcome: "failed", summary: 'Command "bash_3" failed (exit 1)' });
+    expect(
+      wake("senpi-codemode:notification", "Detached eval cell toolu_1 (py) failed.\nTimeout"),
+    ).toMatchObject({ outcome: "failed", summary: "Background code cell failed" });
+    expect(
+      wake("omo-senpi:wake", "task done", {
+        producerDetails: [
+          {
+            customType: "senpi-task.completion",
+            details: [{ task_id: "st_1", description: "Fix login", status: "completed" }],
+          },
+        ],
+      }),
+    ).toMatchObject({ source: { kind: "subagent" }, summary: 'Subagent "Fix login" finished' });
+  });
+
+  it("ignores context OmO adds that did not wake it", () => {
+    expect(wake("environment-context", "<environment_context/>")).toBeUndefined();
+    expect(wakeNotification({ role: "user", content: "hi" })).toBeUndefined();
   });
 });

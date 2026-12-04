@@ -2,6 +2,7 @@ import type { OrchestrationV2ProviderTurn } from "@t3tools/contracts";
 import type * as Adapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import { OMO_PROVIDER as driver } from "./capabilities.ts";
+import { wakeNotification } from "./background.ts";
 import { dialogRouter } from "./dialogs.ts";
 import { record, string } from "./rpc.ts";
 import { nativeActivity, now, ref, turnContext, turnStream, type Publish } from "./turn.ts";
@@ -20,6 +21,7 @@ export function activeTurn(
   let turn = initial,
     stop: unknown,
     interrupted = false,
+    wakes = 0,
     max: number | undefined;
   const report = () =>
     publish({
@@ -67,6 +69,18 @@ export function activeTurn(
       const msg = record(e.message),
         u = record(msg.usage ?? record(record(e.assistantMessageEvent).partial).usage);
       if (msg.role === "assistant" || e.type === "message_update") usage(u, u.totalTokens);
+      const notification = e.type === "message_start" ? wakeNotification(msg) : undefined;
+      if (notification) {
+        const row = ctx.base(`wake:${++wakes}`);
+        ctx.item({
+          ...row,
+          type: "notification",
+          status: "completed",
+          title: null,
+          completedAt: row.updatedAt,
+          ...notification,
+        });
+      }
       if (e.type === "entry_appended") {
         const entry = record(e.entry),
           id = string(entry.id);

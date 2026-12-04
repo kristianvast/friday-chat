@@ -32,7 +32,7 @@ import { connectOmo, record, applySelection, string, terminalHoldsSession } from
 
 import { now } from "./turn.ts";
 import { activeTurn } from "./activeTurn.ts";
-import { pendingWork, samePendingWork } from "./background.ts";
+import { pendingWork, samePendingWork, wakeNotification } from "./background.ts";
 import { history, invalid } from "./history.ts";
 import { presets, sessionLaunch } from "./launch.ts";
 const decodeOmoSettings = Schema.decodeSync(OmoSettings);
@@ -156,7 +156,14 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
         let contextWindow: number | undefined;
         let waitingWork: OrchestrationV2PendingBackgroundTask[] = [];
         // A run OmO starts itself when a monitor or background job wakes it; held until a continuation run claims it.
-        let wake: { events: Record<string, unknown>[] } | undefined;
+        // The continuation is offered at the run's first message, so it can carry OmO's wake message as its notification.
+        let wake:
+          | {
+              events: Record<string, unknown>[];
+              offered: boolean;
+              carried?: Record<string, unknown>;
+            }
+          | undefined;
         const publishWaitingWork = () => {
           if (!boundThread) return;
           boundThread = { ...boundThread, pendingBackgroundTasks: waitingWork, updatedAt: now() };
@@ -186,12 +193,17 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
               }
             });
         };
-        const holdWake = (event: Record<string, unknown>) => {
+        const offerWake = (held: NonNullable<typeof wake>, event: Record<string, unknown>) => {
           const thread = boundThread;
           const threadId = thread?.appThreadId;
-          if (!thread || !threadId) return;
-          const held = { events: [event] };
-          wake = held;
+          held.offered = true;
+          if (!thread || !threadId) {
+            wake = undefined;
+            return;
+          }
+          const notification =
+            event.type === "message_start" ? wakeNotification(record(event.message)) : undefined;
+          if (notification) held.carried = event;
           const drop = () =>
             Effect.sync(() => {
               if (wake === held) wake = undefined;
@@ -202,6 +214,7 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
               providerThreadId: thread.id,
               driver: OMO_PROVIDER,
               detail: null,
+              ...(notification ? { notification } : {}),
               delivery: "adapter_buffered",
               dispatchIfCurrent: (dispatch) =>
                 Effect.suspend(() =>
@@ -242,8 +255,15 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
                 }
                 const a = current;
                 if (!a) {
-                  if (wake) wake.events.push(event);
-                  else if (event.type === "agent_start") holdWake(event);
+                  if (wake) {
+                    wake.events.push(event);
+                    if (
+                      !wake.offered &&
+                      ["message_start", "agent_end", "agent_settled"].includes(String(event.type))
+                    )
+                      offerWake(wake, event);
+                  } else if (event.type === "agent_start" && boundThread?.appThreadId)
+                    wake = { events: [event], offered: false };
                   else if (event.type === "extension_event") recent?.activity(event);
                   else if (
                     event.type === "extension_ui_request" &&
@@ -397,7 +417,9 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
               });
               wake = undefined;
               current = active;
-              for (const event of held.events) deliver(active, event);
+              // A continuation message already shows the wake that started this run.
+              for (const event of held.events)
+                if (!continuation || event !== held.carried) deliver(active, event);
               if (!payload) return;
               // OmO is still running its wake, so the user's message waits behind it.
               yield* invoke(
