@@ -1,7 +1,7 @@
 import {
-  AuthEnvironmentMaintainScope,
-  AuthProvidersManageScope,
-  AuthSettingsWriteScope,
+  AuthEnvironmentMaintainScope as hostScope,
+  AuthProvidersManageScope as providersScope,
+  AuthSettingsWriteScope as settingsScope,
   type AuthEnvironmentScope,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -42,15 +42,12 @@ import {
 } from "./fridayToolsService.ts";
 
 const str = z.string().min(1).max(8192);
-const storeId = z.string().min(1).max(256);
-const store = z.strictObject({ storeId });
+const store = z.strictObject({ storeId: z.string().min(1).max(256) });
 const memPath = store.extend({ path: str });
 const routeId = z.object({ id: providerId });
+const forceRefreshQuery = z.strictObject({ forceRefresh: z.enum(["true", "false"]).optional() });
 const headers = { "cache-control": "no-store" };
 const maxBody = 7 * 1024 * 1024;
-const providersScope = AuthProvidersManageScope;
-const settingsScope = AuthSettingsWriteScope;
-const hostScope = AuthEnvironmentMaintainScope;
 
 function decode<A>(schema: z.ZodType<A>, input: unknown): A {
   const parsed = schema.safeParse(input);
@@ -312,9 +309,8 @@ function buildFridayRoutes(
       "GET",
       "/usage/codexbar",
       settingsScope,
-      query(
-        z.strictObject({ forceRefresh: z.enum(["true", "false"]).optional() }),
-        ({ forceRefresh }) => codexBar.getCodexBarOverview(forceRefresh === "true"),
+      query(forceRefreshQuery, ({ forceRefresh }) =>
+        codexBar.getCodexBarOverview(forceRefresh === "true"),
       ),
     ),
     route("POST", "/usage/codexbar/open", settingsScope, codexBar.openCodexBar),
@@ -322,9 +318,8 @@ function buildFridayRoutes(
       "GET",
       "/models/routing",
       settingsScope,
-      query(
-        z.strictObject({ forceRefresh: z.enum(["true", "false"]).optional() }),
-        ({ forceRefresh }) => models.getModelRouting(forceRefresh === "true"),
+      query(forceRefreshQuery, ({ forceRefresh }) =>
+        models.getModelRouting(forceRefresh === "true"),
       ),
     ),
     route(

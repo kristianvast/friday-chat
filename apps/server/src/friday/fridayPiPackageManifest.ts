@@ -35,10 +35,8 @@ export interface PiPackageSearchResult {
 }
 
 export function sourceOf(entry: unknown): string | null {
-  if (typeof entry === "string" && entry.trim().length > 0) return entry.trim();
-  if (isObject(entry) && typeof entry["source"] === "string" && entry["source"].trim().length > 0)
-    return entry["source"].trim();
-  return null;
+  const raw = typeof entry === "string" ? entry : isObject(entry) ? entry["source"] : null;
+  return typeof raw === "string" ? raw.trim() || null : null;
 }
 
 export function parseNpmSource(
@@ -73,14 +71,8 @@ export async function inspectNpmPackageDir(npmDir: string, pkgName: string) {
   try {
     manifest = await readJson(NodePath.join(pkgRoot, "package.json"));
   } catch (error) {
-    if (isFridayError(error))
-      return {
-        version: null,
-        description: null,
-        installedOnDisk: false,
-        resources: [] as string[],
-      };
-    throw error;
+    if (!isFridayError(error)) throw error;
+    manifest = {};
   }
   if (Object.keys(manifest).length === 0)
     return { version: null, description: null, installedOnDisk: false, resources: [] as string[] };

@@ -23,6 +23,28 @@ type Login = {
   readonly onExpiry: () => void;
 };
 
+const ALLOWED_OAUTH_HOSTS = new Set([
+  "auth.openai.com",
+  "chatgpt.com",
+  "claude.ai",
+  "platform.claude.com",
+  "console.anthropic.com",
+  "accounts.google.com",
+  "www.google.com",
+  "github.com",
+]);
+
+const SENSITIVE_QUERY_PARAM =
+  /^(access_token|refresh_token|id_token|token|key|code|client_secret)$/i;
+
+const USER_CODE_PATTERN =
+  /\b(?:user\s+code|device\s+code|one[- ]time\s+code|enter\s+code)[^\r\nA-Z0-9]{0,20}[\r\n\s]*([A-Z0-9]{4,8}-[A-Z0-9]{4,8})\b/i;
+
+const OAUTH_COMMANDS = new Map<string, readonly [string, ...string[]]>([
+  ["anthropic-subscription", ["claude", "auth", "login", "--claudeai"]],
+  ["chatgpt-subscription", ["codex", "login", "--device-auth"]],
+]);
+
 export function createOAuthSessions(paths: FridayPaths) {
   const sessions = new Map<string, Login>();
   const read = (id: string) => {
@@ -57,20 +79,13 @@ export function createOAuthSessions(paths: FridayPaths) {
           throw new FridayError({ status: 409, detail: "Too many active OAuth sessions." });
         sessions.delete(completed.snapshot.sessionId);
       }
-      const copilot = providerId === "github-copilot";
       if (providerId === "google")
         throw new FridayError({
           status: 400,
           detail: "This OmO version supports Gemini API-key authentication only.",
         });
-      const command =
-        providerId === "anthropic-subscription"
-          ? ["claude", "auth", "login", "--claudeai"]
-          : providerId === "chatgpt-subscription"
-            ? ["codex", "login", "--device-auth"]
-            : [];
-      const [binary, ...args] = command;
-      if (!binary && !copilot)
+      const command = OAUTH_COMMANDS.get(providerId);
+      if (!command && providerId !== "github-copilot")
         throw new FridayError({
           status: 400,
           detail: "This provider does not support OAuth login.",
@@ -92,34 +107,28 @@ export function createOAuthSessions(paths: FridayPaths) {
       const onData = (chunk: string) => {
         if (login.snapshot.status !== "running") return;
         output = NodeUtil.stripVTControlCharacters(output + chunk).slice(-4096);
-        const links = [...output.matchAll(/https:\/\/[^\s"'<>]+/g)];
-        const allowed = [
-          "auth.openai.com",
-          "chatgpt.com",
-          "claude.ai",
-          "platform.claude.com",
-          "console.anthropic.com",
-          "accounts.google.com",
-          "www.google.com",
-          "github.com",
-        ];
-        const url = links
-          .flatMap(([value]) => {
-            const parsed = URL.parse(value);
-            if (!parsed || parsed.username || parsed.password || !allowed.includes(parsed.hostname))
-              return [];
-            for (const key of parsed.searchParams.keys()) {
-              if (/^(access_token|refresh_token|id_token|token|key|code|client_secret)$/i.test(key))
-                return [];
+        let url: string | undefined;
+        for (const [value] of output.matchAll(/https:\/\/[^\s"'<>]+/g)) {
+          const parsed = URL.parse(value);
+          if (
+            !parsed ||
+            parsed.username ||
+            parsed.password ||
+            !ALLOWED_OAUTH_HOSTS.has(parsed.hostname)
+          )
+            continue;
+          let sensitive = false;
+          for (const key of parsed.searchParams.keys()) {
+            if (SENSITIVE_QUERY_PARAM.test(key)) {
+              sensitive = true;
+              break;
             }
-            parsed.hash = "";
-            return [parsed.toString()];
-          })
-          .at(-1);
-        const userCode =
-          /\b(?:user\s+code|device\s+code|one[- ]time\s+code|enter\s+code)[^\r\nA-Z0-9]{0,20}[\r\n\s]*([A-Z0-9]{4,8}-[A-Z0-9]{4,8})\b/i.exec(
-            output,
-          )?.[1];
+          }
+          if (sensitive) continue;
+          parsed.hash = "";
+          url = parsed.toString();
+        }
+        const userCode = USER_CODE_PATTERN.exec(output)?.[1];
         if (url || userCode) {
           login.snapshot = {
             ...login.snapshot,
@@ -135,7 +144,8 @@ export function createOAuthSessions(paths: FridayPaths) {
           success ? "completed" : "failed",
           success ? "Sign-in CLI completed." : "Sign-in CLI exited unsuccessfully.",
         );
-      if (binary) {
+      if (command) {
+        const [binary, ...args] = command;
         const child = NodeChildProcess.spawn(binary, args, {
           cwd: paths.homeDir,
           env: paths.engineEnv,
