@@ -37,7 +37,7 @@ function buildFridayUrl(baseUrl: string, path: string, query?: Record<string, st
   return url.toString();
 }
 
-export function createMobileFridayRequest(prepared: PreparedConnection): FridayRequestFn {
+function createMobileFridayRequest(prepared: PreparedConnection): FridayRequestFn {
   return async <T>(
     method: "GET" | "POST" | "PUT" | "DELETE",
     path: string,

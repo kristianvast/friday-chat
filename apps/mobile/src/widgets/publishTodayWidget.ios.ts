@@ -18,10 +18,11 @@ export async function publishTodayWidget(source: TodayWidgetSource): Promise<voi
     unavailable: m(msg("Open Friday to load your Today list.")),
     empty: m(msg("Nothing on Today.")),
   };
-  const props: TodayWidgetProps =
-    source.kind === "items"
-      ? { state: "items", items: source.items, text }
-      : { state: source.kind, items: [], text };
+  const props: TodayWidgetProps = {
+    state: source.kind,
+    items: source.kind === "items" ? source.items : [],
+    text,
+  };
 
   writeFridayAppGroupValue("friday.todaySnapshot", JSON.stringify(props));
 

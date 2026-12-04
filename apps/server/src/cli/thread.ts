@@ -760,10 +760,6 @@ const readFullText = Effect.fn("cli.thread.readFullText")(function* (
   return text;
 });
 
-/**
- * The run's answer: its messages marked final, else its last assistant message.
- * With `error`, the run's last error when it did not complete.
- */
 const runResultText = Effect.fn("cli.thread.runResultText")(function* (
   tools: ThreadTools,
   threadId: ThreadId,
@@ -1107,15 +1103,12 @@ export const providerEntries = (
       displayName:
         provider.displayName ?? PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver,
       defaultModel:
-        provider.models.find(
-          (model) =>
-            model.isDefault === true ||
-            (provider.models.every((candidate) => candidate.isDefault !== true) &&
-              model.slug === DEFAULT_MODEL_BY_PROVIDER[provider.driver]),
-        )?.slug ??
+        provider.models.find((model) => model.isDefault === true)?.slug ??
         (provider.models.length === 0
           ? (DEFAULT_MODEL_BY_PROVIDER[provider.driver] ?? null)
-          : null),
+          : (provider.models.find(
+              (model) => model.slug === DEFAULT_MODEL_BY_PROVIDER[provider.driver],
+            )?.slug ?? null)),
       ready:
         provider.status === "ready" &&
         provider.availability !== "unavailable" &&

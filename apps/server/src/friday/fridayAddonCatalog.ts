@@ -189,12 +189,9 @@ export async function listBundledSkills(paths: FridayPaths) {
     listSkillsInDir(NodePath.join(pluginRoot, "skills")),
     listSkillsInDir(NodePath.join(pluginRoot, "skills-conditional")),
   ]);
-  const seen = new Set<string>();
-  const combined: { name: string; path: string; source: "bundled" }[] = [];
+  const skills = new Map<string, { name: string; path: string; source: "bundled" }>();
   for (const entry of [...bundled, ...conditional]) {
-    if (seen.has(entry.name)) continue;
-    seen.add(entry.name);
-    combined.push({ ...entry, source: "bundled" });
+    if (!skills.has(entry.name)) skills.set(entry.name, { ...entry, source: "bundled" });
   }
-  return combined.sort((a, b) => a.name.localeCompare(b.name));
+  return [...skills.values()].sort((a, b) => a.name.localeCompare(b.name));
 }

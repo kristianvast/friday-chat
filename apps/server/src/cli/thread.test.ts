@@ -843,7 +843,7 @@ it.effect("start rejects a repeated --option before reaching the server", () =>
   ),
 );
 
-it("start falls back to the first ready provider that names a default model", () => {
+it("selects the first ready provider that names a default model", () => {
   const provider = (
     id: string,
     input: {
@@ -875,9 +875,13 @@ it("start falls back to the first ready provider that names a default model", ()
     auth: "unknown",
     models: [{ slug: "default", isDefault: true }, { slug: "google/gemini-4-neon" }],
   });
+  const laterDefault = provider("opencode", {
+    auth: "authenticated",
+    models: [{ slug: "later-model", isDefault: true }],
+  });
 
   assert.deepStrictEqual(
-    appDefaultModelSelection(providerEntries([signedOut, withoutDefault, omo])),
+    appDefaultModelSelection(providerEntries([signedOut, withoutDefault, omo, laterDefault])),
     { instanceId: "omo", model: "default" },
   );
   assert.strictEqual(

@@ -30,7 +30,6 @@ interface FridayNativeModuleSpec {
   mirrorDebugOverrides(): void;
   setSharedRefreshToken(token: string | null): void;
   writeAppGroupValue(key: string, value: string | null): void;
-  readAppGroupValue(key: string): string | null;
   takePendingIntentAction(): Record<string, string> | null;
   startLiveVoice(
     wsUrl: string,
@@ -57,10 +56,6 @@ function getNative(): FridayNativeModuleSpec | null {
   return cachedModule;
 }
 
-export function isFridayNativeAvailable(): boolean {
-  return getNative() !== null;
-}
-
 export function getFridayLaunchArg(key: string): string | null {
   try {
     return getNative()?.getLaunchArg(key) ?? null;
@@ -85,14 +80,6 @@ export function writeFridayAppGroupValue(key: string, value: string | null): voi
   try {
     getNative()?.writeAppGroupValue(key, value);
   } catch {}
-}
-
-export function readFridayAppGroupValue(key: string): string | null {
-  try {
-    return getNative()?.readAppGroupValue(key) ?? null;
-  } catch {
-    return null;
-  }
 }
 
 export function takePendingFridayIntentAction(): Record<string, string> | null {
