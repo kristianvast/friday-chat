@@ -4,14 +4,14 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { FRIDAY_CLOUD_GATEWAY_URL } from "@t3tools/shared/fridayRelay";
-import { FridayError } from "./fridayFiles.ts";
+import { atomicWrite, FridayError, isObject } from "./fridayFiles.ts";
 
 const DEFAULT_FIREBASE_API_KEY = "AIzaSyBOFFWj9kmKo8rGsPKNRG9eu3t_eOhTa54";
 const TOKEN_SKEW_MS = 60_000;
 
 interface SavedAccount {
   readonly refreshToken: string;
-  readonly email?: string | null;
+  readonly email: string | null;
 }
 
 interface TokenReply {
@@ -32,7 +32,7 @@ export interface FridayCloudAccountOptions {
   readonly fetchFn?: typeof fetch;
 }
 
-function defaultFridayAccountPath(env: NodeJS.ProcessEnv = process.env): string {
+function defaultFridayAccountPath(env: NodeJS.ProcessEnv): string {
   const home = env["FRIDAY_HOME"]?.trim();
   if (home) return NodePath.join(home, "account.json");
   return NodePath.join(
@@ -47,29 +47,14 @@ function defaultFridayAccountPath(env: NodeJS.ProcessEnv = process.env): string 
 function readSavedAccount(filePath: string): SavedAccount | null {
   try {
     const parsed = JSON.parse(NodeFS.readFileSync(filePath, "utf8")) as unknown;
-    if (
-      typeof parsed !== "object" ||
-      parsed === null ||
-      typeof (parsed as { refreshToken?: unknown }).refreshToken !== "string" ||
-      !(parsed as { refreshToken: string }).refreshToken.trim()
-    ) {
-      return null;
-    }
-    const email = (parsed as { email?: unknown }).email;
-    return {
-      refreshToken: (parsed as { refreshToken: string }).refreshToken.trim(),
-      email: typeof email === "string" && email.trim() ? email.trim() : null,
-    };
+    if (!isObject(parsed) || typeof parsed["refreshToken"] !== "string") return null;
+    const refreshToken = parsed["refreshToken"].trim();
+    if (!refreshToken) return null;
+    const email = typeof parsed["email"] === "string" ? parsed["email"].trim() : "";
+    return { refreshToken, email: email || null };
   } catch {
     return null;
   }
-}
-
-function writeSavedAccount(filePath: string, account: SavedAccount): void {
-  const tempPath = `${filePath}.tmp.${process.pid}`;
-  NodeFS.mkdirSync(NodePath.dirname(filePath), { recursive: true });
-  NodeFS.writeFileSync(tempPath, JSON.stringify(account), { mode: 0o600 });
-  NodeFS.renameSync(tempPath, filePath);
 }
 
 export function createFridayCloudAccount(options: FridayCloudAccountOptions = {}) {
@@ -131,10 +116,10 @@ export function createFridayCloudAccount(options: FridayCloudAccountOptions = {}
         : saved.refreshToken;
     if (nextRefresh !== saved.refreshToken) {
       try {
-        writeSavedAccount(accountFilePath, {
-          refreshToken: nextRefresh,
-          email: saved.email ?? null,
-        });
+        await atomicWrite(
+          accountFilePath,
+          JSON.stringify({ refreshToken: nextRefresh, email: saved.email }),
+        );
       } catch {}
     }
     const expiresSec = Number(reply.expires_in ?? 0);

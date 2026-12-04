@@ -40,7 +40,7 @@ export interface CodexBarOverview {
 }
 
 export const nonEmptyText = (value: unknown): string | undefined =>
-  typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+  typeof value === "string" ? value.trim() || undefined : undefined;
 
 const finiteNumber = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isFinite(value) ? value : undefined;

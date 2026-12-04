@@ -16,7 +16,7 @@ import {
   type CodexBarOverview,
   type CodexBarProviderUsage,
 } from "./fridayCodexBarProjection.ts";
-import { FridayError, hasCode, readJson } from "./fridayFiles.ts";
+import { FridayError, readJson } from "./fridayFiles.ts";
 import type { FridayPaths } from "./fridayPaths.ts";
 
 const USAGE_TIMEOUT_MS = 30_000;
@@ -63,13 +63,7 @@ async function readCodexBarConfig(configPath: string): Promise<{
   readonly configExists: boolean;
   readonly providers: readonly CodexBarConfigProvider[];
 }> {
-  let raw: Record<string, unknown>;
-  try {
-    raw = await readJson(configPath);
-  } catch (error) {
-    if (hasCode(error, "ENOENT")) return { configExists: false, providers: [] };
-    throw error;
-  }
+  const raw = await readJson(configPath);
   const configExists = Object.keys(raw).length > 0 || NodeFS.existsSync(configPath);
   return { configExists, providers: projectConfigProviders(raw) };
 }
@@ -124,10 +118,8 @@ export function createFridayCodexBarService(
   let pending: Promise<CodexBarOverview> | undefined;
 
   async function load(): Promise<CodexBarOverview> {
-    const [{ configExists, providers }, binaryPath] = await Promise.all([
-      readCodexBarConfig(configPath),
-      Promise.resolve(resolveCodexBarBinary(paths.env, options?.fallbackPaths)),
-    ]);
+    const binaryPath = resolveCodexBarBinary(paths.env, options?.fallbackPaths);
+    const { configExists, providers } = await readCodexBarConfig(configPath);
     const fetchedAt = DateTime.formatIso(Effect.runSync(DateTime.now));
     if (!binaryPath) {
       return {
