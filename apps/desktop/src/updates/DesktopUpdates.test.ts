@@ -22,17 +22,17 @@ describe("DesktopUpdates", () => {
         processArch: "arm64",
         appVersion: "1.0.0",
         appPath:
-          "/Applications/Friday.app/Contents/Helpers/Friday Agent Chat.app/Contents/Resources/app.asar",
+          "/Applications/Friday.app/Contents/Helpers/Friday Agents Chat.app/Contents/Resources/app.asar",
         isPackaged: true,
         resourcesPath:
-          "/Applications/Friday.app/Contents/Helpers/Friday Agent Chat.app/Contents/Resources",
+          "/Applications/Friday.app/Contents/Helpers/Friday Agents Chat.app/Contents/Resources",
         runningUnderArm64Translation: false,
       }).pipe(
         Layer.provide(
           Layer.mergeAll(
             NodeServices.layer,
             NodePath.layerPosix,
-            DesktopConfig.layerTest({ T3CODE_HOME: "/tmp/friday-agent-chat-test" }),
+            DesktopConfig.layerTest({ T3CODE_HOME: "/tmp/friday-agents-chat-test" }),
           ),
         ),
       );

@@ -2728,7 +2728,7 @@ export function resolvePackageManagerUserAgent(packageManager: string): string {
 }
 
 export function resolveDesktopProductName(_version: string): string {
-  return desktopPackageJson.productName ?? "Friday Agent Chat";
+  return desktopPackageJson.productName ?? "Friday Agents Chat";
 }
 
 export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
@@ -2751,7 +2751,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
     appId: DESKTOP_APP_ID,
     productName: resolveDesktopProductName(version),
-    artifactName: "Friday-Agent-Chat-${version}-${arch}.${ext}",
+    artifactName: "Friday-Agents-Chat-${version}-${arch}.${ext}",
     electronLanguages: [...DESKTOP_ELECTRON_LANGUAGES],
     // runAsNode stays on: the app starts its server, helpers and the `t3` shim by running this
     // binary as Node, and that mode still accepts inspector flags.
@@ -2807,23 +2807,23 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         // macOS 26 offers Messages/Mail codes in every text field unless opted out.
         NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac: true,
         NSLocalNetworkUsageDescription:
-          "Friday Agent Chat connects to devices on your local network for remote environments and commands run by terminals and coding agents.",
+          "Friday Agents Chat connects to devices on your local network for remote environments and commands run by terminals and coding agents.",
         NSCalendarsUsageDescription:
-          "Commands you run in Friday Agent Chat may need access to your calendars.",
+          "Commands you run in Friday Agents Chat may need access to your calendars.",
         NSCalendarsFullAccessUsageDescription:
-          "Commands you run in Friday Agent Chat may need to read and write your calendar events.",
+          "Commands you run in Friday Agents Chat may need to read and write your calendar events.",
         NSCalendarsWriteOnlyAccessUsageDescription:
-          "Commands you run in Friday Agent Chat may need to add events to your calendars.",
+          "Commands you run in Friday Agents Chat may need to add events to your calendars.",
         NSScreenCaptureUsageDescription:
-          "Friday Agent Chat captures the active window when you use the window capture shortcut.",
+          "Friday Agents Chat captures the active window when you use the window capture shortcut.",
         NSCameraUsageDescription:
-          "Friday Agent Chat lets commands run by terminals and coding agents use the camera.",
+          "Friday Agents Chat lets commands run by terminals and coding agents use the camera.",
         NSMicrophoneUsageDescription:
-          "Friday Agent Chat lets commands run by terminals and coding agents use the microphone.",
+          "Friday Agents Chat lets commands run by terminals and coding agents use the microphone.",
         NSAppleEventsUsageDescription:
-          "Friday Agent Chat lets commands run by terminals and coding agents control other apps.",
+          "Friday Agents Chat lets commands run by terminals and coding agents control other apps.",
         NSSpeechRecognitionUsageDescription:
-          "Friday Agent Chat transcribes your dictation on this Mac when you choose Apple Speech.",
+          "Friday Agents Chat transcribes your dictation on this Mac when you choose Apple Speech.",
         // macOS lists an app under Default web browser only when it opens web
         // pages as documents as well as http and https links (see protocols).
         CFBundleDocumentTypes: [

@@ -201,11 +201,11 @@ describe("DesktopAppIdentity", () => {
 
         const runtimeName = calls.setName[0];
         assert.isDefined(runtimeName);
-        assert.equal(runtimeName, `Friday Agent Chat ${stage}`);
+        assert.equal(runtimeName, `Friday Agents Chat ${stage}`);
         assert.match(runtimeName.replaceAll(" ", ""), /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/);
         assert.equal(
           calls.setAboutPanelOptions[0]?.applicationName,
-          `Friday Agent Chat (${stage})`,
+          `Friday Agents Chat (${stage})`,
         );
       }),
       { calls, environment },

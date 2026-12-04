@@ -3,6 +3,8 @@ import { it as effectIt } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { CommandAvailability, WindowsShellEnvironment } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Observe the existing synchronous shell probe without launching the user's login shell.
 import * as NodeChildProcess from "node:child_process";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- The fake login shell is a script the real probe spawns.
@@ -17,9 +19,38 @@ import {
   hydratePosixHome,
   refreshPathFromLoginShell,
   refreshWindowsPath,
+  resolveBaseDir,
 } from "./os-jank.ts";
 
 vi.mock("node:child_process", { spy: true });
+
+for (const mode of ["default", "existing destination", "explicit base"] as const) {
+  effectIt.effect(`resolves the server base with a legacy home and ${mode}`, () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const legacyBaseDir = path.join(home, ".friday-complex");
+      const baseDir = path.join(home, ".friday-agents");
+      const override = mode === "explicit base" ? path.join(home, "custom") : undefined;
+      yield* fs.makeDirectory(legacyBaseDir);
+      yield* fs.writeFileString(path.join(legacyBaseDir, "marker"), "legacy");
+      if (mode === "existing destination") yield* fs.makeDirectory(baseDir);
+
+      const resolved = yield* resolveBaseDir(override).pipe(
+        Effect.provideService(HostProcess.HomeDirectory, home),
+      );
+
+      assert.equal(resolved, override ?? baseDir);
+      assert.equal(yield* fs.exists(legacyBaseDir), mode !== "default");
+      assert.equal(yield* fs.exists(baseDir), mode !== "explicit base");
+      assert.equal(
+        yield* fs.readFileString(path.join(mode === "default" ? baseDir : legacyBaseDir, "marker")),
+        "legacy",
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+}
 
 it("hydrates HOME independently of a blank process HOME", () => {
   const originalHome = process.env.HOME;

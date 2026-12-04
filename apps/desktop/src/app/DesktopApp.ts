@@ -149,7 +149,7 @@ const handleFatalStartupError = Effect.fn("desktop.startup.handleFatalStartupErr
   const wasQuitting = yield* Ref.getAndSet(state.quitting, true);
   if (!wasQuitting) {
     yield* electronDialog.showErrorBox(
-      m(msg("Friday Agent Chat failed to start")),
+      m(msg("Friday Agents Chat failed to start")),
       `Stage: ${stage}\n${message}${detail}`,
     );
   }

@@ -55,7 +55,7 @@ type ProviderInstanceRegistryHydrationEnv =
   | SqlClient.SqlClient;
 
 const FRIDAY_ENGINE_DRIVER = ProviderDriverKind.make("omo");
-const FRIDAY_ENGINE_ONLY_REASON = "Friday Agent Chat runs agents on the Friday engine.";
+const FRIDAY_ENGINE_ONLY_REASON = "Friday Agents runs agents on the Friday engine.";
 
 export const deriveProviderInstanceConfigMap = (
   settings: ServerSettings,
