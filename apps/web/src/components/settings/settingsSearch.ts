@@ -1385,7 +1385,6 @@ const RENAMED_SETTINGS_PATHS: Readonly<Record<string, SettingsPath>> = {
 const SPLIT_SETTINGS_PATHS: ReadonlySet<string> = new Set([
   "/settings/general",
   "/settings/appearance",
-  "/settings/connections",
   "/settings/integrations",
   "/settings/storage",
   ...Object.keys(RENAMED_SETTINGS_PATHS),

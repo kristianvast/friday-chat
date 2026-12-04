@@ -885,13 +885,8 @@ export function ThemeLibrary({
           const activeModes = pickedModesFor(cardId);
           const isBoth = activeModes.includes("light") && activeModes.includes("dark");
           const isActive = activeModes.length > 0;
-          const applyPreset = () => {
-            if (cardId === null) {
-              persistTheme(appearanceMode === "system" ? "system" : appearanceMode);
-              return;
-            }
-            persistTheme(cardId);
-          };
+          const applyPreset = () =>
+            persistTheme(cardId ?? (appearanceMode === "system" ? "system" : appearanceMode));
           return (
             <SharedTooltipTrigger
               key={card.id}

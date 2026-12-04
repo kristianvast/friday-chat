@@ -155,12 +155,9 @@ export function useMemoryWorkspace() {
         type: "success",
         title: gt("Saved {path}.", { path: selectedPath }),
       });
-      const currentStoreId = storeId;
       void fridayApi
-        .getMemoryHistory(currentStoreId)
-        .then((nextCommits) =>
-          setCommitsOverride({ storeId: currentStoreId, commits: nextCommits }),
-        )
+        .getMemoryHistory(storeId)
+        .then((nextCommits) => setCommitsOverride({ storeId, commits: nextCommits }))
         .catch(() => undefined);
     } catch (err) {
       toastManager.add({
