@@ -7,7 +7,7 @@ export interface OmoDiscoveredCommands {
 
 function normalizeOmoSkillScope(scope: string | undefined): string | undefined {
   if (scope === undefined) return undefined;
-  const normalized = scope.trim().toLowerCase();
+  const normalized = scope.toLowerCase();
   if (normalized === "global" || normalized === "personal") return "user";
   if (normalized === "workspace" || normalized === "local") return "project";
   return scope;
@@ -20,12 +20,11 @@ export function parseOmoDiscoveredCommands(data: unknown): OmoDiscoveredCommands
   const skills: Array<ServerProviderSkill> = [];
   for (const command of commands) {
     const commandName = recordString(command, "name");
-    if (commandName === undefined || commandName.length === 0) continue;
+    if (commandName === undefined) continue;
     const description = recordString(command, "description");
-    if (recordString(command, "source") === "skill" || commandName.startsWith("skill:")) {
-      const name = commandName.startsWith("skill:")
-        ? commandName.slice("skill:".length)
-        : commandName;
+    const isPrefixedSkill = commandName.startsWith("skill:");
+    if (isPrefixedSkill || recordString(command, "source") === "skill") {
+      const name = isPrefixedSkill ? commandName.slice("skill:".length) : commandName;
       if (name.length === 0) continue;
       const sourceInfo = recordField(command, "sourceInfo");
       const commandInterface = recordField(command, "interface");
@@ -70,5 +69,7 @@ function recordField(input: unknown, key: string): unknown {
 
 function recordString(input: unknown, key: string): string | undefined {
   const value = recordField(input, key);
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
 }

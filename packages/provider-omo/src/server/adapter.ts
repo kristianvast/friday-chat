@@ -37,11 +37,24 @@ import {
   terminalHoldsSession,
 } from "./rpc.ts";
 
-import { now } from "./turn.ts";
+import { now, ref } from "./turn.ts";
 import { activeTurn } from "./activeTurn.ts";
 import { pendingWork, samePendingWork, wakeNotification } from "./background.ts";
 import { history, invalid } from "./history.ts";
 import { presets, sessionLaunch } from "./launch.ts";
+
+const WAKE_OFFER_EVENTS: ReadonlySet<unknown> = new Set([
+  "message_start",
+  "agent_end",
+  "agent_settled",
+]);
+const CANCELLED_UI_METHODS: ReadonlySet<unknown> = new Set([
+  "select",
+  "confirm",
+  "input",
+  "editor",
+  "question",
+]);
 const decodeOmoSettings = Schema.decodeSync(OmoSettings);
 export const defaultOmoSettings = (): OmoSettings => ({
   ...decodeOmoSettings({}),
@@ -49,14 +62,6 @@ export const defaultOmoSettings = (): OmoSettings => ({
 });
 export const omoBinary = (config: OmoSettings, env: NodeJS.ProcessEnv) =>
   config.binaryPath === "omo" ? resolveOmoBinary({ env }) : config.binaryPath;
-
-const unsupported = (detail: string) =>
-  Effect.fail(
-    new Adapter.ProviderAdapterProtocolError({
-      driver: OMO_PROVIDER,
-      detail,
-    }),
-  );
 
 export const OmoAdapterV2Driver: ProviderAdapterDriver<
   OmoSettings,
@@ -116,7 +121,7 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
       openSession: Effect.fn("OmoAdapter.openSession")(function* (input) {
         const preset = presets[input.runtimePolicy.runtimeMode];
         if (!enabled || !preset)
-          return yield* unsupported("OmO is disabled or this runtime mode is unsupported");
+          return yield* invalid("OmO is disabled or this runtime mode is unsupported");
         const launch = yield* sessionLaunch(
           { ...env, T3CODE_THREAD_ID: input.threadId },
           yield* mcp.read(input.threadId),
@@ -132,7 +137,7 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
             terminalHoldsSession(omoBinary(config, env), env, sessionFile),
           ))
         )
-          return yield* unsupported(
+          return yield* invalid(
             "This session is open in a terminal. Close it there to continue here.",
           );
         const cwd = input.runtimePolicy.cwd ?? process.cwd();
@@ -272,20 +277,14 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
                 if (!a) {
                   if (wake) {
                     wake.events.push(event);
-                    if (
-                      !wake.offered &&
-                      ["message_start", "agent_end", "agent_settled"].includes(String(event.type))
-                    )
-                      offerWake(wake, event);
+                    if (!wake.offered && WAKE_OFFER_EVENTS.has(event.type)) offerWake(wake, event);
                   } else if (event.type === "agent_start" && boundThread?.appThreadId)
                     wake = { events: [event], offered: false };
                   else if (event.type === "extension_event") recent?.activity(event);
                   else if (
                     event.type === "extension_ui_request" &&
                     string(event.id) &&
-                    ["select", "confirm", "input", "editor", "question"].includes(
-                      String(event.method),
-                    )
+                    CANCELLED_UI_METHODS.has(event.method)
                   )
                     rpc.respond(String(event.id), { cancelled: true });
                   return;
@@ -310,7 +309,7 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
         const invoke = <A>(operation: (signal: AbortSignal) => Promise<A>, detail: string) =>
           Effect.tryPromise({
             try: operation,
-            catch: () => new Adapter.ProviderAdapterProtocolError({ driver: OMO_PROVIDER, detail }),
+            catch: () => invalid(detail),
           });
         const getState = invoke(
           (signal) => rpc.request({ type: "get_state" }, signal),
@@ -322,11 +321,11 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
               Effect.promise(() => rpc.exited).pipe(
                 Effect.timeoutOption("500 millis"),
                 Effect.flatMap(() =>
-                  rpc.exitCode() === OMO_SESSION_LOCKED_EXIT_CODE
-                    ? unsupported(
-                        "This session is open in another process. Close it there to continue here.",
-                      )
-                    : invalid("Could not read OmO session state"),
+                  invalid(
+                    rpc.exitCode() === OMO_SESSION_LOCKED_EXIT_CODE
+                      ? "This session is open in another process. Close it there to continue here."
+                      : "Could not read OmO session state",
+                  ),
                 ),
               ),
             ),
@@ -335,9 +334,7 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
         if (initialState.effectivePermissionPreset !== preset)
           return yield* invalid("OmO did not apply the requested permission preset");
         const nativeId = string(initialState.sessionFile);
-        const nativeThreadRef = nativeId
-          ? { driver: OMO_PROVIDER, nativeId, strength: "strong" as const }
-          : null;
+        const nativeThreadRef = nativeId ? ref(nativeId) : null;
         const makeThread = (
           thread: Adapter.ProviderAdapterV2EnsureThreadInput,
           id: ProviderThreadId,
@@ -388,11 +385,11 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
           backgroundTasksEndWithProcess: true,
           ensureThread: Effect.fn("OmoAdapter.ensureThread")(function* (thread) {
             if (thread.forceNewNativeThread && input.initialNativeThreadId) {
-              return yield* unsupported("Start a separate OmO session for a new native thread");
+              return yield* invalid("Start a separate OmO session for a new native thread");
             }
             if (boundThread) {
               if (boundThread.appThreadId !== thread.threadId || thread.forceNewNativeThread) {
-                return yield* unsupported("Start a separate OmO session for a new native thread");
+                return yield* invalid("Start a separate OmO session for a new native thread");
               }
               return boundThread;
             }
@@ -424,13 +421,13 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
               ? contextWindow
               : undefined,
           startTurn: Effect.fn("OmoAdapter.startTurn")(function* (turnInput) {
-            if (current) return yield* unsupported("An OmO turn is already running");
+            if (current) return yield* invalid("An OmO turn is already running");
             const continuation =
               turnInput.message.createdBy === "agent" &&
               turnInput.message.creationSource === "provider";
             if (continuation && !wake) return yield* invalid("OmO has no wake to continue");
             if (turnInput.runtimePolicy.runtimeMode !== input.runtimePolicy.runtimeMode)
-              return yield* unsupported("Restart OmO to change its permission preset");
+              return yield* invalid("Restart OmO to change its permission preset");
             if (boundThread?.id !== turnInput.providerThread.id)
               return yield* invalid("OmO thread is not bound");
             const turn: OrchestrationV2ProviderTurn = {
@@ -499,10 +496,8 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
               current = undefined;
               return yield* invalid("OmO permission preset changed");
             }
-            contextWindow =
-              typeof record(state.model).contextWindow === "number"
-                ? Number(record(state.model).contextWindow)
-                : undefined;
+            const rawContextWindow = record(state.model).contextWindow;
+            contextWindow = typeof rawContextWindow === "number" ? rawContextWindow : undefined;
             active.state(state);
             publish({
               type: "provider_turn.updated",

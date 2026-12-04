@@ -9,11 +9,7 @@ import * as Predicate from "effect/Predicate";
 // xhigh/max require per-model thinkingLevelMap opt-in; global advertising makes set_thinking_level fail.
 const OMO_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 
-export type OmoThinkingLevel = (typeof OMO_THINKING_LEVELS)[number];
-
-export function isOmoThinkingLevel(value: string): value is OmoThinkingLevel {
-  return OMO_THINKING_LEVELS.some((level) => level === value);
-}
+type OmoThinkingLevel = (typeof OMO_THINKING_LEVELS)[number];
 
 const OMO_THINKING_LEVEL_LABELS: Record<OmoThinkingLevel, string> = {
   off: "Off",
@@ -25,10 +21,10 @@ const OMO_THINKING_LEVEL_LABELS: Record<OmoThinkingLevel, string> = {
   max: "Max",
 };
 
-export const EMPTY_OMO_MODEL_CAPABILITIES: ModelCapabilities = { optionDescriptors: [] };
+const EMPTY_OMO_MODEL_CAPABILITIES: ModelCapabilities = { optionDescriptors: [] };
 
 /** Selecting Standard sends no `service_tier`, leaving the endpoint's default. */
-export const OMO_STANDARD_SERVICE_TIER = "default";
+const OMO_STANDARD_SERVICE_TIER = "default";
 
 export function omoModelCapabilities(
   model: unknown,

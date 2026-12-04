@@ -25,8 +25,11 @@ export function pendingWork(lifecycle: unknown): OrchestrationV2PendingBackgroun
     if (!source || source.startsWith("delivery:")) continue;
     const { kind, label } = SOURCES[source] ?? { kind: "background_task", label: source };
     const items = Array.isArray(group.items) ? group.items.map(record) : [];
-    const count = typeof group.activeCount === "number" ? group.activeCount : items.length;
-    for (let index = 0; index < Math.max(count, items.length); index++) {
+    const total =
+      typeof group.activeCount === "number"
+        ? Math.max(group.activeCount, items.length)
+        : items.length;
+    for (let index = 0; index < total; index++) {
       const item = items[index] ?? {};
       const description = string(item.label) ?? label;
       rows.push({
@@ -51,19 +54,29 @@ export function pendingWork(lifecycle: unknown): OrchestrationV2PendingBackgroun
 
 type Outcome = OrchestrationV2Notification["outcome"];
 
-const exitOutcome = (text: string): Outcome | undefined => {
+const exitCode = (text: string): number | undefined => {
   const code = /exit code (-?\d+)/.exec(text)?.[1];
-  return code === undefined ? undefined : code === "0" ? "completed" : "failed";
+  return code === undefined ? undefined : Number(code);
 };
 
-const statusOutcome = (status: unknown): Outcome =>
-  status === "completed"
-    ? "completed"
-    : status === "failed" || status === "error"
-      ? "failed"
-      : status === "cancelled"
-        ? "cancelled"
-        : "unknown";
+const exitOutcome = (code: number | undefined): Outcome | undefined => {
+  if (code === undefined) return undefined;
+  return code === 0 ? "completed" : "failed";
+};
+
+const statusOutcome = (status: unknown): Outcome => {
+  switch (status) {
+    case "completed":
+      return "completed";
+    case "failed":
+    case "error":
+      return "failed";
+    case "cancelled":
+      return "cancelled";
+    default:
+      return "unknown";
+  }
+};
 
 // The message OmO adds when something it waited on wakes it; the omo CLI shows these as they arrive.
 export function wakeNotification(
@@ -78,7 +91,7 @@ export function wakeNotification(
     text ? { ...notification, detail: text } : notification;
   switch (message.customType) {
     case "senpi-monitor:notification": {
-      const outcome = exitOutcome(text) ?? "updated";
+      const outcome = exitOutcome(exitCode(text)) ?? "updated";
       const monitors = Array.isArray(details.monitors) ? details.monitors.map(record) : [];
       const reports: BackgroundWorkReport[] = monitors.map((monitor) => ({
         kind: "monitor",
@@ -91,7 +104,7 @@ export function wakeNotification(
       );
     }
     case "senpi-terminal:notification": {
-      const code = /exit code (-?\d+)/.exec(text)?.[1];
+      const code = exitCode(text);
       return withText(
         backgroundWorkNotification([
           {
@@ -100,21 +113,23 @@ export function wakeNotification(
               string(record(details.backgroundAge).description) ??
               /terminal session (\S+)/.exec(text)?.[1],
             outcome:
-              exitOutcome(text) ?? (/\b(killed|failed)\b/.test(text) ? "failed" : "completed"),
-            ...(code === undefined ? {} : { exitCode: Number(code) }),
+              exitOutcome(code) ?? (/\b(killed|failed)\b/.test(text) ? "failed" : "completed"),
+            ...(code === undefined ? {} : { exitCode: code }),
           },
         ]),
       );
     }
     case "senpi-codemode:notification": {
       const head = text.split("\n")[0] ?? "";
-      const outcome: Outcome = /\bfailed\b/.test(head)
-        ? "failed"
-        : /\b(cancelled|stopped)\b/.test(head)
-          ? "cancelled"
-          : "completed";
-      const verb =
-        outcome === "failed" ? "failed" : outcome === "cancelled" ? "was stopped" : "finished";
+      let outcome: Outcome = "completed";
+      let verb = "finished";
+      if (/\bfailed\b/.test(head)) {
+        outcome = "failed";
+        verb = "failed";
+      } else if (/\b(cancelled|stopped)\b/.test(head)) {
+        outcome = "cancelled";
+        verb = "was stopped";
+      }
       return withText({
         source: { kind: "background_task" },
         outcome,

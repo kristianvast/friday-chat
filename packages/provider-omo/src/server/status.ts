@@ -34,24 +34,25 @@ export async function discoverOmo(input: {
     const rows = record(catalog).models;
     if (!Array.isArray(rows) || !Array.isArray(record(commands).commands))
       throw new Error("Invalid OmO catalog");
-    const models = rows.flatMap((raw): ServerProviderModel[] => {
+    const stateRecord = record(state);
+    const providers = new Set<string>();
+    const models: ServerProviderModel[] = [];
+    for (const raw of rows) {
       const model = record(raw);
       const id = string(model.id);
       const provider = string(model.provider);
-      if (!id || !provider) return [];
-      return [
-        {
-          slug: `${provider}/${id}`,
-          name: string(model.name) ?? id,
-          subProvider: provider,
-          isCustom: false,
-          capabilities: omoModelCapabilities(model, record(state).thinkingLevel),
-        },
-      ];
-    });
-    const providerNames = models.flatMap((model) => (model.subProvider ? [model.subProvider] : []));
-    const subProviders = [...new Set(providerNames)].map((name) => ({ name }));
-    const running = record(record(state).model);
+      if (!id || !provider) continue;
+      providers.add(provider);
+      models.push({
+        slug: `${provider}/${id}`,
+        name: string(model.name) ?? id,
+        subProvider: provider,
+        isCustom: false,
+        capabilities: omoModelCapabilities(model, stateRecord.thinkingLevel),
+      });
+    }
+    const subProviders = [...providers].map((name) => ({ name }));
+    const running = record(stateRecord.model);
     const resolvesTo =
       string(running.provider) && string(running.id) ? `${running.provider}/${running.id}` : null;
     return {

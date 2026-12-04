@@ -30,18 +30,25 @@ export function activeTurn(
       threadId: input.threadId,
       providerTurn: turn,
     });
+  const checkpoint = (id: string) => {
+    turn = { ...turn, nativeTurnRef: ref(id) };
+    report();
+  };
   const usage = (u: Record<string, unknown>, total: unknown) => {
     const used = tokens(total);
     if (used === undefined) return;
+    const inputTokens = tokens(u.input),
+      outputTokens = tokens(u.output),
+      cachedInputTokens = tokens(u.cacheRead);
     turn = {
       ...turn,
       tokenUsage: {
         ...turn.tokenUsage,
         usedTokens: used,
         ...(max ? { maxTokens: max } : {}),
-        ...(tokens(u.input) !== undefined ? { inputTokens: tokens(u.input) } : {}),
-        ...(tokens(u.output) !== undefined ? { outputTokens: tokens(u.output) } : {}),
-        ...(tokens(u.cacheRead) !== undefined ? { cachedInputTokens: tokens(u.cacheRead) } : {}),
+        ...(inputTokens !== undefined ? { inputTokens } : {}),
+        ...(outputTokens !== undefined ? { outputTokens } : {}),
+        ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
         updatedAt: DateTime.formatIso(now()),
       },
     };
@@ -82,12 +89,8 @@ export function activeTurn(
         });
       }
       if (e.type === "entry_appended") {
-        const entry = record(e.entry),
-          id = string(entry.id);
-        if (id) {
-          turn = { ...turn, nativeTurnRef: ref(id) };
-          report();
-        }
+        const id = string(record(e.entry).id);
+        if (id) checkpoint(id);
       }
       if (e.type === "agent_end") {
         const last = Array.isArray(e.messages)
@@ -97,10 +100,7 @@ export function activeTurn(
         stream.end(last ?? {});
       }
     },
-    checkpoint(id: string) {
-      turn = { ...turn, nativeTurnRef: ref(id) };
-      report();
-    },
+    checkpoint,
     finish(broken = false, failed = false) {
       stream.end({});
       dialogs.close();

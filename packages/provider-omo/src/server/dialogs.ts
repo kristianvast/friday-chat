@@ -13,6 +13,12 @@ import { record, string } from "./rpc.ts";
 import { now, ref, type TurnContext } from "./turn.ts";
 
 type Frame = Record<string, unknown>;
+const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor", "question"]);
+const ALLOW_ONCE_RE = /^allow(?: once| this change)?$/i;
+const ALLOW_ALWAYS_RE = /^allow always$/i;
+const DENY_RE = /^(deny|block)$/i;
+const DENY_WITH_FEEDBACK_RE = /^deny with feedback$/i;
+
 const strings = (v: unknown) =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 
@@ -30,41 +36,38 @@ function questions(e: Frame, id: string): OrchestrationV2UserInputQuestion[] {
       },
     ];
   }
-  return Array.isArray(e.questions)
-    ? e.questions.map(record).flatMap((q) => {
-        const qid = string(q.id);
-        const question = string(q.question);
-        if (!qid || !question) return [];
-        return [
-          {
-            id: qid,
-            question,
-            header: string(q.header) ?? "Question",
-            multiSelect: q.multiSelect === true,
-            allowCustomAnswer: true,
-            options: Array.isArray(q.options)
-              ? q.options.map(record).flatMap((o) =>
-                  string(o.label)
-                    ? [
-                        {
-                          label: String(o.label),
-                          description: string(o.description) ?? String(o.label),
-                        },
-                      ]
-                    : [],
-                )
-              : [],
-          },
-        ];
-      })
-    : [];
+  if (!Array.isArray(e.questions)) return [];
+  return e.questions.flatMap((raw) => {
+    const q = record(raw);
+    const qid = string(q.id);
+    const question = string(q.question);
+    if (!qid || !question) return [];
+    const options = Array.isArray(q.options)
+      ? q.options.flatMap((rawOpt) => {
+          const o = record(rawOpt);
+          const label = string(o.label);
+          if (!label) return [];
+          return [{ label, description: string(o.description) ?? label }];
+        })
+      : [];
+    return [
+      {
+        id: qid,
+        question,
+        header: string(q.header) ?? "Question",
+        multiSelect: q.multiSelect === true,
+        allowCustomAnswer: true,
+        options,
+      },
+    ];
+  });
 }
 
 function approvalOptions(e: Frame): ProviderApprovalOption[] {
   const native = strings(e.options);
-  const allow = native.find((o) => /^allow(?: once| this change)?$/i.test(o)) ?? "Allow once";
-  const always = native.find((o) => /^allow always$/i.test(o));
-  const deny = native.find((o) => /^(deny|block)$/i.test(o)) ?? "Deny";
+  const allow = native.find((o) => ALLOW_ONCE_RE.test(o)) ?? "Allow once";
+  const always = native.find((o) => ALLOW_ALWAYS_RE.test(o));
+  const deny = native.find((o) => DENY_RE.test(o)) ?? "Deny";
   return [
     { decision: "accept", label: allow },
     ...(always ? [{ decision: "acceptAlways" as const, label: always }] : []),
@@ -87,19 +90,17 @@ function reply(
     const options = strings(e.options);
     const feedback = r.feedback?.trim();
     if (r.decision === "decline" && feedback) {
-      const withFeedback = options.find((o) => /^deny with feedback$/i.test(o));
+      const withFeedback = options.find((o) => DENY_WITH_FEEDBACK_RE.test(o));
       if (withFeedback) {
         queueFeedback(feedback);
         return { value: withFeedback };
       }
     }
     // Never widen a session-scoped grant into OmO's persistent "Allow always".
-    const match =
-      r.decision === "acceptAlways"
-        ? /^allow always$/i
-        : allow
-          ? /^allow(?: once| this change)?$/i
-          : /^(deny|block)$/i;
+    let match: RegExp;
+    if (r.decision === "acceptAlways") match = ALLOW_ALWAYS_RE;
+    else if (allow) match = ALLOW_ONCE_RE;
+    else match = DENY_RE;
     const value = options.find((o) => match.test(o));
     return value ? { value } : { cancelled: true };
   }
@@ -108,15 +109,13 @@ function reply(
     for (const q of qs) {
       const value = r.answers?.[q.id];
       if (value === undefined) continue;
-      const vals =
-        typeof value === "string"
-          ? [value]
-          : Array.isArray(value)
-            ? strings(value)
-            : strings(record(value).selected);
+      const obj = record(value);
+      let vals: string[];
+      if (typeof value === "string") vals = [value];
+      else if (Array.isArray(value)) vals = strings(value);
+      else vals = strings(obj.selected);
       const selected = vals.filter((v) => q.options.some((o) => o.label === v));
-      const text =
-        string(record(value).text) ?? vals.filter((v) => !selected.includes(v)).join("\n");
+      const text = string(obj.text) ?? vals.filter((v) => !selected.includes(v)).join("\n");
       answers[q.id] = { selected, ...(text ? { text } : {}) };
     }
     return Object.keys(answers).length || r.feedback
@@ -132,7 +131,7 @@ function reply(
 export function dialogRouter(ctx: TurnContext, send: (id: string, response: Frame) => void) {
   const pending = new Map<
     string,
-    { answer: (r: Response) => void; close: (expired?: boolean) => void; nativeId: string }
+    { answer: (r: Response) => void; close: () => void; nativeId: string }
   >();
   const feedbackByToolCall = new Map<string, string>();
   return {
@@ -142,36 +141,35 @@ export function dialogRouter(ctx: TurnContext, send: (id: string, response: Fram
         return;
       }
       const id = string(e.id);
-      if (
-        e.type !== "extension_ui_request" ||
-        !id ||
-        !["select", "confirm", "input", "editor", "question"].includes(String(e.method))
-      )
-        return;
+      if (e.type !== "extension_ui_request" || !id || !DIALOG_METHODS.has(String(e.method))) return;
       const toolCallId = string(e.toolCallId);
-      if (e.method === "input" && toolCallId && feedbackByToolCall.has(toolCallId)) {
-        const text = feedbackByToolCall.get(toolCallId)!;
-        feedbackByToolCall.delete(toolCallId);
-        send(id, { value: text });
-        return;
+      if (e.method === "input" && toolCallId) {
+        const text = feedbackByToolCall.get(toolCallId);
+        if (text !== undefined) {
+          feedbackByToolCall.delete(toolCallId);
+          send(id, { value: text });
+          return;
+        }
       }
       const base = ctx.base(`dialog:${id}`);
       const requestId = RuntimeRequestId.make(base.id);
       if (pending.has(requestId)) return;
       const title = string(e.title) ?? "Question";
       const nodeId = NodeId.make(requestId);
-      const qs = questions(e, id);
       const approval =
         e.method === "confirm" || (e.method === "select" && /^Permission required:/i.test(title));
-      const kind =
+      const qs = approval ? [] : questions(e, id);
+      let kind: "file-change" | "file-read" | "command" = "command";
+      if (
         /^Permission required:\s*(edit|write|apply[._-]?patch)/i.test(title) ||
         (e.method === "confirm" && /(edit|write|patch)/i.test(title))
-          ? "file-change"
-          : /^Permission required:\s*read/i.test(title)
-            ? "file-read"
-            : "command";
+      ) {
+        kind = "file-change";
+      } else if (/^Permission required:\s*read/i.test(title)) {
+        kind = "file-read";
+      }
       const supportsFeedback =
-        approval && strings(e.options).some((o) => /^deny with feedback$/i.test(o));
+        approval && strings(e.options).some((o) => DENY_WITH_FEEDBACK_RE.test(o));
       const request: OrchestrationV2RuntimeRequest = {
         id: requestId,
         nodeId,
@@ -216,7 +214,9 @@ export function dialogRouter(ctx: TurnContext, send: (id: string, response: Fram
         : { ...fields, type: "user_input_request", questions: qs };
       const emit = (status: OrchestrationV2RuntimeRequest["status"]) => {
         const at = status === "pending" ? null : now();
-        const phase = at ? (status === "resolved" ? "completed" : "cancelled") : "waiting";
+        let phase: "waiting" | "completed" | "cancelled" = "cancelled";
+        if (status === "pending") phase = "waiting";
+        else if (status === "resolved") phase = "completed";
         ctx.publish({
           type: "runtime_request.updated",
           driver,
@@ -248,8 +248,8 @@ export function dialogRouter(ctx: TurnContext, send: (id: string, response: Fram
           );
           close("resolved");
         },
-        close(expired) {
-          close(expired ? "expired" : "cancelled");
+        close() {
+          close("cancelled");
         },
       });
       const ms = e.remainingMs ?? e.timeout;

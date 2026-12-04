@@ -168,6 +168,10 @@ export function nativeActivity(ctx: TurnContext) {
       const details = record(result.details);
       const output = contentText(result.content);
       const b = ctx.base(id);
+      const fileName =
+        name === "edit" || name === "write" || name === "apply_patch"
+          ? (string(input.path) ?? string(input.file_path) ?? string(details.path))
+          : undefined;
       const fields = {
         ...b,
         title: name,
@@ -198,28 +202,17 @@ export function nativeActivity(ctx: TurnContext) {
           ...(exitCode === undefined ? {} : { exitCode }),
         });
         if (output) outputs.set(id, output);
-      } else if (name === "edit" || name === "write" || name === "apply_patch") {
-        const fileName = string(input.path) ?? string(input.file_path) ?? string(details.path);
+      } else if (fileName) {
         const diffStr =
           string(details.patch) ?? (name === "apply_patch" ? string(input.patch) : undefined);
         const newStr = name === "write" ? string(input.content) : undefined;
-        if (fileName) {
-          ctx.item({
-            ...fields,
-            type: "file_change",
-            fileName,
-            ...(diffStr ? { diffStr } : {}),
-            ...(newStr ? { newStr } : {}),
-          });
-        } else {
-          ctx.item({
-            ...fields,
-            type: "dynamic_tool",
-            toolName: name,
-            input,
-            ...(result.content ? { output: output || result.content } : {}),
-          });
-        }
+        ctx.item({
+          ...fields,
+          type: "file_change",
+          fileName,
+          ...(diffStr ? { diffStr } : {}),
+          ...(newStr ? { newStr } : {}),
+        });
       } else {
         ctx.item({
           ...fields,
@@ -245,13 +238,9 @@ export function nativeActivity(ctx: TurnContext) {
       if (!key) continue;
       const row = ctx.base(key);
       const status =
-        entry.status === "completed"
-          ? "completed"
-          : entry.status === "failed"
-            ? "failed"
-            : entry.status === "cancelled"
-              ? "cancelled"
-              : "running";
+        entry.status === "completed" || entry.status === "failed" || entry.status === "cancelled"
+          ? entry.status
+          : "running";
       const subagentId = NodeId.make(row.id);
       const title = string(entry.description) ?? string(entry.name) ?? key;
       const prompt = string(entry.prompt) ?? "";

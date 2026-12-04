@@ -6,6 +6,8 @@ import * as NodeReadline from "node:readline";
 import type { ModelSelection } from "@t3tools/contracts";
 import { plainEngineArgs } from "../binary.ts";
 
+const EPHEMERAL_UI_METHODS = new Set(["confirm", "input", "select", "editor", "question"]);
+
 export const OMO_SESSION_LOCKED_EXIT_CODE = 76;
 
 export function record(value: unknown): Record<string, unknown> {
@@ -37,14 +39,16 @@ function daemonHoldsTerminalSession(
         if (error) return resolve(false);
         try {
           const status = record(JSON.parse(stdout.slice(stdout.indexOf("{"))));
-          const endpoints = Array.isArray(status.endpoints) ? status.endpoints.map(record) : [];
           resolve(
-            endpoints.some(
-              (endpoint) =>
-                endpoint.endpoint_kind === "tui" &&
-                endpoint.alive !== false &&
-                record(record(endpoint.owner).session).path === sessionFile,
-            ),
+            Array.isArray(status.endpoints) &&
+              status.endpoints.some((raw) => {
+                const endpoint = record(raw);
+                return (
+                  endpoint.endpoint_kind === "tui" &&
+                  endpoint.alive !== false &&
+                  record(record(endpoint.owner).session).path === sessionFile
+                );
+              }),
           );
         } catch {
           resolve(false);
@@ -169,7 +173,8 @@ export function connectOmo(input: {
       input.ephemeral &&
       event["type"] === "extension_ui_request" &&
       id &&
-      ["confirm", "input", "select", "editor", "question"].includes(String(event["method"]))
+      typeof event["method"] === "string" &&
+      EPHEMERAL_UI_METHODS.has(event["method"])
     ) {
       child.stdin.write(
         `${JSON.stringify({ type: "extension_ui_response", id, cancelled: true })}\n`,
