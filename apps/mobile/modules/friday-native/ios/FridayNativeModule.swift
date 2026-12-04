@@ -16,7 +16,7 @@ private enum FridaySharedStore {
   static let debugKeys = ["idToken", "gatewayURL", "contextURL"]
 
   static func launchArg(_ key: String) -> String? {
-    #if DEBUG
+    #if DEBUG || targetEnvironment(simulator)
     if let direct = UserDefaults.standard.string(forKey: key), !direct.isEmpty {
       return direct
     }
@@ -30,7 +30,7 @@ private enum FridaySharedStore {
   }
 
   static func mirrorDebugOverrides() {
-    #if DEBUG
+    #if DEBUG || targetEnvironment(simulator)
     for key in debugKeys {
       if let value = UserDefaults.standard.string(forKey: key), !value.isEmpty {
         sharedDefaults?.set(value, forKey: key)

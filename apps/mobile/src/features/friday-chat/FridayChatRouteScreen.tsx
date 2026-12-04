@@ -461,7 +461,7 @@ export function FridayChatRouteScreen() {
           ) : (
             // oxlint-disable-next-line t3code/require-registered-list-scroll -- NativeScrollView is passed through the iOS-only spread below; the prop rejects undefined.
             <KeyboardAwareLegendList
-              {...(Platform.OS === "ios" ? { renderScrollComponent: NativeScrollView } : {})}
+              {...(Platform.OS === "ios" ? { ScrollViewComponent: NativeScrollView } : {})}
               ref={listRef}
               data={[...snapshot.chat.messages]}
               keyExtractor={(item) => item.id}
@@ -469,10 +469,9 @@ export function FridayChatRouteScreen() {
               maintainScrollAtEnd
               maintainScrollAtEndThreshold={0.2}
               style={{ flex: 1 }}
-              contentContainerStyle={{
-                paddingTop: contentTopInset + 8,
-                paddingBottom: 16,
-              }}
+              contentInsetAdjustmentBehavior="never"
+              ListHeaderComponent={<View style={{ height: contentTopInset + 8 }} />}
+              contentContainerStyle={{ paddingBottom: 16 }}
               renderItem={({ item }) => (
                 <MessageRow
                   message={item}
