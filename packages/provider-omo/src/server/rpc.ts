@@ -1,9 +1,12 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
+import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
 import type { ModelSelection } from "@t3tools/contracts";
 import { plainEngineArgs } from "../binary.ts";
+
+export const OMO_SESSION_LOCKED_EXIT_CODE = 76;
 
 export function record(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
@@ -14,7 +17,13 @@ export function string(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
-export function terminalHoldsSession(
+function sessionOwnerAgentDir(sessionFile: string): string | undefined {
+  const marker = `${NodePath.sep}sessions${NodePath.sep}`;
+  const index = sessionFile.lastIndexOf(marker);
+  return index > 0 ? sessionFile.slice(0, index) : undefined;
+}
+
+function daemonHoldsTerminalSession(
   binary: string,
   env: NodeJS.ProcessEnv,
   sessionFile: string,
@@ -43,6 +52,26 @@ export function terminalHoldsSession(
       },
     );
   });
+}
+
+export async function terminalHoldsSession(
+  binary: string,
+  env: NodeJS.ProcessEnv,
+  sessionFile: string,
+): Promise<boolean> {
+  const currentDir = env["OMO_CODING_AGENT_DIR"]?.trim() || undefined;
+  const ownerDir = sessionOwnerAgentDir(sessionFile);
+  const dirs = Array.from(new Set([currentDir, ownerDir, undefined]));
+  const checks = await Promise.all(
+    dirs.map((dir) => {
+      if (dir === currentDir) return daemonHoldsTerminalSession(binary, env, sessionFile);
+      const nextEnv = { ...env };
+      if (dir === undefined) delete nextEnv["OMO_CODING_AGENT_DIR"];
+      else nextEnv["OMO_CODING_AGENT_DIR"] = dir;
+      return daemonHoldsTerminalSession(binary, nextEnv, sessionFile);
+    }),
+  );
+  return checks.some(Boolean);
 }
 
 type Pending = {
@@ -77,22 +106,38 @@ export function connectOmo(input: {
     { cwd: input.cwd, env: input.env, stdio: ["pipe", "pipe", "ignore"] },
   );
   let closed = false;
+  let exitCode: number | null = null;
   const pending = new Map<string, Pending>();
   const lines = NodeReadline.createInterface({ input: child.stdout, crlfDelay: Infinity });
+  const exited = new Promise<void>((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) return resolve();
+    child.once("close", () => resolve());
+    child.once("error", () => resolve());
+  });
+
+  function kill() {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+  }
 
   function close() {
     if (closed) return;
     closed = true;
     lines.close();
     child.stdin.destroy();
-    child.kill("SIGKILL");
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
     for (const waiter of pending.values()) waiter.reject(new Error("OmO RPC process closed."));
     pending.clear();
     input.onExit();
   }
 
   child.on("error", close);
-  child.on("close", close);
+  child.on("exit", (code) => {
+    if (code !== null) exitCode = code;
+  });
+  child.on("close", (code) => {
+    if (code !== null) exitCode = code;
+    close();
+  });
   child.stdin.on("error", close);
   if (input.maxOutputBytes !== undefined) {
     let remaining = input.maxOutputBytes;
@@ -135,6 +180,9 @@ export function connectOmo(input: {
 
   return {
     close,
+    kill,
+    exited,
+    exitCode: () => exitCode,
     respond(id: string, fields: Record<string, unknown>) {
       if (closed) throw new Error("OmO RPC process is not running.");
       child.stdin.write(`${JSON.stringify({ ...fields, type: "extension_ui_response", id })}\n`);

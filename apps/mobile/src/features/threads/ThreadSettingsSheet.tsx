@@ -110,6 +110,7 @@ import { environmentServerConfigsAtom, serverEnvironment } from "../../state/ser
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useNewTaskFlow } from "./new-task-flow-provider";
+import { ComposerAgentSwitch } from "./ComposerAgentSwitch";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import {
   createProviderCatalogRefreshRunner,
@@ -304,6 +305,8 @@ type ThreadSettingsSessionProps = {
   readonly cwd: string | null;
   readonly providerInstanceId?: ProviderInstanceId;
   readonly lockedProviderInstanceId?: ProviderInstanceId;
+  readonly lockedAgentInstanceId?: ProviderInstanceId | null;
+  readonly canSwitchAgent?: boolean;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly selectedModel: ModelSelection | null;
   readonly prompt: string;
@@ -327,6 +330,8 @@ export type ExistingThreadSettingsRouteParams = {
 type ThreadSettingsSessionValue = {
   readonly environmentId: EnvironmentId | null;
   readonly providerInstanceId?: ProviderInstanceId;
+  readonly lockedAgentInstanceId: ProviderInstanceId | null;
+  readonly canSwitchAgent: boolean;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly favoriteKeys: ReadonlySet<string>;
   readonly favoritesLoaded: boolean;
@@ -671,6 +676,8 @@ function ThreadSettingsSessionProvider(
   const value = {
     environmentId,
     providerInstanceId: props.providerInstanceId,
+    lockedAgentInstanceId: props.lockedAgentInstanceId ?? null,
+    canSwitchAgent: props.canSwitchAgent ?? true,
     providerGroups,
     manageHidden,
     setManageHidden,
@@ -1606,17 +1613,42 @@ function ThreadSettingsModelsScreen() {
     })),
   ];
 
+  const configs = useAtomValue(environmentServerConfigsAtom);
+  const serverConfig = session.environmentId ? (configs.get(session.environmentId) ?? null) : null;
+  const allModelOptions = session.providerGroups.flatMap((group) => group.models);
+  const agentSwitch = offersProfiles ? (
+    <ComposerAgentSwitch
+      serverConfig={serverConfig}
+      modelOptions={allModelOptions}
+      selectedInstanceId={session.providerInstanceId}
+      selectedModelSlug={session.displayedModelSelection?.model}
+      lockedInstanceId={session.lockedAgentInstanceId}
+      canSwitchAgent={session.canSwitchAgent}
+      onPick={(instanceId, model) => {
+        const match =
+          allModelOptions.find(
+            (opt) => opt.selection.instanceId === instanceId && opt.selection.model === model,
+          ) ??
+          allModelOptions.find((opt) => opt.selection.instanceId === instanceId && opt.isDefault) ??
+          allModelOptions.find((opt) => opt.selection.instanceId === instanceId);
+        if (match) session.selectImmediateModel(match);
+      }}
+    />
+  ) : null;
   const modeSwitch = offersProfiles ? (
-    <View testID="model-picker-mode-switch">
-      <SegmentedControl<"profile" | "specific">
-        size="compact"
-        options={[
-          { value: "profile", label: gt("Profile") },
-          { value: "specific", label: gt("Specific") },
-        ]}
-        selected={pickMode}
-        onSelect={setPickMode}
-      />
+    <View className="items-center gap-2">
+      {agentSwitch}
+      <View testID="model-picker-mode-switch" className="w-full">
+        <SegmentedControl<"profile" | "specific">
+          size="compact"
+          options={[
+            { value: "profile", label: gt("Profile") },
+            { value: "specific", label: gt("Specific") },
+          ]}
+          selected={pickMode}
+          onSelect={setPickMode}
+        />
+      </View>
     </View>
   ) : null;
 
@@ -1793,12 +1825,11 @@ export function ExistingThreadSettingsRouteScreen({
     selectedThreadCwd,
   );
   const modelSelection = draftSettings.modelSelection ?? selectedThread.modelSelection;
-  const lockedProviderInstanceId = threadAllowsProviderSwitch({
+  const canSwitchAgent = threadAllowsProviderSwitch({
     thread: selectedThread,
     projection: structure?.projection,
-  })
-    ? undefined
-    : modelSelection.instanceId;
+  });
+  const lockedProviderInstanceId = canSwitchAgent ? undefined : modelSelection.instanceId;
   const modelOptions = buildModelOptions(
     serverConfig,
     modelSelection,
@@ -1820,6 +1851,8 @@ export function ExistingThreadSettingsRouteScreen({
       projectId={selectedThread.projectId}
       cwd={selectedThreadCwd}
       providerInstanceId={modelSelection.instanceId}
+      lockedAgentInstanceId={selectedThread.modelSelection.instanceId}
+      canSwitchAgent={canSwitchAgent}
       {...(lockedProviderInstanceId ? { lockedProviderInstanceId } : {})}
       providerGroups={groupByProvider(modelOptions)}
       selectedModel={modelSelection}

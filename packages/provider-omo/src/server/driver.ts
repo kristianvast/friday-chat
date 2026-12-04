@@ -5,10 +5,7 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { ProviderHost } from "@t3tools/provider-core/server/ProviderHost";
-import {
-  defaultProviderContinuationIdentity,
-  type ProviderDriver,
-} from "@t3tools/provider-core/server/driver";
+import type { ProviderDriver } from "@t3tools/provider-core/server/driver";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
 import {
@@ -66,10 +63,10 @@ export const OmoDriver: ProviderDriver<OmoSettings, OmoDriverEnv, Path.Path> = {
         detail: "Could not initialize Friday Engine.",
         cause,
       });
-    const continuationIdentity = defaultProviderContinuationIdentity({
-      instanceId,
+    const continuationIdentity = {
       driverKind: OMO_PROVIDER,
-    });
+      continuationKey: `${OMO_PROVIDER}:session-file`,
+    };
     const orchestrationAdapter = yield* OmoAdapterV2Driver.create(input).pipe(
       Effect.mapError(fail),
     );

@@ -141,6 +141,7 @@ export function ComposerControlsBar(props: {
       lockedInstanceId={
         routeKind === "server" ? (activeThreadModelSelection?.instanceId ?? null) : null
       }
+      canSwitchAgent={lockedProvider === null}
       disabled={providerCatalogPending || isSendBusy}
       onPick={onProviderModelSelect}
     />

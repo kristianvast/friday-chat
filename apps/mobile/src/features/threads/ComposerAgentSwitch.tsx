@@ -51,24 +51,49 @@ export function ComposerAgentSwitch(props: {
   readonly modelOptions: ReadonlyArray<ModelOption>;
   readonly selectedInstanceId: ProviderInstanceId | null | undefined;
   readonly selectedModelSlug: string | null | undefined;
+  readonly lockedInstanceId?: ProviderInstanceId | null;
+  readonly canSwitchAgent?: boolean;
   readonly disabled?: boolean;
   readonly onPick: (instanceId: ProviderInstanceId, model: string) => void;
 }) {
   const gt = useGT();
-  const isUsable = (instanceId: ProviderInstanceId) => {
+  const findUsable = (instanceId: ProviderInstanceId) => {
     const provider = props.serverConfig?.providers.find(
       (candidate) => candidate.instanceId === instanceId,
     );
-    return (
-      provider !== undefined &&
+    return provider !== undefined &&
       provider.enabled &&
       provider.installed &&
       provider.auth.status !== "unauthenticated"
-    );
+      ? provider
+      : undefined;
   };
-  if (!isUsable(CASUAL_PROVIDER_INSTANCE_ID) || !isUsable(COMPLEX_PROVIDER_INSTANCE_ID)) {
+  const casual = findUsable(CASUAL_PROVIDER_INSTANCE_ID);
+  const complex = findUsable(COMPLEX_PROVIDER_INSTANCE_ID);
+  if (!casual || !complex) {
     return null;
   }
+
+  const lockedProvider =
+    props.lockedInstanceId != null
+      ? props.serverConfig?.providers.find(
+          (candidate) => candidate.instanceId === props.lockedInstanceId,
+        )
+      : undefined;
+  const canSwitchTo = (provider: T3ServerConfig["providers"][number]) => {
+    if (props.lockedInstanceId == null || provider.instanceId === props.lockedInstanceId) {
+      return true;
+    }
+    return (
+      props.canSwitchAgent === true &&
+      lockedProvider !== undefined &&
+      lockedProvider.driver === provider.driver &&
+      Boolean(lockedProvider.continuation?.groupKey) &&
+      lockedProvider.continuation?.groupKey === provider.continuation?.groupKey
+    );
+  };
+  const interactionDisabled =
+    props.disabled === true || !canSwitchTo(casual) || !canSwitchTo(complex);
 
   const selected: ProviderInstanceId =
     props.selectedInstanceId === CASUAL_PROVIDER_INSTANCE_ID
@@ -79,8 +104,8 @@ export function ComposerAgentSwitch(props: {
     <View
       testID="composer-agent-switch"
       className="w-[220px]"
-      pointerEvents={props.disabled ? "none" : "auto"}
-      style={props.disabled ? { opacity: 0.5 } : undefined}
+      pointerEvents={interactionDisabled ? "none" : "auto"}
+      style={interactionDisabled ? { opacity: 0.5 } : undefined}
     >
       <SegmentedControl<ProviderInstanceId>
         size="compact"
@@ -96,7 +121,7 @@ export function ComposerAgentSwitch(props: {
         ]}
         selected={selected}
         onSelect={(nextInstanceId) => {
-          if (props.disabled || nextInstanceId === props.selectedInstanceId) return;
+          if (interactionDisabled || nextInstanceId === props.selectedInstanceId) return;
           const target = resolveAgentSwitchTarget({
             targetInstanceId: nextInstanceId,
             currentModelSlug: props.selectedModelSlug,

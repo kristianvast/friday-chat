@@ -28,7 +28,14 @@ import { mirrorProjectFolder } from "../agentFolders.ts";
 import { resolveOmoBinary, withOmoAgentDirectory } from "../binary.ts";
 import { OmoSettings } from "../settings.ts";
 import { OMO_CAPABILITIES, OMO_PROVIDER } from "./capabilities.ts";
-import { connectOmo, record, applySelection, string, terminalHoldsSession } from "./rpc.ts";
+import {
+  connectOmo,
+  OMO_SESSION_LOCKED_EXIT_CODE,
+  record,
+  applySelection,
+  string,
+  terminalHoldsSession,
+} from "./rpc.ts";
 
 import { now } from "./turn.ts";
 import { activeTurn } from "./activeTurn.ts";
@@ -287,7 +294,18 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
               },
             }),
           ),
-          (r) => Effect.sync(r.close),
+          (r) =>
+            Effect.sync(r.close).pipe(
+              Effect.andThen(
+                Effect.promise(() => r.exited).pipe(
+                  Effect.timeoutOrElse({
+                    duration: "2 seconds",
+                    orElse: () =>
+                      Effect.sync(r.kill).pipe(Effect.andThen(Effect.promise(() => r.exited))),
+                  }),
+                ),
+              ),
+            ),
         );
         const invoke = <A>(operation: (signal: AbortSignal) => Promise<A>, detail: string) =>
           Effect.tryPromise({
@@ -298,7 +316,22 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
           (signal) => rpc.request({ type: "get_state" }, signal),
           "Could not read OmO session state",
         );
-        const initialState = record(yield* getState);
+        const initialState = record(
+          yield* getState.pipe(
+            Effect.catch(() =>
+              Effect.promise(() => rpc.exited).pipe(
+                Effect.timeoutOption("500 millis"),
+                Effect.flatMap(() =>
+                  rpc.exitCode() === OMO_SESSION_LOCKED_EXIT_CODE
+                    ? unsupported(
+                        "This session is open in another process. Close it there to continue here.",
+                      )
+                    : invalid("Could not read OmO session state"),
+                ),
+              ),
+            ),
+          ),
+        );
         if (initialState.effectivePermissionPreset !== preset)
           return yield* invalid("OmO did not apply the requested permission preset");
         const nativeId = string(initialState.sessionFile);
@@ -331,6 +364,7 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
         });
         const ready = (thread: OrchestrationV2ProviderThread): OrchestrationV2ProviderThread => ({
           ...thread,
+          providerInstanceId: instanceId,
           nativeThreadRef,
           providerSessionId: input.providerSessionId,
           status: "idle",
@@ -378,6 +412,7 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
             yield* historyApi.switchTo(providerThread);
             boundThread = {
               ...providerThread,
+              providerInstanceId: instanceId,
               providerSessionId: input.providerSessionId,
               status: "idle",
               updatedAt: now(),

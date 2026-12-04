@@ -239,6 +239,8 @@ describe("mobile model options", () => {
         { instanceId: "codex_work", driver: "codex", continuation: { groupKey: "shared" } },
         { instanceId: "codex_other", driver: "codex", continuation: { groupKey: "other" } },
         { instanceId: "claude", driver: "claudeAgent", continuation: { groupKey: "shared" } },
+        { instanceId: "casual", driver: "omo", continuation: { groupKey: "omo:session-file" } },
+        { instanceId: "omo", driver: "omo", continuation: { groupKey: "omo:session-file" } },
       ].map((provider) => ({
         ...provider,
         enabled: true,
@@ -252,6 +254,11 @@ describe("mobile model options", () => {
         (option) => option.providerKey,
       ),
     ).toEqual(["codex", "codex_work"]);
+    expect(
+      buildModelOptions(config, null, ProviderInstanceId.make("casual"), null).map(
+        (option) => option.providerKey,
+      ),
+    ).toEqual(["casual", "omo"]);
   });
 
   it("matches the web driver fallback without moving unknown Antigravity history", () => {

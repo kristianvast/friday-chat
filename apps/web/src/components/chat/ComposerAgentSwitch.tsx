@@ -17,8 +17,9 @@ export function ComposerAgentSwitch(props: {
   modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<AppModelOption>>;
   selectedInstanceId: ProviderInstanceId;
   selectedModel: string;
-  /** A started thread stays on its agent: the engine cannot take over the other one's session. */
+  /** Active instance of a started thread; switching stays unlocked across compatible continuation groups. */
   lockedInstanceId: ProviderInstanceId | null;
+  canSwitchAgent: boolean;
   disabled: boolean;
   onPick: (instanceId: ProviderInstanceId, model: string) => void;
 }) {
@@ -30,6 +31,20 @@ export function ComposerAgentSwitch(props: {
   const casual = usable(CASUAL_PROVIDER_INSTANCE_ID);
   const complex = usable(COMPLEX_INSTANCE_ID);
   if (!casual || !complex) return null;
+  const lockedEntry =
+    props.lockedInstanceId !== null
+      ? props.instanceEntries.find((entry) => entry.instanceId === props.lockedInstanceId)
+      : undefined;
+  const canSwitchTo = (entry: ProviderInstanceEntry) => {
+    if (props.lockedInstanceId === null || entry.instanceId === props.lockedInstanceId) return true;
+    return (
+      props.canSwitchAgent &&
+      lockedEntry !== undefined &&
+      lockedEntry.driverKind === entry.driverKind &&
+      Boolean(lockedEntry.continuationGroupKey) &&
+      lockedEntry.continuationGroupKey === entry.continuationGroupKey
+    );
+  };
   const agents = [
     { entry: casual, label: gt("Casual", { $context: "agent mode for quick, small jobs" }) },
     { entry: complex, label: gt("Complex", { $context: "agent mode for big, long jobs" }) },
@@ -41,7 +56,7 @@ export function ComposerAgentSwitch(props: {
       value={[props.selectedInstanceId]}
       onValueChange={(values) => {
         const next = agents.find(({ entry }) => entry.instanceId === values[0])?.entry;
-        if (!next || next.instanceId === props.selectedInstanceId) return;
+        if (!next || next.instanceId === props.selectedInstanceId || !canSwitchTo(next)) return;
         const keepsModel = props.modelOptionsByInstance
           .get(next.instanceId)
           ?.some((option) => option.slug === props.selectedModel);
@@ -55,10 +70,7 @@ export function ComposerAgentSwitch(props: {
         <ToggleGroupItem
           key={entry.instanceId}
           value={entry.instanceId}
-          disabled={
-            props.disabled ||
-            (props.lockedInstanceId !== null && entry.instanceId !== props.lockedInstanceId)
-          }
+          disabled={props.disabled || !canSwitchTo(entry)}
         >
           {label}
         </ToggleGroupItem>
