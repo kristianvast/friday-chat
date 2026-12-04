@@ -188,16 +188,16 @@ function ModelPickerProfilesPad(props: {
         <div className="flex shrink-0 flex-col gap-1.5">
           <div className="flex justify-between pr-0.5 pl-7 text-xs">
             <span
-              className={cn(
-                LANE_PAD_GEOMETRY[shown].col === 0 ? "text-foreground" : "text-muted-foreground",
-              )}
+              className={
+                LANE_PAD_GEOMETRY[shown].col === 0 ? "text-foreground" : "text-muted-foreground"
+              }
             >
               {gt("Daily")}
             </span>
             <span
-              className={cn(
-                LANE_PAD_GEOMETRY[shown].col === 1 ? "text-foreground" : "text-muted-foreground",
-              )}
+              className={
+                LANE_PAD_GEOMETRY[shown].col === 1 ? "text-foreground" : "text-muted-foreground"
+              }
             >
               {gt("Obsessive")}
             </span>

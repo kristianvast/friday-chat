@@ -70,6 +70,10 @@ const PICKER_TOOLTIP_SIDE_OFFSET = 8;
 const RAIL_ROW_BASE =
   "relative isolate flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70";
 
+const RAIL_ROW_SELECTED = "bg-accent font-medium text-foreground";
+const RAIL_ROW_IDLE =
+  "text-muted-foreground hover:bg-accent/60 hover:text-foreground focus-visible:bg-accent/60 focus-visible:text-foreground";
+
 const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
   entry: ProviderInstanceEntry;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
@@ -99,9 +103,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
     <Toolbar.Button
       className={cn(
         RAIL_ROW_BASE,
-        props.selected
-          ? "bg-accent font-medium text-foreground"
-          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground focus-visible:bg-accent/60 focus-visible:text-foreground",
+        props.selected ? RAIL_ROW_SELECTED : RAIL_ROW_IDLE,
         isDisabled &&
           "cursor-not-allowed opacity-50 hover:bg-transparent hover:text-muted-foreground",
       )}
@@ -212,9 +214,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
               <Toolbar.Button
                 className={cn(
                   RAIL_ROW_BASE,
-                  props.selectedInstanceId === "all"
-                    ? "bg-accent font-medium text-foreground"
-                    : "text-muted-foreground hover:bg-accent/60 hover:text-foreground focus-visible:bg-accent/60 focus-visible:text-foreground",
+                  props.selectedInstanceId === "all" ? RAIL_ROW_SELECTED : RAIL_ROW_IDLE,
                 )}
                 onClick={() => props.onSelectInstance("all")}
                 type="button"
@@ -240,8 +240,8 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
                         className={cn(
                           RAIL_ROW_BASE,
                           props.selectedInstanceId === "favorites"
-                            ? "bg-accent font-medium text-foreground"
-                            : "text-muted-foreground hover:bg-accent/60 hover:text-foreground focus-visible:bg-accent/60 focus-visible:text-foreground",
+                            ? RAIL_ROW_SELECTED
+                            : RAIL_ROW_IDLE,
                         )}
                         onClick={() => props.onSelectInstance("favorites")}
                         type="button"
@@ -288,9 +288,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
               <Toolbar.Button
                 className={cn(
                   RAIL_ROW_BASE,
-                  props.selectedInstanceId === tab.selection
-                    ? "bg-accent font-medium text-foreground"
-                    : "text-muted-foreground hover:bg-accent/60 hover:text-foreground focus-visible:bg-accent/60 focus-visible:text-foreground",
+                  props.selectedInstanceId === tab.selection ? RAIL_ROW_SELECTED : RAIL_ROW_IDLE,
                 )}
                 onClick={() => props.onSelectInstance(tab.selection)}
                 type="button"
