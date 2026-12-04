@@ -668,3 +668,12 @@ describe("wordsHast", () => {
     expect(preserved).not.toContain('id="user-content-user-content-fnref-1"');
   });
 });
+
+it("paints only the omo keywords omo arms in a sent message", () => {
+  const html = wordsHtml("ulw fix `ulw` in [ulw](https://x.dev)\n\n> ulw", {
+    extensions: { omoKeywords: true },
+  });
+  expect(html.match(/<span class="omo-keyword">ulw<\/span>/g)).toHaveLength(1);
+  expect(html).toContain('<span class="omo-keyword">ulw</span> fix');
+  expect(wordsHtml("ulw fix")).not.toContain("omo-keyword");
+});

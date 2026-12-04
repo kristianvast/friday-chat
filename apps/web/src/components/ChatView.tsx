@@ -2,6 +2,7 @@ import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useGT, useMessages } from "gt-react";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
+import { COMPLEX_INSTANCE_ID } from "./chat/ComposerAgentSwitch";
 import {
   draftRuntimeModeLimitsInstance,
   draftSupportedRuntimeModes,
@@ -3803,6 +3804,7 @@ export default function ChatView(props: ChatViewProps) {
                   timestampFormat={timestampFormat}
                   workspaceRoot={activeWorkspaceRoot}
                   skills={timelineSkills}
+                  omoKeywords={activeProviderInstanceId === COMPLEX_INSTANCE_ID}
                   anchorMessageId={timelineAnchorMessageId}
                   onAnchorReady={onTimelineAnchorReadyStable}
                   onAnchorSizeChanged={onTimelineAnchorSizeChangedStable}

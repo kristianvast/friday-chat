@@ -149,6 +149,7 @@ import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection
 import { ComposerCodeBlockNodeView } from "./chat/ComposerCodeBlockNodeView";
 import { resolveAssistantCitationCommentDismissal } from "./chat/assistantCitationCommentDismissal";
 import { composerCodeBlockHighlight } from "./composerCodeBlockHighlight";
+import { ComposerOmoKeywordExtension, composerOmoKeywordKey } from "./composerOmoKeywordHighlight";
 import {
   importPastedComposerText,
   type PastedComposerClipboard,
@@ -194,6 +195,8 @@ export interface ComposerPromptEditorProps {
     | ((fragment: ComposerContextClipboardFragment) => ReadonlyMap<string, string>)
     | undefined;
   skills: ReadonlyArray<ServerProviderSkill>;
+  /** Paint the prompt keywords omo arms (`ulw`, `mass ulw`...), as omo's own editor does. */
+  omoKeywords?: boolean;
   disabled: boolean;
   placeholder: string;
   /** Rendered after the placeholder text, such as a key hint. */
@@ -956,6 +959,7 @@ function createComposerExtensions(richText: boolean) {
     ComposerCitationExtension,
     ComposerContextReferenceExtension,
     ComposerChipSelectionExtension,
+    ComposerOmoKeywordExtension,
     ...(richText
       ? [
           ComposerMarkdownSourceExtension,
@@ -1050,6 +1054,7 @@ function ComposerPromptEditorTiptapInner(
     buildContextClipboardFragment,
     importContextFragment,
     skills,
+    omoKeywords = false,
     disabled,
     placeholder,
     ariaLabel,
@@ -1934,6 +1939,14 @@ function ComposerPromptEditorTiptapInner(
     );
     if (replacements.length > 0) replaceSkillChips(editor, replacements);
   }, [editor, literalText, modelKeys, skills]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- turns keyword painting on or off in the ProseMirror plugin when the thread's agent changes
+  useEffect(() => {
+    if (!editor) return;
+    editor.view.dispatch(
+      editor.state.tr.setMeta(composerOmoKeywordKey, omoKeywords).setMeta("addToHistory", false),
+    );
+  }, [editor, omoKeywords]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the mounted editor's visible text anchored while its DOM width changes
   useLayoutEffect(() => {

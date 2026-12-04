@@ -1335,6 +1335,10 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
 });
 
 const USER_MESSAGE_MARKDOWN: MarkdownExtensions = { userMessage: true, leadingWhitespace: true };
+const OMO_USER_MESSAGE_MARKDOWN: MarkdownExtensions = {
+  ...USER_MESSAGE_MARKDOWN,
+  omoKeywords: true,
+};
 
 const UserMessageBody = memo(function UserMessageBody(props: {
   text: string;
@@ -1355,7 +1359,7 @@ const UserMessageBody = memo(function UserMessageBody(props: {
       className="text-message-foreground user-message-markdown"
       lineBreaks
       parseRawHtml={false}
-      extensions={USER_MESSAGE_MARKDOWN}
+      extensions={ctx.omoKeywords ? OMO_USER_MESSAGE_MARKDOWN : USER_MESSAGE_MARKDOWN}
       renderContextReference={props.renderContextReference}
       headingLevelOffset={MESSAGE_HEADING_LEVEL}
     />

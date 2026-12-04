@@ -10,7 +10,7 @@ import type { AppModelOption } from "../../modelSelection";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 
-const COMPLEX_INSTANCE_ID = defaultInstanceIdForDriver(ProviderDriverKind.make("omo"));
+export const COMPLEX_INSTANCE_ID = defaultInstanceIdForDriver(ProviderDriverKind.make("omo"));
 
 export function ComposerAgentSwitch(props: {
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;

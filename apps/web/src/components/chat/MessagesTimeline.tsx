@@ -331,6 +331,7 @@ interface MessagesTimelineProps {
   timestampFormat: TimestampFormat;
   workspaceRoot: string | undefined;
   skills?: ReadonlyArray<ServerProviderSkill>;
+  omoKeywords?: boolean;
   runs: ReadonlyArray<HandoffTimelineRun>;
   anchorMessageId: MessageId | null;
   onAnchorReady: (messageId: MessageId, anchorIndex: number) => void;
@@ -434,6 +435,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   timestampFormat,
   workspaceRoot,
   skills = EMPTY_TIMELINE_SKILLS,
+  omoKeywords = false,
   runs: runsProp,
   anchorMessageId,
   onAnchorReady,
@@ -1087,6 +1089,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     resolvedTheme,
     workspaceRoot,
     skills,
+    omoKeywords,
     runs,
     activeThreadEnvironmentId,
     onRevertToTurnCount,

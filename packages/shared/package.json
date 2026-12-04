@@ -64,6 +64,10 @@
       "types": "./src/themePreview.ts",
       "import": "./src/themePreview.ts"
     },
+    "./omoReservedKeywords": {
+      "types": "./src/omoReservedKeywords.ts",
+      "import": "./src/omoReservedKeywords.ts"
+    },
     "./textDirection": {
       "types": "./src/textDirection.ts",
       "import": "./src/textDirection.ts"

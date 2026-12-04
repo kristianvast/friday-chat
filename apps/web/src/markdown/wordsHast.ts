@@ -15,6 +15,7 @@ import { resolveChangeRequestMediaUrl } from "@t3tools/client-runtime/pull-reque
 import { expandIndentedCodeTabs } from "@t3tools/shared/markdownListIndentation";
 import { GITHUB_ALERT_MARKER } from "@t3tools/shared/markdownGithubAlerts";
 import { absoluteFilePathMatches } from "@t3tools/shared/markdownLinks";
+import { findReservedKeywordRuns } from "@t3tools/shared/omoReservedKeywords";
 import {
   rehypeNormalizeLocalFileLinks,
   rehypePreserveImageSourceMeta,
@@ -45,6 +46,8 @@ export interface MarkdownExtensions {
   };
   /** Expand GitHub `:alias:` emoji shortcodes in prose outside code. */
   readonly githubEmoji?: boolean;
+  /** Paint the prompt keywords omo arms (`ulw`, `mass ulw`...), as the composer did. */
+  readonly omoKeywords?: boolean;
   /**
    * Chunked Markdown footnote rendering mode:
    * - `"omit"` hides the per-chunk `<section data-footnotes>`.
@@ -1291,6 +1294,7 @@ export function wordsHast(text: string, options: WordsHastOptions): Root {
   const hast = sanitizeChatHast(tree);
   if (walk.math.size > 0) restoreMath(hast, walk.math);
   if (insights) restorePositions(hast, insights.toOriginal);
+  if (extensions.omoKeywords && findReservedKeywordRuns(source).length > 0) paintOmoKeywords(hast);
   if (extensions.footnotes) applyFootnoteMode(hast, extensions.footnotes);
   if (extensions.inert) makeInert(hast);
   if (extensions.preview) return flattenPreview(hast, extensions.preview);
@@ -1298,6 +1302,37 @@ export function wordsHast(text: string, options: WordsHastOptions): Root {
   addTextDirection(hast as never);
   groupChipPunctuation(hast as never);
   return hast;
+}
+
+const OMO_KEYWORD_SKIPPED = new Set(["a", "blockquote", "code", "pre"]);
+
+function paintOmoKeywords(node: Root | Element) {
+  const children = node.children as ElementContent[];
+  for (let index = 0; index < children.length; index++) {
+    const child = children[index]!;
+    if (child.type === "element") {
+      if (!OMO_KEYWORD_SKIPPED.has(child.tagName)) paintOmoKeywords(child);
+      continue;
+    }
+    if (child.type !== "text") continue;
+    const runs = findReservedKeywordRuns(child.value);
+    if (runs.length === 0) continue;
+    const parts: ElementContent[] = [];
+    let at = 0;
+    for (const run of runs) {
+      if (run.start > at) parts.push({ type: "text", value: child.value.slice(at, run.start) });
+      parts.push({
+        type: "element",
+        tagName: "span",
+        properties: { className: ["omo-keyword"] },
+        children: [{ type: "text", value: child.value.slice(run.start, run.end) }],
+      });
+      at = run.end;
+    }
+    if (at < child.value.length) parts.push({ type: "text", value: child.value.slice(at) });
+    children.splice(index, 1, ...parts);
+    index += parts.length - 1;
+  }
 }
 
 export interface CodexDirectiveSource {
