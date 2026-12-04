@@ -13,6 +13,24 @@ Postgres because held requests need per-link ordering, retry timing, and larger 
 
 Deployment and Clerk configuration live in the [Connect setup runbook](../operations/02_connect-setup.md).
 
+## Friday Cloud encrypted relay
+
+Friday Agents Chat adds an opt-in end-to-end encrypted relay through Friday Cloud
+(`GET /v1/agents/relay` on `FRIDAY/server`) alongside direct LAN/Tailscale pairing. The gateway
+authenticates both peers with Firebase ID tokens and pairs sockets by `(uid, macId)` without ever
+seeing plaintext, pairing secrets, or session credentials.
+
+- **Out-of-band trust.** Turning Friday Cloud on generates a 128-bit `macId` and 256-bit `secret`
+  stored locally on the Mac (`0600`). Pairing once via QR or pasted `friday-cloud://pair` code
+  transfers `{mac, secret, code}` directly to the phone.
+- **Session crypto.** Each relay socket runs ephemeral X25519 + PSK (`secret`) through HKDF-SHA256
+  bound to `(label, macId, pk_phone, pk_mac)` to derive separate per-direction ChaCha20-Poly1305
+  keys with monotonic 64-bit counters and explicit mutual key confirmation (`packages/shared/src/fridayRelay.ts`).
+- **Threat model.** A compromised gateway can observe account identity, timing, and frame sizes or
+  deny service, but cannot read, forge, replay, or MitM traffic because it lacks `secret`. Forward
+  secrecy protects recorded traffic if `secret` is later leaked; rotating the key or disabling
+  Friday Cloud immediately breaks access, and RPC/HTTP calls still pass through `EnvironmentAuth`.
+
 ## The relay is a trusted broker
 
 - **DPoP-bound bootstrap minting.** For a linked user, the relay asks the environment to mint a

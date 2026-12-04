@@ -254,6 +254,24 @@ export interface FridaySafetyGates {
   readonly pauseOnSecureInput: boolean;
 }
 
+export interface FridayCloudRelayStatus {
+  readonly enabled: boolean;
+  readonly mac: string | null;
+  readonly gateway: string;
+  readonly accountSignedIn: boolean;
+  readonly accountEmail: string | null;
+  readonly state: "off" | "connecting" | "connected" | "error";
+  readonly activeSessions: number;
+  readonly error: string | null;
+}
+
+export interface FridayCloudPairingResult {
+  readonly pairingUri: string;
+  readonly mac: string;
+  readonly code: string;
+  readonly expiresAt: string;
+}
+
 export interface FridayComputerUseStatus {
   readonly permissions: {
     readonly screenRecording: FridayPermissionState;
@@ -465,4 +483,10 @@ export const fridayApi = {
     readonly goal?: string;
     readonly note?: string;
   }) => requestJson<FridayComputerUseStatus>("POST", "/computer-use/session", { body: input }),
+
+  getCloudRelayStatus: () => requestJson<FridayCloudRelayStatus>("GET", "/cloud-relay/status"),
+  setCloudRelayEnabled: (enabled: boolean) =>
+    requestJson<FridayCloudRelayStatus>("PUT", "/cloud-relay", { body: { enabled } }),
+  createCloudRelayPairing: () => requestJson<FridayCloudPairingResult>("POST", "/cloud-relay/pair"),
+  rotateCloudRelayKey: () => requestJson<FridayCloudRelayStatus>("POST", "/cloud-relay/rotate"),
 } as const;

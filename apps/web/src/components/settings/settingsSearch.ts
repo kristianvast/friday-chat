@@ -212,6 +212,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "friday-cloud-access",
+    title: msg("Friday Cloud access"),
+    to: "/settings/general",
+    searchTerms: [msg("remote access phone mobile relay pairing qr encrypted friday cloud")],
+  },
+  {
     id: "storage-delete-now",
     title: msg("Delete now"),
     to: "/settings/storage",

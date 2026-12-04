@@ -10,6 +10,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { z } from "zod";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import { FridayCloudRelay, type FridayCloudRelayService } from "./fridayCloudRelay.ts";
 import { providerId } from "./fridayAuthProbe.ts";
 import {
   apiKeyInput,
@@ -117,6 +118,7 @@ export function makeFridayRoutes(
   return Layer.unwrap(
     Effect.gen(function* () {
       const service = yield* Effect.serviceOption(EnvironmentAuth.EnvironmentAuth);
+      const cloudRelay = yield* Effect.serviceOption(FridayCloudRelay);
       const auth = yield* Effect.acquireRelease(
         Effect.sync(() => createFridayAuthService(paths)),
         (auth) => Effect.sync(auth.dispose),
@@ -126,6 +128,7 @@ export function makeFridayRoutes(
         auth,
         options.allowWithoutAuth === true,
         service._tag === "Some" ? service.value : undefined,
+        cloudRelay._tag === "Some" ? cloudRelay.value : undefined,
       );
     }),
   );
@@ -136,6 +139,7 @@ function buildFridayRoutes(
   auth: ReturnType<typeof createFridayAuthService>,
   allowWithoutAuth: boolean,
   authService?: FridayAuth,
+  cloudRelay?: FridayCloudRelayService,
 ) {
   const models = createFridayModelsService(paths);
   const tools = createFridayToolsService(paths);
@@ -388,6 +392,23 @@ function buildFridayRoutes(
       hostScope,
       body(sessionControl, computer.controlSession),
     ),
+    ...(cloudRelay
+      ? [
+          route("GET", "/cloud-relay/status", hostScope, () => cloudRelay.getStatus()),
+          route(
+            "PUT",
+            "/cloud-relay",
+            hostScope,
+            body(z.strictObject({ enabled: z.boolean() }), ({ enabled }) =>
+              cloudRelay.setEnabled(enabled),
+            ),
+          ),
+          route("POST", "/cloud-relay/pair", hostScope, () =>
+            Effect.runPromise(cloudRelay.createPairing()),
+          ),
+          route("POST", "/cloud-relay/rotate", hostScope, () => cloudRelay.rotateKey()),
+        ]
+      : []),
   );
 }
 

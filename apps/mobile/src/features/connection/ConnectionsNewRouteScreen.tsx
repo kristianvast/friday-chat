@@ -11,6 +11,7 @@ import {
   type StaticScreenProps,
 } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
+import { parseFridayCloudPairingUri, relayOrigin } from "@t3tools/shared/fridayRelay";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 import { Linking, Pressable, StyleSheet, View } from "react-native";
@@ -23,6 +24,8 @@ import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { AppText as Text, AppTextInput, type AppTextInputProps } from "../../components/ui/AppText";
 import { FrostedCutout } from "../../components/ui/FrostedCutout";
 import { buildPairingUrl, extractPairingUrlFromQrPayload, parsePairingUrl } from "./pairing";
+import { hasFridayCloudTokenProvider } from "../cloud/fridayCloudAuth";
+import { fridayRelayPairingStore } from "../cloud/fridayRelayPairingStore";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import {
@@ -55,7 +58,8 @@ export function ConnectionsNewRouteScreen({
   // A new prefill link replaces whatever the form held.
   return (
     <PairingForm
-      key={`${routePairingUrl}:${linked?.environmentId ?? ""}`}
+      key={`${routePairingUrl}:${linked?.environmentId ?? ""}:${params.mode ?? ""}`}
+      initialMode={params.mode === "cloud" ? "cloud" : "direct"}
       routePairingUrl={routePairingUrl}
       routeFor={params.routeFor ?? linked?.environmentId}
       linked={linked}
@@ -63,11 +67,15 @@ export function ConnectionsNewRouteScreen({
   );
 }
 
+type ConnectionMode = "direct" | "cloud";
+
 function PairingForm({
+  initialMode,
   routePairingUrl,
   routeFor,
   linked,
 }: {
+  readonly initialMode: ConnectionMode;
   readonly routePairingUrl: string;
   readonly routeFor: EnvironmentId | undefined;
   readonly linked: { readonly label: string; readonly host: string | null } | null;
@@ -77,9 +85,11 @@ function PairingForm({
     useRemoteConnections();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  const [mode, setMode] = useState<ConnectionMode>(initialMode);
   const [initialPairing] = useState(() => parsePairingUrl(routePairingUrl || connectionPairingUrl));
   const [hostInput, setHostInput] = useState(linked?.host ?? initialPairing.host);
   const [codeInput, setCodeInput] = useState(initialPairing.code);
+  const [cloudInput, setCloudInput] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   // The user's own edit or submit dismisses the dev auto-connect report.
@@ -99,14 +109,27 @@ function PairingForm({
 
   const headerIconColor = useUniwindTheme()["--color-icon"];
 
-  const connectDisabled = connecting || hostInput.trim().length === 0;
+  const connectDisabled =
+    connecting ||
+    (mode === "cloud" ? cloudInput.trim().length === 0 : hostInput.trim().length === 0);
 
   const clearError = () => {
     setSubmitError(null);
     setOwnAttempt(true);
   };
 
+  const handleModeChange = (next: ConnectionMode) => {
+    setMode(next);
+    clearError();
+  };
+
   const handleHostChange = (value: string) => {
+    if (parseFridayCloudPairingUri(value) !== null) {
+      setMode("cloud");
+      setCloudInput(value.trim());
+      clearError();
+      return;
+    }
     const pairing = parsePairingUrl(value);
     if (pairing.code) {
       setHostInput(pairing.host);
@@ -119,6 +142,11 @@ function PairingForm({
 
   const handleCodeChange = (value: string) => {
     setCodeInput(value);
+    clearError();
+  };
+
+  const handleCloudInputChange = (value: string) => {
+    setCloudInput(value);
     clearError();
   };
 
@@ -147,8 +175,17 @@ function PairingForm({
     setScannerLocked(true);
 
     try {
+      const cloudPairing = parseFridayCloudPairingUri(data);
+      if (cloudPairing !== null) {
+        setMode("cloud");
+        setCloudInput(data.trim());
+        setScanComplete(true);
+        setScannerLocked(false);
+        return;
+      }
       const pairingUrl = extractPairingUrlFromQrPayload(data);
       const { host, code } = parsePairingUrl(pairingUrl);
+      setMode("direct");
       setHostInput(host);
       setCodeInput(code);
       onChangeConnectionPairingUrl(pairingUrl);
@@ -169,11 +206,40 @@ function PairingForm({
   };
 
   const handleSubmit = async () => {
-    const pairingUrl = buildPairingUrl(hostInput, codeInput);
     setOwnAttempt(true);
     setSubmitError(null);
-    setIsSubmitting(true);
-    onChangeConnectionPairingUrl(pairingUrl);
+    let pairingUrl: string;
+    if (mode === "cloud") {
+      const parsed = parseFridayCloudPairingUri(cloudInput);
+      if (parsed === null) {
+        setSubmitError(
+          gt(
+            "Invalid Friday Cloud pairing code. Scan or paste the code from Settings → Remote access on your Mac.",
+          ),
+        );
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+        return;
+      }
+      setIsSubmitting(true);
+      try {
+        await fridayRelayPairingStore.put({
+          mac: parsed.mac,
+          secret: parsed.secret,
+          ...(parsed.gateway ? { gateway: parsed.gateway } : {}),
+        });
+      } catch (error) {
+        setIsSubmitting(false);
+        setSubmitError(
+          error instanceof Error ? error.message : gt("Could not store Friday Cloud pairing key."),
+        );
+        return;
+      }
+      pairingUrl = buildPairingUrl(relayOrigin(parsed.mac), parsed.code);
+    } else {
+      pairingUrl = buildPairingUrl(hostInput, codeInput);
+      setIsSubmitting(true);
+      onChangeConnectionPairingUrl(pairingUrl);
+    }
     const outcome = await onConnectPress(pairingUrl, routeFor);
     setIsSubmitting(false);
     setSubmitError(outcome.error);
@@ -229,6 +295,43 @@ function PairingForm({
         }}
       >
         <View collapsable={false} className="gap-6.5">
+          <View
+            collapsable={false}
+            className="flex-row rounded-[18px] bg-grouped-card p-1"
+            accessibilityRole="tablist"
+          >
+            {(
+              [
+                { id: "direct", label: gt("Direct (QR, Wi-Fi/Tailscale)") },
+                { id: "cloud", label: "Friday Cloud" },
+              ] as const
+            ).map((option) => {
+              const selected = mode === option.id;
+              return (
+                <Pressable
+                  key={option.id}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected }}
+                  onPress={() => handleModeChange(option.id)}
+                  className={cn(
+                    "flex-1 items-center justify-center rounded-[14px] px-3 py-2.5",
+                    selected ? "bg-surface-elevated" : "bg-transparent",
+                  )}
+                >
+                  <Text
+                    numberOfLines={1}
+                    className={cn(
+                      "text-xs font-t3-medium",
+                      selected ? "text-foreground" : "text-foreground-muted",
+                    )}
+                  >
+                    {option.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
           <PairingScanCard
             cameraActive={cameraPermission?.granted === true && screenFocused && !scanComplete}
             onScan={handleQrScan}
@@ -248,24 +351,39 @@ function PairingForm({
                 pairingConnectionError ? "border-danger-foreground" : "border-transparent",
               )}
             >
-              <PairingInputRow
-                label={gt("Address")}
-                keyboardType="url"
-                placeholder="192.168.1.100:3773"
-                value={hostInput}
-                onChangeText={handleHostChange}
-              />
-              <View className="ml-4 border-t border-border-subtle" />
-              <PairingInputRow
-                label={gt("Code", { $context: "pairing code field" })}
-                placeholder={gt("Pairing code")}
-                returnKeyType="go"
-                value={codeInput}
-                onChangeText={handleCodeChange}
-                onSubmitEditing={() => {
-                  if (!connectDisabled) void handleSubmit();
-                }}
-              />
+              {mode === "cloud" ? (
+                <PairingInputRow
+                  label="Friday Cloud"
+                  placeholder="friday-cloud://pair?..."
+                  returnKeyType="go"
+                  value={cloudInput}
+                  onChangeText={handleCloudInputChange}
+                  onSubmitEditing={() => {
+                    if (!connectDisabled) void handleSubmit();
+                  }}
+                />
+              ) : (
+                <>
+                  <PairingInputRow
+                    label={gt("Address")}
+                    keyboardType="url"
+                    placeholder="192.168.1.100:3773"
+                    value={hostInput}
+                    onChangeText={handleHostChange}
+                  />
+                  <View className="ml-4 border-t border-border-subtle" />
+                  <PairingInputRow
+                    label={gt("Code", { $context: "pairing code field" })}
+                    placeholder={gt("Pairing code")}
+                    returnKeyType="go"
+                    value={codeInput}
+                    onChangeText={handleCodeChange}
+                    onSubmitEditing={() => {
+                      if (!connectDisabled) void handleSubmit();
+                    }}
+                  />
+                </>
+              )}
             </View>
             <Text
               accessibilityLiveRegion="polite"
@@ -275,14 +393,22 @@ function PairingForm({
               )}
             >
               {pairingConnectionError ??
-                (linked
-                  ? gt(
-                      "Create a pairing code on {environment}, in its Settings → Sharing & access or with `t3 auth pairing create`, and enter it here.",
-                      { environment: linked.label },
-                    )
-                  : gt(
-                      "For machines on your local network or tailnet. The machine keeps its own provider credentials.",
-                    ))}
+                (mode === "cloud"
+                  ? hasFridayCloudTokenProvider()
+                    ? gt(
+                        "End-to-end encrypted through Friday Cloud. Turn on Friday Cloud access in Settings → Remote access on your Mac and scan its QR code.",
+                      )
+                    : gt(
+                        "End-to-end encrypted through Friday Cloud. Sign in to Friday Cloud first, then scan the pairing QR from Settings → Remote access on your Mac.",
+                      )
+                  : linked
+                    ? gt(
+                        "Create a pairing code on {environment}, in its Settings → Sharing & access or with `t3 auth pairing create`, and enter it here.",
+                        { environment: linked.label },
+                      )
+                    : gt(
+                        "For machines on your local network or tailnet. The machine keeps its own provider credentials.",
+                      ))}
             </Text>
           </View>
         </View>

@@ -9,12 +9,25 @@ const { Children, harness } = vi.hoisted(() => ({
     // The app-wide error slot other features (composer sends, branch refreshes) write to.
     pendingConnectionError: null as string | null,
     connectPress: vi.fn(),
+    putRelayPairing: vi.fn(async () => {}),
   },
 }));
 
 vi.mock("react-native", () => ({
   View: Children,
-  Pressable: Children,
+  Pressable: ({
+    children,
+    onPress,
+    accessibilityRole,
+  }: {
+    children?: ReactNode;
+    onPress?: () => void;
+    accessibilityRole?: string;
+  }) => (
+    <button type="button" role={accessibilityRole} onClick={onPress}>
+      {children}
+    </button>
+  ),
   Linking: { openSettings: vi.fn() },
   StyleSheet: { absoluteFill: {} },
 }));
@@ -69,7 +82,32 @@ vi.mock("../../lib/useUniwindTheme", () => ({ useUniwindTheme: () => ({}) }));
 vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
   useAppearancePreferences: () => ({ themeAppearance: "dark" }),
 }));
-vi.mock("../settings/components/SettingsScreen", () => ({ SettingsScreen: Children }));
+vi.mock("../settings/components/SettingsScreen", () => ({
+  SettingsScreen: ({
+    children,
+    actions,
+  }: {
+    children?: ReactNode;
+    actions?: ReadonlyArray<{
+      readonly accessibilityLabel: string;
+      readonly disabled?: boolean;
+      readonly onPress?: () => void;
+    }>;
+  }) => (
+    <div>
+      {actions?.map((action) => (
+        <button
+          key={action.accessibilityLabel}
+          type="button"
+          aria-label={action.accessibilityLabel}
+          disabled={action.disabled}
+          onClick={action.onPress}
+        />
+      ))}
+      {children}
+    </div>
+  ),
+}));
 vi.mock("../settings/settings-navigation", () => ({
   leaveSettingsPage: vi.fn(),
   openSettings: vi.fn(),
@@ -78,6 +116,10 @@ vi.mock("../layout/workspace/workspace-selection-store", () => ({
   workspaceHasColumns: () => false,
 }));
 vi.mock("../cloud/publicConfig", () => ({ hasCloudPublicConfig: () => false }));
+vi.mock("../cloud/fridayCloudAuth", () => ({ hasFridayCloudTokenProvider: () => true }));
+vi.mock("../cloud/fridayRelayPairingStore", () => ({
+  fridayRelayPairingStore: { put: harness.putRelayPairing, get: vi.fn(), remove: vi.fn() },
+}));
 vi.mock("./CloudEnvironmentRows", () => ({ CloudEnvironmentRows: () => null }));
 vi.mock("./environmentSections", () => ({
   splitEnvironmentSections: () => ({ connectedCloudEnvironments: [] }),
@@ -152,6 +194,59 @@ it("splits a pasted pairing link and preserves the code during address edits", (
       expect(address.value).toBe(value);
       expect(code.value).toBe("replacement-code");
     }
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it("lets the user pick Direct or Friday Cloud and stores E2EE pairing keys on submit", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal("__DEV__", false);
+  harness.pendingConnectionError = null;
+  harness.connectPress.mockReset();
+  harness.connectPress.mockResolvedValue({ ok: true, error: null });
+  harness.putRelayPairing.mockClear();
+
+  const container = document.createElement("div");
+  const root = createRoot(container);
+
+  try {
+    act(() => root.render(<ConnectionsNewRouteScreen route={{ params: undefined }} />));
+    expect(container.textContent).toContain("Direct (QR, Wi-Fi/Tailscale)");
+    expect(container.textContent).toContain("Friday Cloud");
+
+    const tabs = Array.from(container.querySelectorAll<HTMLButtonElement>('button[role="tab"]'));
+    const cloudTab = tabs.find((btn) => btn.textContent?.includes("Friday Cloud"))!;
+    act(() => {
+      cloudTab.click();
+    });
+
+    const cloudField = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Friday Cloud"]',
+    )!;
+    const mac = "ab".repeat(16);
+    const secret = "cd".repeat(32);
+    const uri = `friday-cloud://pair?mac=${mac}&secret=${secret}&code=PAIR-CLOUD-1`;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        cloudField,
+        uri,
+      );
+      cloudField.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    const submit = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Add environment"]',
+    )!;
+    await act(async () => {
+      submit.click();
+    });
+
+    expect(harness.putRelayPairing).toHaveBeenCalledWith({ mac, secret });
+    expect(harness.connectPress).toHaveBeenCalledWith(
+      `https://${mac}.friday.invalid/#token=PAIR-CLOUD-1`,
+      undefined,
+    );
   } finally {
     act(() => root.unmount());
   }

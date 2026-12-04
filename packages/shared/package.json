@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./fridayRelay": "./src/fridayRelay.ts",
     "./png": {
       "types": "./src/png.ts",
       "import": "./src/png.ts"
@@ -709,6 +710,7 @@
     "test": "vp test run --config ../../vite.config.ts --dir ."
   },
   "dependencies": {
+    "@noble/ciphers": "2.4.0",
     "@noble/curves": "catalog:",
     "@noble/hashes": "catalog:",
     "@t3tools/contracts": "workspace:*",
