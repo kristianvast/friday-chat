@@ -127,6 +127,7 @@ export function ProviderDetailPane({
             {filteredModels.map((item) => {
               const slug = modelSlug(item);
               const isFavorite = favorites.includes(slug);
+              const displayName = item.name ?? item.id;
               return (
                 <div
                   key={slug}
@@ -134,7 +135,7 @@ export function ProviderDetailPane({
                 >
                   <div className="min-w-0">
                     <div className="truncate text-xs font-medium text-foreground">
-                      {item.name ?? item.id}
+                      {displayName}
                     </div>
                     <div className="truncate font-mono text-2xs text-muted-foreground">{slug}</div>
                   </div>
@@ -145,8 +146,8 @@ export function ProviderDetailPane({
                     aria-pressed={isFavorite}
                     aria-label={
                       isFavorite
-                        ? gt("Remove {model} from favorites", { model: item.name ?? item.id })
-                        : gt("Add {model} to favorites", { model: item.name ?? item.id })
+                        ? gt("Remove {model} from favorites", { model: displayName })
+                        : gt("Add {model} to favorites", { model: displayName })
                     }
                     onClick={() => onToggleFavorite(slug)}
                   >

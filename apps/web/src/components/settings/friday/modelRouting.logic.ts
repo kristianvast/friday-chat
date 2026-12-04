@@ -13,7 +13,7 @@ export const THINKING_LEVELS: readonly FridayThinkingLevel[] = [
   "high",
   "xhigh",
   "max",
-] as const;
+];
 
 export type BuiltinLaneId = "daily-normal" | "daily-heavy" | "geeky-normal" | "geeky-heavy";
 
@@ -22,14 +22,14 @@ export const BUILTIN_LANES: readonly { readonly id: BuiltinLaneId }[] = [
   { id: "daily-heavy" },
   { id: "geeky-normal" },
   { id: "geeky-heavy" },
-] as const;
+];
 
 export const PAD_GRID_ORDER: readonly BuiltinLaneId[] = [
   "daily-heavy",
   "geeky-heavy",
   "daily-normal",
   "geeky-normal",
-] as const;
+];
 
 export const DEFAULT_LANE_ID: BuiltinLaneId = "daily-normal";
 

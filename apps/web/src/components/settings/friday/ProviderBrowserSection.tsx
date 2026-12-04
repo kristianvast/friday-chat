@@ -15,7 +15,7 @@ import { SettingsSection } from "../settingsLayout";
 import { classifyProviderGroup, providerInitials, type ProviderGroup } from "./modelRouting.logic";
 import { ProviderDetailPane, providerStatusText } from "./ProviderDetailPane";
 
-const GROUP_ORDER: readonly ProviderGroup[] = ["subscriptions", "api_keys", "gateways"] as const;
+const GROUP_ORDER: readonly ProviderGroup[] = ["subscriptions", "api_keys", "gateways"];
 
 const CODEXBAR_PROVIDER_MAP: Readonly<Record<string, string>> = {
   "anthropic-subscription": "claude",
