@@ -117,13 +117,11 @@ function readSettingsSidebarStyle(): CSSProperties {
       ? "var(--desktop-window-controls-inset, 90px)"
       : undefined;
 
+  const controlsLeft = wrapperControlsLeft || macControlsLeft;
+
   return {
     "--sidebar-width": wrapperWidth || fallbackWidth,
-    ...(wrapperControlsLeft
-      ? { "--workspace-controls-left": wrapperControlsLeft }
-      : macControlsLeft
-        ? { "--workspace-controls-left": macControlsLeft }
-        : {}),
+    ...(controlsLeft ? { "--workspace-controls-left": controlsLeft } : {}),
   } as CSSProperties;
 }
 

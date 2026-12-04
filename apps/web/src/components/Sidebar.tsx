@@ -1084,11 +1084,8 @@ export default function Sidebar({
   const storedRowLayout = useClientSettings((settings) => settings.sidebarRowLayout);
   // Project-grouped 30px single-line rows are the default layout unless card mode or a custom card row layout is requested.
   const useProjectFolders =
-    layoutMode === "cards"
-      ? false
-      : layoutMode === "folders" ||
-        boringSidebarEnabled ||
-        Object.keys(storedRowLayout).length === 0;
+    layoutMode !== "cards" &&
+    (layoutMode === "folders" || boringSidebarEnabled || Object.keys(storedRowLayout).length === 0);
   const newThreadContext = useHandleNewThread();
   // Row callbacks capture only the handler; the rest of the context changes with the route.
   const { handleNewThread } = newThreadContext;

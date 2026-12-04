@@ -110,7 +110,6 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
 });
 
 export function SidebarBrandWidthProbe({
-  isElectron: _isElectron,
   onWidthChange,
 }: {
   isElectron: boolean;
