@@ -246,7 +246,8 @@ export function dialogRouter(
         kind = "file-read";
       }
       const supportsFeedback =
-        approval && strings(e.options).some((o) => DENY_WITH_FEEDBACK_RE.test(o));
+        (approval && strings(e.options).some((o) => DENY_WITH_FEEDBACK_RE.test(o))) ||
+        e.method === "question";
       const request: OrchestrationV2RuntimeRequest = {
         id: requestId,
         nodeId,

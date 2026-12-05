@@ -84,6 +84,8 @@ export interface PendingUserInputProgress<Q extends UserInputQuestion = UserInpu
   usingCustomAnswer: boolean;
   answeredQuestionCount: number;
   isLastQuestion: boolean;
+  isReviewStep: boolean;
+  hasReviewStep: boolean;
   isComplete: boolean;
   canAdvance: boolean;
 }
@@ -141,19 +143,49 @@ export function derivePendingUserInputProgress<Q extends UserInputQuestion>(
   questions: ReadonlyArray<Q>,
   draftAnswers: Record<string, PendingUserInputDraftAnswer>,
   questionIndex: number,
+  options?: {
+    readonly hasReviewStep?: boolean;
+    readonly comment?: string;
+  },
 ): PendingUserInputProgress<Q> {
+  const hasReviewStep = questions.length > 0 && options?.hasReviewStep === true;
+  const maxIndex = hasReviewStep ? questions.length : Math.max(0, questions.length - 1);
   const normalizedQuestionIndex =
-    questions.length === 0 ? 0 : Math.max(0, Math.min(questionIndex, questions.length - 1));
-  const activeQuestion = questions[normalizedQuestionIndex] ?? null;
+    questions.length === 0 ? 0 : Math.max(0, Math.min(questionIndex, maxIndex));
+  const isReviewStep = hasReviewStep && normalizedQuestionIndex === questions.length;
+  const activeQuestion = isReviewStep ? null : (questions[normalizedQuestionIndex] ?? null);
   const activeDraft = activeQuestion ? draftAnswers[activeQuestion.id] : undefined;
   const resolvedAnswer = activeQuestion
     ? resolvePendingUserInputAnswer(activeQuestion, activeDraft)
     : null;
-  const customAnswer =
-    activeQuestion?.allowCustomAnswer === false ? "" : (activeDraft?.customAnswer ?? "");
-  const answeredQuestionCount = countAnsweredPendingUserInputQuestions(questions, draftAnswers);
+  const customAnswer = isReviewStep
+    ? (options?.comment ?? "")
+    : activeQuestion?.allowCustomAnswer === false
+      ? ""
+      : (activeDraft?.customAnswer ?? "");
+  const partialAnswers = hasReviewStep
+    ? buildPendingUserInputAnswers(questions, draftAnswers, { skipUnanswered: true })
+    : null;
+  const answeredQuestionCount = hasReviewStep
+    ? questions.reduce((count, question) => {
+        const answer = buildPendingUserInputAnswers([question], draftAnswers, {
+          skipUnanswered: true,
+        });
+        return answer !== null && Object.hasOwn(answer, question.id) ? count + 1 : count;
+      }, 0)
+    : countAnsweredPendingUserInputQuestions(questions, draftAnswers);
   const isLastQuestion =
-    questions.length === 0 ? true : normalizedQuestionIndex >= questions.length - 1;
+    questions.length === 0
+      ? true
+      : !isReviewStep && normalizedQuestionIndex >= questions.length - 1;
+  const isComplete = hasReviewStep
+    ? partialAnswers !== null &&
+      (Object.keys(partialAnswers).length > 0 || (options?.comment?.trim().length ?? 0) > 0)
+    : buildPendingUserInputAnswers(questions, draftAnswers) !== null;
+  const canAdvance = hasReviewStep
+    ? activeQuestion !== null && !activeDraft?.attachmentsBlocked
+    : activeQuestion !== null &&
+      buildPendingUserInputAnswers([activeQuestion], draftAnswers) !== null;
 
   return {
     questionIndex: normalizedQuestionIndex,
@@ -168,9 +200,9 @@ export function derivePendingUserInputProgress<Q extends UserInputQuestion>(
       (activeQuestion?.initialAnswer !== undefined ? customAnswer : customAnswer.trim()).length > 0,
     answeredQuestionCount,
     isLastQuestion,
-    isComplete: buildPendingUserInputAnswers(questions, draftAnswers) !== null,
-    canAdvance:
-      activeQuestion !== null &&
-      buildPendingUserInputAnswers([activeQuestion], draftAnswers) !== null,
+    isReviewStep,
+    hasReviewStep,
+    isComplete,
+    canAdvance,
   };
 }

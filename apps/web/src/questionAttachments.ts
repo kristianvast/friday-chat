@@ -31,6 +31,7 @@ export const usePendingUserInputAnswers = create<
   Record<string, Record<string, PendingUserInputDraftAnswer>>
 >(() => ({}));
 export const usePendingUserInputQuestionIndex = create<Record<string, number>>(() => ({}));
+export const usePendingUserInputComments = create<Record<string, string>>(() => ({}));
 
 export function questionAttachmentDraftPrefix(
   environmentId: EnvironmentId,
@@ -156,13 +157,15 @@ function returnUnsentAnswersToThreadDraft(
   unansweredRequestIds: ReadonlyArray<RuntimeRequestId>,
 ): void {
   const answers = usePendingUserInputAnswers.getState();
+  const comments = usePendingUserInputComments.getState();
   const store = useComposerDraftStore.getState();
   const target = scopeThreadRef(environmentId, threadId);
   const currentPrompt = store.getComposerDraft(target)?.prompt ?? "";
   let prompt = currentPrompt;
   const threadContexts: ThreadContextRecord[] = [];
   for (const requestId of unansweredRequestIds) {
-    const drafts = answers[userInputDraftKey(environmentId, threadId, requestId)] ?? {};
+    const requestKey = userInputDraftKey(environmentId, threadId, requestId);
+    const drafts = answers[requestKey] ?? {};
     for (const [questionId, { customAnswer }] of Object.entries(drafts)) {
       const nextPrompt = carryDisplacedCustomAnswerIntoPrompt(prompt, customAnswer);
       if (nextPrompt === prompt) continue;
@@ -177,6 +180,7 @@ function returnUnsentAnswersToThreadDraft(
         ),
       );
     }
+    prompt = carryDisplacedCustomAnswerIntoPrompt(prompt, comments[requestKey]);
   }
   if (prompt !== currentPrompt) {
     store.setPrompt(target, prompt);
@@ -226,6 +230,11 @@ onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds, unanswer
     true,
   );
   usePendingUserInputQuestionIndex.setState(
+    (existing) =>
+      pruneResolvedUserInputDrafts(existing, environmentId, threadId, pendingRequestIds),
+    true,
+  );
+  usePendingUserInputComments.setState(
     (existing) =>
       pruneResolvedUserInputDrafts(existing, environmentId, threadId, pendingRequestIds),
     true,

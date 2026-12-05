@@ -543,6 +543,8 @@ export interface ChatComposerProps {
     expandedCursor: number,
     cursorAdjacentToMention: boolean,
   ) => void;
+  onChangeActivePendingUserInputComment: (value: string) => void;
+  onSelectActivePendingUserInputQuestion: (questionIndex: number) => void;
 
   onProviderModelSelect: (
     instanceId: ProviderInstanceId,
@@ -641,6 +643,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onDismissActivePendingUserInput,
     onPreviousActivePendingUserInputQuestion,
     onChangeActivePendingUserInputCustomAnswer,
+    onChangeActivePendingUserInputComment,
+    onSelectActivePendingUserInputQuestion,
     onProviderModelSelect,
     onOpenProviderSetup,
     getModelDisabledReason,
@@ -694,6 +698,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : false;
   const pendingUserInputs = holdingUserInput ? [] : incomingPendingUserInputs;
   const activePendingProgress = holdingUserInput ? null : incomingPendingProgress;
+  const isReviewPendingUserInput = activePendingProgress?.isReviewStep === true;
   const activePendingIsResponding = !holdingUserInput && incomingPendingIsResponding;
   const isLiteralPendingAnswer = activePendingProgress?.activeQuestion?.initialAnswer !== undefined;
   const isEditingQueuedMessage = editingQueuedAttachments !== null;
@@ -713,13 +718,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           activePendingProgress.activeQuestion.id,
         )
       : null;
+  // Isolate the review step from the thread draft's attachments without accepting new ones.
+  const pendingReviewDraftTarget =
+    pendingUserInputs[0] && isReviewPendingUserInput
+      ? questionAttachmentDraftId(
+          environmentId,
+          activeThreadId!,
+          pendingUserInputs[0].requestId,
+          "__review__",
+        )
+      : null;
   const queuedEditOwnsComposer =
     questionAttachmentTarget === null && pendingUserInputs.length === 0;
   const activeEditingQueuedAttachments = queuedEditOwnsComposer ? editingQueuedAttachments : null;
   const activeRemovedEditingQueuedAttachments = queuedEditOwnsComposer
     ? removedEditingQueuedAttachments
     : undefined;
-  const attachmentDraftTarget = questionAttachmentTarget ?? composerDraftTarget;
+  const attachmentDraftTarget =
+    questionAttachmentTarget ?? pendingReviewDraftTarget ?? composerDraftTarget;
   const attachmentDraft = useComposerThreadDraft(attachmentDraftTarget);
   const questionTakesSnapShots =
     supportsQuestionAttachments &&
@@ -800,7 +816,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const preparingComposerImages = allPreparingComposerImages.filter((image) => !image.hidden);
   // A message send waits for these itself; an answer waits in the composer below.
   const messageHasPreparingImages =
-    questionAttachmentTarget === null && allPreparingComposerImages.length > 0;
+    questionAttachmentTarget === null &&
+    !isReviewPendingUserInput &&
+    allPreparingComposerImages.length > 0;
   const composerSendHeld = useComposerSendHeld(composerDraftTargetKey);
   const cancelHeldSend = () => cancelHeldComposerSend(composerDraftTargetKey);
   const handleMultipleModelSelectionsChangeStable = useStableCallback(
@@ -1340,6 +1358,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     fileStagingLimit !== null &&
     (!activePendingProgress ||
       (supportsQuestionAttachments &&
+        !isReviewPendingUserInput &&
         activePendingProgress.activeQuestion?.allowCustomAnswer !== false));
   const composerFooterHasWideActions = activePendingProgress !== null;
 
@@ -1380,12 +1399,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ? {
         questionIndex: activePendingProgress.questionIndex,
         isLastQuestion: activePendingProgress.isLastQuestion,
+        isReviewStep: activePendingProgress.isReviewStep,
+        hasReviewStep: activePendingProgress.hasReviewStep,
         canAdvance:
           activePendingProgress.canAdvance &&
           !attachmentBlockReason &&
           !(questionPreparations[attachmentTargetKey] ?? 0),
         isResponding: activePendingIsResponding,
-        isComplete: Boolean(activePendingResolvedAnswers),
+        isComplete: activePendingProgress.isComplete && Boolean(activePendingResolvedAnswers),
       }
     : null;
   const hasMessageToSend = composerSendState.hasSendableContent || messageHasPreparingImages;
@@ -1674,7 +1695,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
 
     const nextRequestId = activePendingUserInput?.requestId ?? null;
-    const nextQuestionId = activePendingProgress?.activeQuestion?.id ?? null;
+    const nextQuestionId = activePendingProgress?.isReviewStep
+      ? "__review__"
+      : (activePendingProgress?.activeQuestion?.id ?? null);
     const questionChanged =
       lastSyncedPendingInputRef.current?.requestId !== nextRequestId ||
       lastSyncedPendingInputRef.current?.questionId !== nextQuestionId;
@@ -1697,6 +1720,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   }, [
     activePendingProgress?.customAnswer,
     activePendingProgress?.activeQuestion?.id,
+    activePendingProgress?.isReviewStep,
     isLiteralPendingAnswer,
     activePendingUserInput?.requestId,
     prompt,
@@ -1802,18 +1826,26 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ? null
       : detectComposerTrigger(nextPrompt, expandedCursor);
     const updateTrigger = textChanged ? setComposerTrigger : followComposerCaret;
-    if (activePendingProgress?.activeQuestion && pendingUserInputs.length > 0) {
-      if (activePendingProgress.activeQuestion.allowCustomAnswer === false) return;
-      setComposerCursor(nextCursor);
-      updateTrigger(trigger);
-      onChangeActivePendingUserInputCustomAnswer(
-        activePendingProgress.activeQuestion.id,
-        nextPrompt,
-        nextCursor,
-        expandedCursor,
-        cursorAdjacentToMention,
-      );
-      return;
+    if (activePendingProgress && pendingUserInputs.length > 0) {
+      if (activePendingProgress.isReviewStep) {
+        setComposerCursor(nextCursor);
+        updateTrigger(trigger);
+        onChangeActivePendingUserInputComment(nextPrompt);
+        return;
+      }
+      if (activePendingProgress.activeQuestion) {
+        if (activePendingProgress.activeQuestion.allowCustomAnswer === false) return;
+        setComposerCursor(nextCursor);
+        updateTrigger(trigger);
+        onChangeActivePendingUserInputCustomAnswer(
+          activePendingProgress.activeQuestion.id,
+          nextPrompt,
+          nextCursor,
+          expandedCursor,
+          cursorAdjacentToMention,
+        );
+        return;
+      }
     }
     onTypingGuardDraftChange();
     promptRef.current = nextPrompt;
@@ -1996,7 +2028,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     promptRef.current = next.text;
     const activePendingQuestion = activePendingProgress?.activeQuestion;
-    if (activePendingQuestion && activePendingUserInput) {
+    if (activePendingProgress?.isReviewStep && activePendingUserInput) {
+      onChangeActivePendingUserInputComment(next.text);
+    } else if (activePendingQuestion && activePendingUserInput) {
       onChangeActivePendingUserInputCustomAnswer(
         activePendingQuestion.id,
         next.text,
@@ -2056,12 +2090,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     environmentId,
     projectId: activeProjectId,
     projectName,
-    ownerKey: questionAttachmentTarget ?? composerDraftTargetKey,
+    ownerKey: questionAttachmentTarget ?? pendingReviewDraftTarget ?? composerDraftTargetKey,
     disabled: dictationDisabled,
     label: activeThread?.title ?? null,
     presented: !hiddenThread,
     // A question's answer lives only in this composer, so only the thread draft outlives it.
-    persistentDraft: questionAttachmentTarget
+    persistentDraft: activePendingProgress
       ? undefined
       : {
           readStoredText: () => readComposerDraftPrompt(composerDraftTarget),
@@ -2374,7 +2408,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return false;
     }
     if (activePendingProgress) {
-      return activePendingProgress.isLastQuestion && Boolean(activePendingResolvedAnswers);
+      const isSubmitStep = activePendingProgress.hasReviewStep
+        ? activePendingProgress.isReviewStep
+        : activePendingProgress.isLastQuestion;
+      return (
+        isSubmitStep && activePendingProgress.isComplete && Boolean(activePendingResolvedAnswers)
+      );
     }
     return hasMessageToSend;
   };
@@ -2405,7 +2444,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           canSteer,
         });
       const capturedDetachedSend =
-        questionAttachmentTarget === null ? (captureDetachedSend?.() ?? null) : null;
+        activePendingProgress === null ? (captureDetachedSend?.() ?? null) : null;
       const capturedSendContext =
         capturedDetachedSend !== null ? (composerRef.current?.getSendContext() ?? null) : null;
       const capturedSubmissionTarget = submissionTarget;
@@ -2948,7 +2987,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const canInsertComposerText =
     !activePendingIsResponding &&
     !isChoiceOnlyPendingQuestion &&
-    (pendingUserInputs.length === 0 || Boolean(activePendingProgress?.activeQuestion)) &&
+    (pendingUserInputs.length === 0 ||
+      Boolean(activePendingProgress?.activeQuestion) ||
+      isReviewPendingUserInput) &&
     !projectSelectionRequired &&
     !speechInput.freezesEditor;
 
@@ -3004,7 +3045,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (references.length === 0) return false;
     // Question answers carry attachments beside the answer, never as chips. Falling back to
     // the thread prompt here would hide the file behind a reference the question never shows.
-    if (questionAttachmentTarget) return false;
+    if (questionAttachmentTarget || isReviewPendingUserInput) return false;
     return insertAttachmentReferencesForDraft({
       target: composerDraftTarget,
       liveAttachmentTargetKey: attachmentTargetKeyRef.current,
@@ -3355,6 +3396,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return record ? [record] : [];
     });
     if (records.length === 0) return;
+    if (isReviewPendingUserInput) return;
     if (questionAttachmentTarget !== null) {
       const canAnswer =
         canOperateThread &&
@@ -3961,6 +4003,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     answers={activePendingDraftAnswers}
                     questionIndex={activePendingQuestionIndex}
                     onToggleOption={onSelectActivePendingUserInputOption}
+                    onSelectQuestion={onSelectActivePendingUserInputQuestion}
                     onAdvance={onAdvanceActivePendingUserInput}
                     onDismiss={onDismissActivePendingUserInput}
                   />
@@ -4212,13 +4255,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                           ? gt("Send feedback to decline this request")
                           : gt("Send a message to decline and redirect the agent")
                         : activePendingProgress
-                          ? isChoiceOnlyPendingQuestion
-                            ? gt("Choose an option above")
-                            : activePendingProgress.activeQuestion?.options.length === 0
-                              ? gt("Type your answer")
-                              : gt(
-                                  "Type your own answer, or leave this blank to use the selected option",
-                                )
+                          ? activePendingProgress.isReviewStep
+                            ? gt("Add a comment (optional)")
+                            : isChoiceOnlyPendingQuestion
+                              ? gt("Choose an option above")
+                              : activePendingProgress.activeQuestion?.options.length === 0
+                                ? gt("Type your answer")
+                                : gt(
+                                    "Type your own answer, or leave this blank to use the selected option",
+                                  )
                           : projectSelectionRequired
                             ? gt("Choose a project above to start a thread")
                             : showProviderUnavailable

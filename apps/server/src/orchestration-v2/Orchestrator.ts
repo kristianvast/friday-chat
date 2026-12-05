@@ -12151,14 +12151,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         command.feedback !== undefined &&
         (runtimeRequest.responseCapability.type !== "live" ||
           !runtimeRequest.responseCapability.supportsFeedback ||
-          runtimeRequest.kind === "user_input" ||
-          command.decision !== "decline" ||
+          (runtimeRequest.kind !== "user_input" && command.decision !== "decline") ||
           !command.feedback.trim())
       ) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: "Feedback requires a live approval that supports it and a decline decision.",
+          cause:
+            runtimeRequest.kind === "user_input"
+              ? "Feedback requires a live question that supports it and non-empty text."
+              : "Feedback requires a live approval that supports it and a decline decision.",
         });
       }
       const providerSessionId =
@@ -12298,7 +12300,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       };
       const emitEvent = emit(events, command);
       const requestNode = context.node;
-      if (command.feedback !== undefined) {
+      if (command.feedback !== undefined && runtimeRequest.kind !== "user_input") {
         const messageId = MessageId.make(`approval-feedback:${command.requestId}`);
         // Record the reply for every client without dispatching a prompt to the parent agent.
         yield* emitEvent({

@@ -9,8 +9,15 @@ import {
 } from "@t3tools/shared/textDirection";
 import { useNavigation } from "@react-navigation/native";
 import { Plural, T, useGT, Var } from "gt-react-native";
-import { useRef } from "react";
-import { Platform, Pressable, ScrollView, View, type LayoutChangeEvent } from "react-native";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  View,
+  type LayoutChangeEvent,
+  type TextInputInstance,
+} from "react-native";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -20,7 +27,7 @@ import Animated, {
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AgentEyes } from "./AgentEyes";
-import { AppText as Text } from "../../components/ui/AppText";
+import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { cn } from "../../lib/cn";
 import { resolveMarkdownLinkPresentation } from "../../lib/markdownLinks";
@@ -34,6 +41,7 @@ import {
 } from "../files/filePath";
 import { useLiveThreadLinkLabels } from "../../state/entities";
 import {
+  formatPendingUserInputAnswerSummary,
   isPendingUserInputOptionSelected,
   type PendingUserInputDraftAnswer,
 } from "@t3tools/client-runtime/state/pending-user-input";
@@ -55,6 +63,8 @@ export interface PendingUserInputCardProps {
   readonly onInputFocusChange?: (focused: boolean) => void;
   readonly drafts: Record<string, PendingUserInputDraftAnswer>;
   readonly answers: Record<string, string | ReadonlyArray<string>> | null;
+  readonly comment?: string;
+  readonly questionIndex?: number;
   readonly respondingUserInputId: RuntimeRequestId | null;
   readonly onSelectOption: (
     requestId: RuntimeRequestId,
@@ -66,6 +76,8 @@ export interface PendingUserInputCardProps {
     questionId: string,
     customAnswer: string,
   ) => void;
+  readonly onChangeComment?: (requestId: RuntimeRequestId, comment: string) => void;
+  readonly onChangeQuestionIndex?: (requestId: RuntimeRequestId, questionIndex: number) => void;
   readonly onSubmit: () => Promise<unknown>;
   readonly onDismiss: () => Promise<unknown>;
 }
@@ -124,12 +136,95 @@ function QuestionText(props: {
 
 const LOOK_AT_OPTIONS = { x: 0, y: 0.7 };
 
+function ReviewCommentInput(props: {
+  readonly disabled: boolean;
+  readonly value: string;
+  readonly onChangeText: (value: string) => void;
+  readonly onInputFocusChange?: ((focused: boolean) => void) | undefined;
+}) {
+  const gt = useGT();
+  const inputRef = useRef<TextInputInstance>(null);
+  const focusedRef = useRef(false);
+  const onInputFocusChange = props.onInputFocusChange;
+  const [initialText] = useState(props.value);
+  const nativeText = useRef(props.value);
+  const releaseFocus = useEffectEvent(() => {
+    if (focusedRef.current) onInputFocusChange?.(false);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases keyboard ownership on unmount, since an unmounted native input never emits blur
+  useEffect(() => () => releaseFocus(), []);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the uncontrolled native input when the comment draft resets
+  useEffect(() => {
+    if (props.value !== "" || nativeText.current === "") return;
+    nativeText.current = "";
+    inputRef.current?.clear();
+  }, [props.value]);
+  return (
+    <TextInput
+      ref={inputRef}
+      defaultValue={initialText}
+      editable={!props.disabled}
+      onChangeText={(text) => {
+        nativeText.current = text;
+        props.onChangeText(text);
+      }}
+      onFocus={() => {
+        focusedRef.current = true;
+        onInputFocusChange?.(true);
+      }}
+      onBlur={() => {
+        focusedRef.current = false;
+        onInputFocusChange?.(false);
+      }}
+      placeholder={gt("Add a comment (optional)")}
+      className="min-h-[54px] rounded-2xl border border-input-border bg-input px-3.5 py-3 font-sans text-base text-foreground"
+    />
+  );
+}
+
 export function PendingUserInputCard(props: PendingUserInputCardProps) {
   const gt = useGT();
   const questionCount = props.pendingUserInput.questions.length;
+  const hasReviewStep = props.pendingUserInput.supportsFeedback === true && questionCount > 0;
+  const stepIndex = hasReviewStep
+    ? Math.max(0, Math.min(props.questionIndex ?? 0, questionCount))
+    : 0;
+  const isReviewStep = hasReviewStep && stepIndex === questionCount;
+  const activeQuestion = isReviewStep
+    ? null
+    : (props.pendingUserInput.questions[stepIndex] ?? null);
+  const comment = props.comment ?? "";
+  const canSubmitReview =
+    props.answers !== null && (Object.keys(props.answers).length > 0 || comment.trim().length > 0);
   const canRespond = props.pendingUserInput.responseCapability !== "not_resumable";
   const isResponding = props.respondingUserInputId === props.pendingUserInput.requestId;
   const responseDisabled = !canRespond || isResponding;
+  const autoAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeQuestionId = activeQuestion?.id;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the single-select auto-advance timer when the active question changes or the card unmounts
+  useEffect(() => {
+    const clearAutoAdvance = () => {
+      if (autoAdvanceTimerRef.current !== null) {
+        clearTimeout(autoAdvanceTimerRef.current);
+        autoAdvanceTimerRef.current = null;
+      }
+    };
+    if (responseDisabled || activeQuestionId === undefined) clearAutoAdvance();
+    return clearAutoAdvance;
+  }, [activeQuestionId, responseDisabled]);
+  const handleSelectOption = (question: ThreadUserInputQuestion, optionValue: string) => {
+    props.onSelectOption(props.pendingUserInput.requestId, question, optionValue);
+    if (!hasReviewStep || question.multiSelect || responseDisabled) return;
+    if (autoAdvanceTimerRef.current !== null) {
+      clearTimeout(autoAdvanceTimerRef.current);
+    }
+    const nextStep = Math.min(stepIndex + 1, questionCount);
+    const requestId = props.pendingUserInput.requestId;
+    autoAdvanceTimerRef.current = setTimeout(() => {
+      autoAdvanceTimerRef.current = null;
+      props.onChangeQuestionIndex?.(requestId, nextStep);
+    }, 200);
+  };
   const setDirection = markdownProseDirection(
     props.pendingUserInput.questions
       .flatMap((question) => [
@@ -234,6 +329,100 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
       {stopButton}
     </View>
   );
+  const renderQuestionBlock = (question: ThreadUserInputQuestion, showHeader: boolean) => {
+    const draft = props.drafts[question.id];
+    return (
+      <View key={question.id} className="gap-2 pt-1">
+        {showHeader ? (
+          <View className="flex-row items-center gap-1.5">
+            <AgentEyes action="watching" look={LOOK_AT_OPTIONS} />
+            <Text
+              className="shrink font-t3-bold text-xs uppercase tracking-[1px] text-foreground-muted"
+              style={proseDirectionStyle(question.header, setDirection)}
+            >
+              {question.header}
+            </Text>
+          </View>
+        ) : null}
+        <QuestionText
+          markdown={question.question}
+          environmentId={props.environmentId}
+          threadId={props.threadId}
+          workspaceRoot={props.workspaceRoot}
+          setDirection={setDirection}
+          preserveSoftBreaks
+        />
+        <View className="gap-2">
+          {question.options.map((option) => {
+            const optionValue = option.value ?? option.label.trim();
+            const selected = isPendingUserInputOptionSelected(question, draft, optionValue);
+            const description =
+              option.description !== option.label ? option.description : undefined;
+            return (
+              <View key={optionValue} className="gap-1.5">
+                <Pressable
+                  accessibilityRole={question.multiSelect ? "checkbox" : "radio"}
+                  accessibilityState={{ checked: selected, disabled: responseDisabled }}
+                  disabled={responseDisabled}
+                  className={cn(
+                    "min-h-12 w-full rounded-2xl border px-3.5 py-3",
+                    selected ? "border-primary bg-primary/10" : "border-border bg-input",
+                  )}
+                  onPress={() => handleSelectOption(question, optionValue)}
+                >
+                  <View className="min-w-0 flex-1 gap-0.5">
+                    <Text
+                      className={cn(
+                        "font-t3-bold text-sm",
+                        selected ? "text-foreground" : "text-foreground-secondary",
+                      )}
+                      style={proseDirectionStyle(option.label, setDirection)}
+                    >
+                      {option.label}
+                    </Text>
+                    {description ? (
+                      <Text
+                        className="font-sans text-sm leading-5 text-foreground-muted"
+                        style={proseDirectionStyle(description, setDirection)}
+                      >
+                        {description}
+                      </Text>
+                    ) : null}
+                  </View>
+                </Pressable>
+                {option.preview ? (
+                  <View className="px-3.5">
+                    <QuestionText
+                      markdown={option.preview}
+                      environmentId={props.environmentId}
+                      threadId={props.threadId}
+                      workspaceRoot={props.workspaceRoot}
+                      setDirection={setDirection}
+                      preserveSoftBreaks
+                    />
+                  </View>
+                ) : null}
+              </View>
+            );
+          })}
+        </View>
+        {question.allowCustomAnswer !== false ? (
+          <QuestionAttachments
+            key={`${props.pendingUserInput.requestId}:${question.id}`}
+            requestId={props.pendingUserInput.requestId}
+            question={question}
+            questions={props.pendingUserInput.questions}
+            disabled={responseDisabled}
+            value={draft?.customAnswer ?? ""}
+            onChangeText={(value) =>
+              props.onChangeCustomAnswer(props.pendingUserInput.requestId, question.id, value)
+            }
+            onInputFocusChange={props.onInputFocusChange}
+          />
+        ) : null}
+      </View>
+    );
+  };
   const card = (
     <Animated.View
       onLayout={handleCardLayout}
@@ -251,12 +440,37 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
           className="flex-1 flex-row items-start gap-2"
         >
           <View className="flex-1 gap-2.5">
-            <Text className="font-t3-bold text-2xs uppercase tracking-[1.1px] text-foreground-secondary">
-              <T>User input needed</T>
-            </Text>
-            <Text className="font-t3-bold text-lg text-foreground">
-              <T>Fill in the pending answers</T>
-            </Text>
+            <View className="flex-row items-center gap-2">
+              <Text className="font-t3-bold text-2xs uppercase tracking-[1.1px] text-foreground-secondary">
+                <T>User input needed</T>
+              </Text>
+              {hasReviewStep && !isReviewStep && questionCount > 1 ? (
+                <Text className="font-sans text-2xs text-foreground-muted tabular-nums">
+                  {stepIndex + 1}/{questionCount}
+                </Text>
+              ) : null}
+            </View>
+            {hasReviewStep ? (
+              isReviewStep ? (
+                <Text className="font-t3-bold text-lg text-foreground">
+                  {gt("Review", { $context: "heading for the question review step" })}
+                </Text>
+              ) : activeQuestion ? (
+                <View className="flex-row items-center gap-1.5">
+                  <AgentEyes action="watching" look={LOOK_AT_OPTIONS} />
+                  <Text
+                    className="shrink font-t3-bold text-lg text-foreground"
+                    style={proseDirectionStyle(activeQuestion.header, setDirection)}
+                  >
+                    {activeQuestion.header}
+                  </Text>
+                </View>
+              ) : null
+            ) : (
+              <Text className="font-t3-bold text-lg text-foreground">
+                <T>Fill in the pending answers</T>
+              </Text>
+            )}
           </View>
           <View className="h-8 w-8 items-center justify-center rounded-full bg-subtle-strong">
             <SymbolView
@@ -286,112 +500,131 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
             </T>
           </Text>
         ) : null}
-        {props.pendingUserInput.questions.map((question) => {
-          const draft = props.drafts[question.id];
-          return (
-            <View key={question.id} className="gap-2 pt-1">
-              <View className="flex-row items-center gap-1.5">
-                <AgentEyes action="watching" look={LOOK_AT_OPTIONS} />
-                <Text
-                  className="shrink font-t3-bold text-xs uppercase tracking-[1px] text-foreground-muted"
-                  style={proseDirectionStyle(question.header, setDirection)}
-                >
-                  {question.header}
-                </Text>
-              </View>
-              <QuestionText
-                markdown={question.question}
-                environmentId={props.environmentId}
-                threadId={props.threadId}
-                workspaceRoot={props.workspaceRoot}
-                setDirection={setDirection}
-                preserveSoftBreaks
-              />
-              <View className="gap-2">
-                {question.options.map((option) => {
-                  const optionValue = option.value ?? option.label.trim();
-                  const selected = isPendingUserInputOptionSelected(question, draft, optionValue);
-                  const description =
-                    option.description !== option.label ? option.description : undefined;
-                  return (
-                    <View key={optionValue} className="gap-1.5">
-                      <Pressable
-                        accessibilityRole={question.multiSelect ? "checkbox" : "radio"}
-                        accessibilityState={{ checked: selected, disabled: responseDisabled }}
-                        disabled={responseDisabled}
-                        className={cn(
-                          "min-h-12 w-full rounded-2xl border px-3.5 py-3",
-                          selected ? "border-primary bg-primary/10" : "border-border bg-input",
-                        )}
-                        onPress={() =>
-                          props.onSelectOption(
-                            props.pendingUserInput.requestId,
-                            question,
-                            optionValue,
+        {hasReviewStep ? (
+          isReviewStep ? (
+            <View className="gap-2 pt-1">
+              {props.pendingUserInput.questions.map((question, index) => {
+                const summary = formatPendingUserInputAnswerSummary(
+                  question,
+                  props.answers?.[question.id],
+                );
+                const attachmentCount = props.drafts[question.id]?.attachmentCount ?? 0;
+                const displaySummary =
+                  summary === null
+                    ? null
+                    : summary.length > 0
+                      ? summary
+                      : attachmentCount > 0
+                        ? gt(
+                            "{count, plural, one {{count} attachment} other {{count} attachments}}",
+                            { count: attachmentCount },
                           )
+                        : summary;
+                return (
+                  <Pressable
+                    key={question.id}
+                    accessibilityRole="button"
+                    disabled={responseDisabled}
+                    className="min-h-12 w-full rounded-2xl border border-border bg-input px-3.5 py-3 active:opacity-70"
+                    onPress={() =>
+                      props.onChangeQuestionIndex?.(props.pendingUserInput.requestId, index)
+                    }
+                  >
+                    <View className="min-w-0 flex-1 gap-0.5">
+                      <Text
+                        className="font-t3-bold text-sm text-foreground"
+                        style={proseDirectionStyle(question.header, setDirection)}
+                      >
+                        {question.header}
+                      </Text>
+                      <Text
+                        className={cn(
+                          "font-sans text-sm leading-5",
+                          displaySummary === null
+                            ? "text-foreground-muted"
+                            : "text-foreground-secondary",
+                        )}
+                        style={
+                          displaySummary !== null
+                            ? proseDirectionStyle(displaySummary, setDirection)
+                            : undefined
                         }
                       >
-                        <View className="min-w-0 flex-1 gap-0.5">
-                          <Text
-                            className={cn(
-                              "font-t3-bold text-sm",
-                              selected ? "text-foreground" : "text-foreground-secondary",
-                            )}
-                            style={proseDirectionStyle(option.label, setDirection)}
-                          >
-                            {option.label}
-                          </Text>
-                          {description ? (
-                            <Text
-                              className="font-sans text-sm leading-5 text-foreground-muted"
-                              style={proseDirectionStyle(description, setDirection)}
-                            >
-                              {description}
-                            </Text>
-                          ) : null}
-                        </View>
-                      </Pressable>
-                      {option.preview ? (
-                        <View className="px-3.5">
-                          <QuestionText
-                            markdown={option.preview}
-                            environmentId={props.environmentId}
-                            threadId={props.threadId}
-                            workspaceRoot={props.workspaceRoot}
-                            setDirection={setDirection}
-                            preserveSoftBreaks
-                          />
-                        </View>
-                      ) : null}
+                        {displaySummary ?? gt("Skipped", { $context: "question left unanswered" })}
+                      </Text>
                     </View>
-                  );
-                })}
-              </View>
-              {question.allowCustomAnswer !== false ? (
-                <QuestionAttachments
-                  key={`${props.pendingUserInput.requestId}:${question.id}`}
-                  requestId={props.pendingUserInput.requestId}
-                  question={question}
-                  questions={props.pendingUserInput.questions}
-                  disabled={responseDisabled}
-                  value={draft?.customAnswer ?? ""}
-                  onChangeText={(value) =>
-                    props.onChangeCustomAnswer(props.pendingUserInput.requestId, question.id, value)
-                  }
-                  onInputFocusChange={props.onInputFocusChange}
-                />
-              ) : null}
+                  </Pressable>
+                );
+              })}
+              <ReviewCommentInput
+                key={`${props.pendingUserInput.requestId}:__review__`}
+                disabled={responseDisabled}
+                value={comment}
+                onChangeText={(value) =>
+                  props.onChangeComment?.(props.pendingUserInput.requestId, value)
+                }
+                onInputFocusChange={props.onInputFocusChange}
+              />
             </View>
-          );
-        })}
+          ) : activeQuestion ? (
+            renderQuestionBlock(activeQuestion, false)
+          ) : null
+        ) : (
+          props.pendingUserInput.questions.map((question) => renderQuestionBlock(question, true))
+        )}
       </ScrollView>
-      <Button
-        label={gt("Submit answers")}
-        fullWidth
-        tone={props.answers ? "primary" : "secondary"}
-        disabled={!props.canOperateThread || responseDisabled || props.answers === null}
-        onPress={() => void props.onSubmit()}
-      />
+      {hasReviewStep ? (
+        <View className="flex-row items-center gap-2">
+          {stepIndex > 0 ? (
+            <Button
+              label={gt("Previous", { $context: "button that goes to the previous question" })}
+              tone="secondary"
+              disabled={responseDisabled}
+              onPress={() =>
+                props.onChangeQuestionIndex?.(props.pendingUserInput.requestId, stepIndex - 1)
+              }
+            />
+          ) : null}
+          <View className="flex-1">
+            {isReviewStep ? (
+              <Button
+                label={gt("Submit", { $context: "verb, submits answers" })}
+                fullWidth
+                tone={canSubmitReview ? "primary" : "secondary"}
+                disabled={!props.canOperateThread || responseDisabled || !canSubmitReview}
+                onPress={() => void props.onSubmit()}
+              />
+            ) : (
+              <Button
+                label={
+                  stepIndex === questionCount - 1
+                    ? gt("Review", { $context: "button that opens the review step" })
+                    : gt("Next", { $context: "button that goes to the next question" })
+                }
+                fullWidth
+                tone="primary"
+                disabled={
+                  responseDisabled ||
+                  (activeQuestion
+                    ? props.drafts[activeQuestion.id]?.attachmentsBlocked === true
+                    : false)
+                }
+                onPress={() =>
+                  props.onChangeQuestionIndex?.(props.pendingUserInput.requestId, stepIndex + 1)
+                }
+              />
+            )}
+          </View>
+        </View>
+      ) : (
+        <Button
+          label={gt("Submit answers")}
+          fullWidth
+          tone={props.answers ? "primary" : "secondary"}
+          disabled={!props.canOperateThread || responseDisabled || props.answers === null}
+          onPress={() => void props.onSubmit()}
+        />
+      )}
       {props.pendingUserInput.dismissible ? (
         <Button
           label={gt("Dismiss without answering")}

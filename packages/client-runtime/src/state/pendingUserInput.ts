@@ -163,22 +163,61 @@ export function togglePendingUserInputOptionSelection(
 /**
  * The answers to submit keyed by question id, or null while a question still needs one.
  * An optional single choice left unselected is skipped: it gets no entry.
+ * With `skipUnanswered`, unanswered questions are omitted unless blocked by pending attachments.
  */
 export function buildPendingUserInputAnswers(
   questions: ReadonlyArray<PendingUserInputQuestion>,
   draftAnswers: Record<string, PendingUserInputDraftAnswer>,
+  options?: { readonly skipUnanswered?: boolean },
 ): Record<string, PendingUserInputAnswer> | null {
+  const skipUnanswered = options?.skipUnanswered === true;
   const entries: Array<[string, PendingUserInputAnswer]> = [];
 
   for (const question of questions) {
     const draft = draftAnswers[question.id];
     const answer = resolvePendingUserInputAnswer(question, draft);
     if (answer === null) {
-      if (question.required === false && !draft?.attachmentsBlocked) continue;
+      if ((skipUnanswered || question.required === false) && !draft?.attachmentsBlocked) continue;
       return null;
+    }
+    if (skipUnanswered) {
+      if (Array.isArray(answer) && answer.length === 0) continue;
+      if (
+        answer === "" &&
+        (draft?.attachmentCount ?? 0) === 0 &&
+        question.initialAnswer === undefined
+      ) {
+        continue;
+      }
     }
     entries.push([question.id, answer]);
   }
 
   return Object.fromEntries(entries);
+}
+
+function displayPendingUserInputOptionLabel(
+  question: PendingUserInputQuestion,
+  value: string,
+): string {
+  const match =
+    question.options.find((option) => option.value === value) ??
+    question.options.find(
+      (option) => option.value === undefined && option.label.trim() === value.trim(),
+    );
+  return match?.label ?? value;
+}
+
+/** Human-readable summary of a resolved answer for a review row, or null when skipped. */
+export function formatPendingUserInputAnswerSummary(
+  question: PendingUserInputQuestion,
+  answer: PendingUserInputAnswer | undefined,
+): string | null {
+  if (answer === undefined) return null;
+  if (typeof answer === "string") {
+    return displayPendingUserInputOptionLabel(question, answer);
+  }
+  return answer.length === 0
+    ? null
+    : answer.map((value) => displayPendingUserInputOptionLabel(question, value)).join(", ");
 }

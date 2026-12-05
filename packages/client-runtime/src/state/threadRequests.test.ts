@@ -134,6 +134,76 @@ describe("declining approvals before sending", () => {
       await sendApprovalFeedback({ ...approval, supportsFeedback: true }, "Safer please.", respond),
     ).toBe(false);
   });
+
+  it("threads supportsFeedback onto live user_input requests only", () => {
+    const pending = derivePendingThreadRequests({
+      runtimeRequests: [
+        {
+          ...projection.runtimeRequests[0]!,
+          id: RuntimeRequestId.make("req-omo-q"),
+          kind: "user_input",
+          responseCapability: {
+            type: "live",
+            providerSessionId: ProviderSessionId.make("omo-session"),
+            supportsFeedback: true,
+          },
+        },
+        {
+          ...projection.runtimeRequests[0]!,
+          id: RuntimeRequestId.make("req-plain-q"),
+          kind: "user_input",
+          responseCapability: {
+            type: "live",
+            providerSessionId: ProviderSessionId.make("other-session"),
+          },
+        },
+      ],
+      turnItems: [
+        {
+          id: TurnItemId.make("item-omo-q"),
+          threadId: v2Projection.thread.id,
+          runId: null,
+          nodeId,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 0,
+          status: "waiting",
+          title: null,
+          startedAt: v2Now,
+          completedAt: null,
+          updatedAt: v2Now,
+          type: "user_input_request",
+          requestId: RuntimeRequestId.make("req-omo-q"),
+          questions: [],
+        },
+        {
+          id: TurnItemId.make("item-plain-q"),
+          threadId: v2Projection.thread.id,
+          runId: null,
+          nodeId,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "waiting",
+          title: null,
+          startedAt: v2Now,
+          completedAt: null,
+          updatedAt: v2Now,
+          type: "user_input_request",
+          requestId: RuntimeRequestId.make("req-plain-q"),
+          questions: [],
+        },
+      ],
+    });
+    expect(pending.userInputs.map((entry) => [entry.requestId, entry.supportsFeedback])).toEqual([
+      [RuntimeRequestId.make("req-omo-q"), true],
+      [RuntimeRequestId.make("req-plain-q"), undefined],
+    ]);
+  });
 });
 
 describe("a push hooks approval", () => {

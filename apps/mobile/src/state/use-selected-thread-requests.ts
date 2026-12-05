@@ -62,6 +62,16 @@ const userInputDraftsByRequestKeyAtom = Atom.make<
   Record<string, Record<string, PendingUserInputDraftAnswer>>
 >({}).pipe(Atom.keepAlive, Atom.withLabel("mobile:user-input-drafts"));
 
+const userInputCommentsByRequestKeyAtom = Atom.make<Record<string, string>>({}).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("mobile:user-input-comments"),
+);
+
+const userInputQuestionIndexByRequestKeyAtom = Atom.make<Record<string, number>>({}).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("mobile:user-input-question-index"),
+);
+
 // Writes start from the suggested answer the user was looking at.
 function seededDraft(
   drafts: Record<string, PendingUserInputDraftAnswer> | undefined,
@@ -123,6 +133,26 @@ function pruneResolvedRequestDrafts(
     pendingRequestIds,
   );
   if (prunedDrafts !== drafts) appAtomRegistry.set(userInputDraftsByRequestKeyAtom, prunedDrafts);
+
+  const comments = appAtomRegistry.get(userInputCommentsByRequestKeyAtom);
+  const prunedComments = pruneResolvedUserInputDrafts(
+    comments,
+    environmentId,
+    threadId,
+    pendingRequestIds,
+  );
+  if (prunedComments !== comments)
+    appAtomRegistry.set(userInputCommentsByRequestKeyAtom, prunedComments);
+
+  const questionIndices = appAtomRegistry.get(userInputQuestionIndexByRequestKeyAtom);
+  const prunedQuestionIndices = pruneResolvedUserInputDrafts(
+    questionIndices,
+    environmentId,
+    threadId,
+    pendingRequestIds,
+  );
+  if (prunedQuestionIndices !== questionIndices)
+    appAtomRegistry.set(userInputQuestionIndexByRequestKeyAtom, prunedQuestionIndices);
 
   const prefix = questionAttachmentDraftPrefix(environmentId, threadId);
   const attachmentDrafts = appAtomRegistry.get(questionAttachmentDraftsAtom(prefix));
@@ -213,6 +243,8 @@ export function useSelectedThreadRequests() {
   const { selectedThread: selectedThreadShell } = useThreadSelection();
   const pendingRequests = useSelectedThreadPendingRequests();
   const userInputDraftsByRequestKey = useAtomValue(userInputDraftsByRequestKeyAtom);
+  const userInputCommentsByRequestKey = useAtomValue(userInputCommentsByRequestKeyAtom);
+  const userInputQuestionIndexByRequestKey = useAtomValue(userInputQuestionIndexByRequestKeyAtom);
   const userInputResponsesInFlight = useRef(new Set<string>());
   const [respondingApprovalId, setRespondingApprovalId] = useState<RuntimeRequestId | null>(null);
   const [respondingUserInputId, setRespondingUserInputId] = useState<RuntimeRequestId | null>(null);
@@ -281,9 +313,60 @@ export function useSelectedThreadRequests() {
           }),
         )
       : {};
+  const activePendingRequestKey =
+    activePendingUserInput && selectedThreadShell
+      ? userInputDraftKey(
+          selectedThreadShell.environmentId,
+          selectedThreadShell.id,
+          activePendingUserInput.requestId,
+        )
+      : "";
+  const activePendingUserInputComment = activePendingRequestKey
+    ? (userInputCommentsByRequestKey[activePendingRequestKey] ?? "")
+    : "";
+  const activePendingUserInputQuestionIndex = activePendingRequestKey
+    ? (userInputQuestionIndexByRequestKey[activePendingRequestKey] ?? 0)
+    : 0;
+  const activePendingUserInputHasReview = activePendingUserInput?.supportsFeedback === true;
   const activePendingUserInputAnswers = activePendingUserInput
-    ? buildPendingUserInputAnswers(activePendingUserInput.questions, activePendingUserInputDrafts)
+    ? buildPendingUserInputAnswers(
+        activePendingUserInput.questions,
+        activePendingUserInputDrafts,
+        activePendingUserInputHasReview ? { skipUnanswered: true } : undefined,
+      )
     : null;
+
+  const onChangeUserInputComment = (requestId: RuntimeRequestId, comment: string) => {
+    if (!selectedThreadShell) {
+      return;
+    }
+    const requestKey = userInputDraftKey(
+      selectedThreadShell.environmentId,
+      selectedThreadShell.id,
+      requestId,
+    );
+    const current = appAtomRegistry.get(userInputCommentsByRequestKeyAtom);
+    appAtomRegistry.set(userInputCommentsByRequestKeyAtom, {
+      ...current,
+      [requestKey]: comment,
+    });
+  };
+
+  const onChangeUserInputQuestionIndex = (requestId: RuntimeRequestId, questionIndex: number) => {
+    if (!selectedThreadShell) {
+      return;
+    }
+    const requestKey = userInputDraftKey(
+      selectedThreadShell.environmentId,
+      selectedThreadShell.id,
+      requestId,
+    );
+    const current = appAtomRegistry.get(userInputQuestionIndexByRequestKeyAtom);
+    appAtomRegistry.set(userInputQuestionIndexByRequestKeyAtom, {
+      ...current,
+      [requestKey]: questionIndex,
+    });
+  };
 
   const onSelectUserInputOption = (
     requestId: RuntimeRequestId,
@@ -355,11 +438,19 @@ export function useSelectedThreadRequests() {
   };
 
   const onSubmitUserInput = async () => {
+    const trimmedComment = activePendingUserInputHasReview
+      ? activePendingUserInputComment.trim()
+      : "";
+    const canSubmit =
+      activePendingUserInputAnswers !== null &&
+      (!activePendingUserInputHasReview ||
+        Object.keys(activePendingUserInputAnswers).length > 0 ||
+        trimmedComment.length > 0);
     if (
       !selectedThreadShell ||
       !activePendingUserInput ||
       activePendingUserInput.responseCapability === "not_resumable" ||
-      !activePendingUserInputAnswers ||
+      !canSubmit ||
       !readEnvironmentScope(selectedThreadShell.environmentId, AuthOrchestrationOperateScope)
     ) {
       return;
@@ -418,6 +509,7 @@ export function useSelectedThreadRequests() {
         threadId: selectedThreadShell.id,
         requestId: activePendingUserInput.requestId,
         answers: activePendingUserInputAnswers,
+        ...(trimmedComment.length > 0 ? { feedback: trimmedComment } : {}),
         ...(attachmentsByQuestionId.size > 0
           ? { attachmentsByQuestionId: Object.fromEntries(attachmentsByQuestionId) }
           : {}),
@@ -428,6 +520,20 @@ export function useSelectedThreadRequests() {
       current === activePendingUserInput.requestId ? null : current,
     );
     if (result._tag === "Success") {
+      if (activePendingRequestKey) {
+        const currentComments = appAtomRegistry.get(userInputCommentsByRequestKeyAtom);
+        if (activePendingRequestKey in currentComments) {
+          const nextComments = { ...currentComments };
+          delete nextComments[activePendingRequestKey];
+          appAtomRegistry.set(userInputCommentsByRequestKeyAtom, nextComments);
+        }
+        const currentIndices = appAtomRegistry.get(userInputQuestionIndexByRequestKeyAtom);
+        if (activePendingRequestKey in currentIndices) {
+          const nextIndices = { ...currentIndices };
+          delete nextIndices[activePendingRequestKey];
+          appAtomRegistry.set(userInputQuestionIndexByRequestKeyAtom, nextIndices);
+        }
+      }
       collectAnsweredRequestDrafts(
         selectedThreadShell.environmentId,
         selectedThreadShell.id,
@@ -473,11 +579,15 @@ export function useSelectedThreadRequests() {
     activePendingUserInput,
     activePendingUserInputDrafts,
     activePendingUserInputAnswers,
+    activePendingUserInputComment,
+    activePendingUserInputQuestionIndex,
     respondingApprovalId,
     respondingUserInputId,
     onRespondToApproval,
     onSelectUserInputOption,
     onChangeUserInputCustomAnswer,
+    onChangeUserInputComment,
+    onChangeUserInputQuestionIndex,
     onSubmitUserInput,
     onDismissUserInput,
   };

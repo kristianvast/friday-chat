@@ -141,6 +141,7 @@ export function useComposerAttachmentIntake(input: {
     if (
       pendingUserInputs.length > 0 &&
       (!supportsQuestionAttachments ||
+        activePendingProgress?.isReviewStep ||
         activePendingProgress?.activeQuestion?.allowCustomAnswer === false ||
         activePendingIsResponding)
     ) {

@@ -419,6 +419,129 @@ it.effect(
     }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect(
+  "delivers feedback on a live user_input request that supports it without creating an approval steer message",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const threadId = ThreadId.make("thread:user-input-feedback");
+      const sessionId = ProviderSessionId.make("session:user-input-feedback");
+      const now = yield* DateTime.now;
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-user-input-feedback"),
+        threadId,
+        projectId: ProjectId.make("project:user-input-feedback"),
+        title: "Question feedback",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* projections.apply({
+        id: EventId.make("session:user-input-feedback"),
+        type: "provider-session.attached",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: sessionId,
+          driver: adapter.driver,
+          providerInstanceId: instanceId,
+          status: "ready",
+          cwd: "/repo",
+          model: modelSelection.model,
+          capabilities: CodexProviderCapabilitiesV2,
+          createdAt: now,
+          updatedAt: now,
+          lastError: null,
+        },
+      });
+      for (const name of ["supported", "unsupported"] as const) {
+        const requestId = RuntimeRequestId.make(name);
+        const nodeId = NodeId.make(`node:${name}`);
+        yield* projections.apply({
+          id: EventId.make(`req:${name}`),
+          type: "runtime-request.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: requestId,
+            nodeId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "user_input",
+            status: "pending",
+            responseCapability: {
+              type: "live",
+              providerSessionId: sessionId,
+              ...(name === "supported" ? { supportsFeedback: true } : {}),
+            },
+            createdAt: now,
+            resolvedAt: null,
+          },
+        });
+      }
+
+      const rejectedUnsupported = yield* orchestrator
+        .dispatch({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("respond:unsupported-q-feedback"),
+          threadId,
+          requestId: RuntimeRequestId.make("unsupported"),
+          answers: {},
+          feedback: "Note",
+        })
+        .pipe(Effect.result);
+      assert.isTrue(Result.isFailure(rejectedUnsupported));
+
+      const rejectedBlank = yield* orchestrator
+        .dispatch({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("respond:blank-q-feedback"),
+          threadId,
+          requestId: RuntimeRequestId.make("supported"),
+          answers: {},
+          feedback: "   ",
+        })
+        .pipe(Effect.result);
+      assert.isTrue(Result.isFailure(rejectedBlank));
+
+      const commandId = CommandId.make("respond:supported-q-feedback");
+      yield* orchestrator.dispatch({
+        type: "runtime-request.respond",
+        commandId,
+        threadId,
+        requestId: RuntimeRequestId.make("supported"),
+        answers: { q1: "Web" },
+        feedback: "Skip the second one.",
+      });
+
+      const projection = yield* projections.getThreadProjection(threadId);
+      assert.equal(
+        projection.runtimeRequests.find((request) => request.id === "supported")?.feedback,
+        "Skip the second one.",
+      );
+      assert.equal(projection.messages.length, 0);
+      assert.deepEqual(
+        (yield* outbox.listByCommandId(commandId)).map((effect) => effect.request),
+        [
+          {
+            type: "runtime-request.respond",
+            providerSessionId: sessionId,
+            requestId: RuntimeRequestId.make("supported"),
+            answers: { q1: "Web" },
+            feedback: "Skip the second one.",
+          },
+        ],
+      );
+    }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("a change to a thread's tool overrides waits for its work and replaces its session", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;

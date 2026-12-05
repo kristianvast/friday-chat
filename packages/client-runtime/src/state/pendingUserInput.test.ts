@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildPendingUserInputAnswers,
+  formatPendingUserInputAnswerSummary,
   isPendingUserInputOptionSelected,
   resolvePendingUserInputAnswer,
   setPendingUserInputCustomAnswer,
@@ -255,6 +256,69 @@ describe("buildPendingUserInputAnswers", () => {
       buildPendingUserInputAnswers([extras, mode], { extras: { attachmentsBlocked: true } }),
     ).toBeNull();
     expect(buildPendingUserInputAnswers([{ ...extras, required: undefined }, mode], {})).toBeNull();
+  });
+
+  it("omits unanswered questions when skipUnanswered is enabled while keeping blocked attachments null", () => {
+    const multiQuestion = {
+      id: "extras",
+      options: [{ label: "Lint" }, { label: "Tests" }],
+      multiSelect: true,
+    };
+    const freeText = {
+      id: "notes",
+      options: [],
+      required: false,
+    };
+
+    expect(
+      buildPendingUserInputAnswers(
+        [singleSelectQuestion, multiQuestion, freeText],
+        {},
+        {
+          skipUnanswered: true,
+        },
+      ),
+    ).toEqual({});
+
+    expect(
+      buildPendingUserInputAnswers(
+        [singleSelectQuestion, multiQuestion, freeText],
+        {
+          scope: { selectedOptionValues: ["Node.js"] },
+          extras: {},
+          notes: { customAnswer: "  " },
+        },
+        { skipUnanswered: true },
+      ),
+    ).toEqual({ scope: "Node.js" });
+
+    expect(
+      buildPendingUserInputAnswers(
+        [singleSelectQuestion, multiQuestion],
+        {
+          scope: { attachmentCount: 1, attachmentsBlocked: true },
+          extras: { selectedOptionValues: ["Lint"] },
+        },
+        { skipUnanswered: true },
+      ),
+    ).toBeNull();
+  });
+});
+
+describe("formatPendingUserInputAnswerSummary", () => {
+  it("formats selected option labels, multi-select lists, custom text, and skipped entries", () => {
+    expect(formatPendingUserInputAnswerSummary(singleSelectQuestion, undefined)).toBeNull();
+    expect(formatPendingUserInputAnswerSummary(singleSelectQuestion, [])).toBeNull();
+    expect(formatPendingUserInputAnswerSummary(nativeChoiceQuestion, " first\t")).toBe("Result");
+    expect(
+      formatPendingUserInputAnswerSummary({ ...singleSelectQuestion, multiSelect: true }, [
+        "Orchestration-first",
+        "Node.js",
+      ]),
+    ).toBe("Orchestration-first, Node.js");
+    expect(formatPendingUserInputAnswerSummary(singleSelectQuestion, "Custom reply")).toBe(
+      "Custom reply",
+    );
   });
 });
 

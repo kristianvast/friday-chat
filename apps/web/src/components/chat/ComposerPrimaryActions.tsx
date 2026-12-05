@@ -33,6 +33,8 @@ import {
 interface PendingActionState {
   questionIndex: number;
   isLastQuestion: boolean;
+  isReviewStep?: boolean;
+  hasReviewStep?: boolean;
   canAdvance: boolean;
   isResponding: boolean;
   isComplete: boolean;
@@ -76,6 +78,8 @@ const formatPendingPrimaryActionLabel = (
   input: {
     compact: boolean;
     isLastQuestion: boolean;
+    isReviewStep?: boolean;
+    hasReviewStep?: boolean;
     isResponding: boolean;
     questionIndex: number;
   },
@@ -83,6 +87,17 @@ const formatPendingPrimaryActionLabel = (
 ) => {
   if (input.isResponding) {
     return resolve(msg("Submitting..."));
+  }
+  if (input.hasReviewStep) {
+    if (input.isReviewStep) {
+      return resolve(msg("Submit", { $context: "verb, submits answers" }));
+    }
+    if (input.isLastQuestion) {
+      return resolve(msg("Review", { $context: "button that opens the review step" }));
+    }
+    return input.compact
+      ? resolve(msg("Next", { $context: "button that goes to the next question" }))
+      : resolve(msg("Next question"));
   }
   if (input.compact) {
     return input.isLastQuestion
@@ -307,6 +322,9 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   );
 
   if (pendingAction) {
+    const isSubmitStep = pendingAction.hasReviewStep
+      ? pendingAction.isReviewStep === true
+      : pendingAction.isLastQuestion;
     return (
       <div className={cn("flex items-center justify-end", compact ? "gap-1.5" : "gap-2")}>
         {pendingAction.questionIndex > 0 ? (
@@ -347,15 +365,19 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
             isSendDisabled ||
             pendingAction.isResponding ||
             (!voiceInputActive &&
-              (pendingAction.isLastQuestion
-                ? !pendingAction.isComplete
-                : !pendingAction.canAdvance))
+              (isSubmitStep ? !pendingAction.isComplete : !pendingAction.canAdvance))
           }
         >
           {formatPendingPrimaryActionLabel(
             {
               compact,
               isLastQuestion: pendingAction.isLastQuestion,
+              ...(pendingAction.isReviewStep !== undefined
+                ? { isReviewStep: pendingAction.isReviewStep }
+                : {}),
+              ...(pendingAction.hasReviewStep !== undefined
+                ? { hasReviewStep: pendingAction.hasReviewStep }
+                : {}),
               isResponding: pendingAction.isResponding,
               questionIndex: pendingAction.questionIndex,
             },

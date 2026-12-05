@@ -51,6 +51,7 @@ import {
 import {
   questionAttachmentDraftId,
   usePendingUserInputAnswers,
+  usePendingUserInputComments,
   usePendingUserInputQuestionIndex,
   useQuestionAttachmentPreparation,
 } from "../../questionAttachments";
@@ -131,6 +132,7 @@ function deriveActivePendingDraft(
   scope: PendingUserInputDraftScope,
   storedPendingAnswerDrafts: Record<string, PendingUserInputDraftAnswer>,
   activePendingQuestionIndex: number,
+  activePendingComment: string,
   questionComposerDrafts: Record<string, ComposerThreadDraftState | undefined>,
   questionUploadsBlocked: Record<string, boolean>,
   questionPreparations: Record<string, number>,
@@ -168,19 +170,26 @@ function deriveActivePendingDraft(
             ];
           }),
         );
+  const hasReviewStep = activePendingUserInput?.supportsFeedback === true;
   const activePendingProgress = activePendingUserInput
     ? derivePendingUserInputProgress(
         activePendingUserInput.questions,
         activePendingDraftAnswers,
         activePendingQuestionIndex,
+        { hasReviewStep, comment: activePendingComment },
       )
     : null;
   const activePendingResolvedAnswers = activePendingUserInput
-    ? buildPendingUserInputAnswers(activePendingUserInput.questions, activePendingDraftAnswers)
+    ? buildPendingUserInputAnswers(
+        activePendingUserInput.questions,
+        activePendingDraftAnswers,
+        hasReviewStep ? { skipUnanswered: true } : undefined,
+      )
     : null;
   return {
     activePendingDraftAnswers,
     activePendingQuestionIndex,
+    activePendingComment,
     activePendingProgress,
     activePendingResolvedAnswers,
   };
@@ -198,6 +207,7 @@ export function usePendingUserInputDraft(scope: PendingUserInputDraftScope) {
   const activePendingQuestionIndex = usePendingUserInputQuestionIndex(
     (state) => state[requestKey] ?? 0,
   );
+  const activePendingComment = usePendingUserInputComments((state) => state[requestKey] ?? "");
   const questionComposerDrafts = useComposerDraftStore(
     useShallow(selectQuestionComposerDrafts(keys)),
   );
@@ -211,6 +221,7 @@ export function usePendingUserInputDraft(scope: PendingUserInputDraftScope) {
     scope,
     storedPendingAnswerDrafts,
     activePendingQuestionIndex,
+    activePendingComment,
     questionComposerDrafts,
     questionUploadsBlocked,
     questionPreparations,
@@ -227,6 +238,7 @@ function readPendingUserInputDraft(scope: PendingUserInputDraftScope) {
     scope,
     usePendingUserInputAnswers.getState()[requestKey] ?? EMPTY_PENDING_USER_INPUT_ANSWERS,
     usePendingUserInputQuestionIndex.getState()[requestKey] ?? 0,
+    usePendingUserInputComments.getState()[requestKey] ?? "",
     questionComposerDrafts,
     selectQuestionUploadsBlocked(
       keys,
@@ -319,6 +331,7 @@ export function usePendingThreadRequests(input: {
   >([]);
   const setPendingUserInputAnswersByRequestId = usePendingUserInputAnswers.setState;
   const setPendingUserInputQuestionIndexByRequestId = usePendingUserInputQuestionIndex.setState;
+  const setPendingUserInputCommentsByRequestId = usePendingUserInputComments.setState;
   const pendingRequests =
     serverProjection !== null && serverProjection.thread.id === activeThreadId
       ? derivePendingThreadRequests(serverProjection)
@@ -391,6 +404,7 @@ export function usePendingThreadRequests(input: {
   const onRespondToUserInput = async (
     requestId: RuntimeRequestId,
     answers: Record<string, unknown>,
+    feedback?: string,
   ) => {
     if (!activeThreadId || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
       return;
@@ -401,6 +415,7 @@ export function usePendingThreadRequests(input: {
     userInputResponsesInFlight.current.add(responseKey);
     const answerDraftKey = userInputDraftKey(environmentId, activeThreadId, requestId);
     const answerDraftBeforePreparation = usePendingUserInputAnswers.getState()[answerDraftKey];
+    const commentBeforePreparation = usePendingUserInputComments.getState()[answerDraftKey];
     setRespondingUserInputRequestIds((existing) =>
       existing.includes(requestId) ? existing : [...existing, requestId],
     );
@@ -458,6 +473,7 @@ export function usePendingThreadRequests(input: {
       }
       if (
         usePendingUserInputAnswers.getState()[answerDraftKey] !== answerDraftBeforePreparation ||
+        usePendingUserInputComments.getState()[answerDraftKey] !== commentBeforePreparation ||
         questionDrafts.some(
           ({ target, draft }) =>
             (useQuestionAttachmentPreparation.getState().counts[target] ?? 0) > 0 ||
@@ -479,12 +495,20 @@ export function usePendingThreadRequests(input: {
           threadId: activeThreadId,
           requestId,
           answers: providerAnswers,
+          ...(feedback === undefined ? {} : { feedback }),
           ...(attachmentsByQuestionId.size > 0
             ? { attachmentsByQuestionId: Object.fromEntries(attachmentsByQuestionId) }
             : {}),
         },
       });
-      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      if (result._tag === "Success") {
+        setPendingUserInputCommentsByRequestId((existing) => {
+          if (!(answerDraftKey in existing)) return existing;
+          const next = { ...existing };
+          delete next[answerDraftKey];
+          return next;
+        }, true);
+      } else if (!isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
         setThreadError(
           activeThreadId,
@@ -635,16 +659,43 @@ export function usePendingThreadRequests(input: {
     setPendingUserInputAnswersByRequestId,
   });
 
+  const onChangeActivePendingUserInputComment = useStableCallback((value: string) => {
+    if (!activePendingUserInput?.supportsFeedback) {
+      return;
+    }
+    writePrompt(value);
+    setPendingUserInputCommentsByRequestId((existing) => ({
+      ...existing,
+      [activePendingRequestKey]: value,
+    }));
+  });
+
+  const onSelectActivePendingUserInputQuestion = useStableCallback((questionIndex: number) => {
+    setActivePendingUserInputQuestionIndex(questionIndex);
+  });
+
   const onAdvanceActivePendingUserInput = () => {
     if (!activePendingUserInput || activePendingUserInput.responseCapability === "not_resumable") {
       return;
     }
-    const { activePendingProgress, activePendingResolvedAnswers } =
+    const { activePendingProgress, activePendingResolvedAnswers, activePendingComment } =
       readPendingUserInputDraft(draftScope);
     if (!activePendingProgress) return;
-    if (activePendingProgress.isLastQuestion) {
-      if (activePendingResolvedAnswers) {
-        void onRespondToUserInput(activePendingUserInput.requestId, activePendingResolvedAnswers);
+    const isSubmitStep = activePendingProgress.hasReviewStep
+      ? activePendingProgress.isReviewStep
+      : activePendingProgress.isLastQuestion;
+    if (isSubmitStep) {
+      if (activePendingProgress.isComplete && activePendingResolvedAnswers) {
+        const trimmedComment = activePendingComment.trim();
+        const feedback =
+          activePendingProgress.hasReviewStep && trimmedComment.length > 0
+            ? trimmedComment
+            : undefined;
+        void onRespondToUserInput(
+          activePendingUserInput.requestId,
+          activePendingResolvedAnswers,
+          feedback,
+        );
       }
       return;
     }
@@ -675,6 +726,8 @@ export function usePendingThreadRequests(input: {
     onDismissUserInput: onDismissUserInputStable,
     onSelectActivePendingUserInputOption: onSelectActivePendingUserInputOptionStable,
     onChangeActivePendingUserInputCustomAnswer,
+    onChangeActivePendingUserInputComment,
+    onSelectActivePendingUserInputQuestion,
     onAdvanceActivePendingUserInput,
     onAdvanceActivePendingUserInputStable,
     onPreviousActivePendingUserInputQuestion: onPreviousActivePendingUserInputQuestionStable,

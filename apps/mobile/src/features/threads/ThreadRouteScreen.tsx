@@ -1334,6 +1334,8 @@ function ThreadRouteContent(
         activePendingUserInput={requests.activePendingUserInput}
         activePendingUserInputDrafts={requests.activePendingUserInputDrafts}
         activePendingUserInputAnswers={requests.activePendingUserInputAnswers}
+        activePendingUserInputComment={requests.activePendingUserInputComment}
+        activePendingUserInputQuestionIndex={requests.activePendingUserInputQuestionIndex}
         respondingUserInputId={requests.respondingUserInputId}
         connectionStateLabel={routeConnectionState}
         historyControls={historyControls}
@@ -1376,6 +1378,8 @@ function ThreadRouteContent(
         onRespondToApproval={requests.onRespondToApproval}
         onSelectUserInputOption={requests.onSelectUserInputOption}
         onChangeUserInputCustomAnswer={requests.onChangeUserInputCustomAnswer}
+        onChangeUserInputComment={requests.onChangeUserInputComment}
+        onChangeUserInputQuestionIndex={requests.onChangeUserInputQuestionIndex}
         onSubmitUserInput={requests.onSubmitUserInput}
         onDismissUserInput={requests.onDismissUserInput}
       />

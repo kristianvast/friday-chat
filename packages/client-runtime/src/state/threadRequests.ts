@@ -344,6 +344,7 @@ export interface ThreadPendingUserInput {
   readonly responseCapability: OrchestrationV2RuntimeRequest["responseCapability"]["type"];
   readonly responseMode?: "message";
   readonly dismissible: boolean;
+  readonly supportsFeedback?: boolean;
 }
 
 export interface PendingThreadRequests {
@@ -517,6 +518,10 @@ export function derivePendingThreadRequests(
         dismissible: item.responseMode === "message" || responseCapability === "message",
         ...(item.responseMode === "message" || responseCapability === "message"
           ? { responseMode: "message" as const }
+          : {}),
+        ...(request.responseCapability.type === "live" &&
+        request.responseCapability.supportsFeedback
+          ? { supportsFeedback: true }
           : {}),
       });
       continue;

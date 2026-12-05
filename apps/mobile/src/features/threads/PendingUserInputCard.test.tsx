@@ -35,9 +35,23 @@ vi.mock("react-native-reanimated", () => {
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: Children) => <span>{children}</span>,
+  AppTextInput: (props: { placeholder?: string; onChangeText?: (value: string) => void }) => (
+    <input
+      aria-label={props.placeholder}
+      placeholder={props.placeholder}
+      onChange={(event) => props.onChangeText?.(event.target.value)}
+    />
+  ),
 }));
 vi.mock("../../components/ui/ControlPill", () => ({ ControlPill: () => null }));
-vi.mock("../../components/ui/Button", () => ({ Button: () => null }));
+vi.mock("./AgentEyes", () => ({ AgentEyes: () => null }));
+vi.mock("../../components/ui/Button", () => ({
+  Button: (props: { label: string; disabled?: boolean; onPress: () => void }) => (
+    <button type="button" disabled={props.disabled} onClick={props.onPress}>
+      {props.label}
+    </button>
+  ),
+}));
 vi.mock("./QuestionAttachments", () => ({ QuestionAttachments: () => null }));
 vi.mock("../files/FileMarkdownPreview", () => ({
   useMarkdownPreviewStyles: () => ({ nativeTextStyle: {} }),
@@ -139,4 +153,94 @@ it("opens a workspace file link in a question in the thread's file viewer", asyn
       { environmentId: "env-1", threadId: "thread-1", path: ["docs", "probe.md"], line: "12" },
     ],
   ]);
+});
+
+it("renders the review step with skipped rows, jump-back, comment input, and submit gating", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const onChangeQuestionIndex = vi.fn();
+  const onChangeComment = vi.fn();
+  const onSubmit = vi.fn(async () => {});
+  const pendingUserInput = {
+    requestId: "request-review" as RuntimeRequestId,
+    responseCapability: "live",
+    supportsFeedback: true,
+    questions: [
+      {
+        id: "q1",
+        header: "Target",
+        question: "Which surface?",
+        options: [{ label: "Web", description: "Web" }],
+        multiSelect: false,
+      },
+      {
+        id: "q2",
+        header: "Style",
+        question: "Preferred style?",
+        options: [{ label: "Compact", description: "Compact" }],
+        multiSelect: false,
+      },
+    ],
+  } as unknown as PendingUserInput;
+
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const renderCard = (overrides?: {
+    answers?: Record<string, string | ReadonlyArray<string>> | null;
+    comment?: string;
+  }) => {
+    act(() =>
+      root.render(
+        <PendingUserInputCard
+          environmentId={"env-1" as EnvironmentId}
+          threadId={"thread-1" as ThreadId}
+          workspaceRoot="/repo"
+          canOperateThread
+          pendingUserInput={pendingUserInput}
+          maxHeight={{ value: 600 } as never}
+          cardProgress={{ value: 1, set: () => {} } as never}
+          cardCoverage={{ value: 0, set: () => {} } as never}
+          collapsed={false}
+          onToggleCollapsed={() => {}}
+          drafts={{ q1: { selectedOptionValues: ["Web"] } }}
+          answers={overrides?.answers ?? { q1: "Web" }}
+          comment={overrides?.comment ?? ""}
+          questionIndex={2}
+          respondingUserInputId={null}
+          onSelectOption={() => {}}
+          onChangeCustomAnswer={() => {}}
+          onChangeComment={onChangeComment}
+          onChangeQuestionIndex={onChangeQuestionIndex}
+          onSubmit={onSubmit}
+          onDismiss={async () => {}}
+        />,
+      ),
+    );
+  };
+
+  renderCard();
+  expect(container.textContent).toContain("Review");
+  expect(container.textContent).toContain("Target");
+  expect(container.textContent).toContain("Web");
+  expect(container.textContent).toContain("Style");
+  expect(container.textContent).toContain("Skipped");
+
+  const submitButton = () =>
+    [...container.querySelectorAll("button")].find((button) => button.textContent === "Submit")!;
+  expect(submitButton().disabled).toBe(false);
+
+  const styleRow = [...container.querySelectorAll("div")].find(
+    (div) => div.textContent === "StyleSkipped",
+  );
+  await act(async () => styleRow?.click());
+  expect(onChangeQuestionIndex).toHaveBeenCalledWith("request-review", 1);
+
+  renderCard({ answers: {}, comment: "" });
+  expect(submitButton().disabled).toBe(true);
+
+  renderCard({ answers: {}, comment: "Just a comment" });
+  expect(submitButton().disabled).toBe(false);
+  await act(async () => submitButton().click());
+  expect(onSubmit).toHaveBeenCalledTimes(1);
+
+  act(() => root.unmount());
 });

@@ -281,6 +281,8 @@ export interface ThreadDetailScreenProps {
   readonly activePendingUserInput: PendingUserInput | null;
   readonly activePendingUserInputDrafts: Record<string, PendingUserInputDraftAnswer>;
   readonly activePendingUserInputAnswers: Record<string, string | ReadonlyArray<string>> | null;
+  readonly activePendingUserInputComment?: string;
+  readonly activePendingUserInputQuestionIndex?: number;
   readonly respondingUserInputId: RuntimeRequestId | null;
   readonly connectionStateLabel: EnvironmentConnectionPhase;
   readonly historyControls?: ThreadFeedHistoryControls;
@@ -336,6 +338,11 @@ export interface ThreadDetailScreenProps {
     requestId: RuntimeRequestId,
     questionId: string,
     customAnswer: string,
+  ) => void;
+  readonly onChangeUserInputComment?: (requestId: RuntimeRequestId, comment: string) => void;
+  readonly onChangeUserInputQuestionIndex?: (
+    requestId: RuntimeRequestId,
+    questionIndex: number,
   ) => void;
   readonly onSubmitUserInput: () => Promise<unknown>;
   readonly onDismissUserInput: () => Promise<unknown>;
@@ -1914,9 +1921,13 @@ function ThreadDetailBody(
                             onInputFocusChange={handleOwnedInputFocusChange}
                             drafts={props.activePendingUserInputDrafts}
                             answers={props.activePendingUserInputAnswers}
+                            comment={props.activePendingUserInputComment}
+                            questionIndex={props.activePendingUserInputQuestionIndex}
                             respondingUserInputId={props.respondingUserInputId}
                             onSelectOption={props.onSelectUserInputOption}
                             onChangeCustomAnswer={props.onChangeUserInputCustomAnswer}
+                            onChangeComment={props.onChangeUserInputComment}
+                            onChangeQuestionIndex={props.onChangeUserInputQuestionIndex}
                             onSubmit={props.onSubmitUserInput}
                             onDismiss={props.onDismissUserInput}
                           />

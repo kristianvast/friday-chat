@@ -1,6 +1,7 @@
 import {
   EnvironmentId,
   NodeId,
+  ProviderSessionId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
@@ -38,7 +39,11 @@ const prompt = {
   })),
 };
 
-function questionProjection(threadId: ThreadId, requestIds = ["first", "second"]) {
+function questionProjection(
+  threadId: ThreadId,
+  requestIds = ["first", "second"],
+  options?: { readonly supportsFeedback?: boolean },
+) {
   const projection = makeThreadProjectionFixture();
   return {
     ...projection,
@@ -50,7 +55,13 @@ function questionProjection(threadId: ThreadId, requestIds = ["first", "second"]
       nativeRequestRef: null,
       kind: "user_input" as const,
       status: "pending" as const,
-      responseCapability: { type: "message" as const },
+      responseCapability: options?.supportsFeedback
+        ? {
+            type: "live" as const,
+            providerSessionId: ProviderSessionId.make("omo-session"),
+            supportsFeedback: true,
+          }
+        : { type: "message" as const },
       createdAt: projection.updatedAt,
       resolvedAt: null,
     })),
@@ -298,4 +309,53 @@ it("isolates drafts by environment, thread and request and discards only resolve
       index === 0 ? undefined : `Answer ${index}`,
     );
   }
+});
+
+it("advances unanswered supportsFeedback questions to a review step and retains the comment draft across navigation", async () => {
+  const environmentId = EnvironmentId.make("review-step-environment");
+  const projection = questionProjection(threadRef.threadId, ["review-q"], {
+    supportsFeedback: true,
+  });
+  await using _screen = await render(
+    <PendingRequestsProbe environmentId={environmentId} projection={projection} />,
+  );
+
+  expect(requests.activePendingProgress).toMatchObject({
+    questionIndex: 0,
+    hasReviewStep: true,
+    isReviewStep: false,
+    canAdvance: true,
+  });
+
+  // Skip question 0, answer question 1, skip question 2 -> lands on Review (index 3).
+  await act(() => requests.onAdvanceActivePendingUserInput());
+  expect(requests.activePendingQuestionIndex).toBe(1);
+  await act(() => requests.onSelectActivePendingUserInputOption("question-1", "Incremental"));
+  await act(() => requests.onAdvanceActivePendingUserInput());
+  expect(requests.activePendingQuestionIndex).toBe(2);
+  await act(() => requests.onAdvanceActivePendingUserInput());
+
+  expect(requests.activePendingProgress).toMatchObject({
+    questionIndex: 3,
+    isReviewStep: true,
+    activeQuestion: null,
+    answeredQuestionCount: 1,
+    isComplete: true,
+  });
+  expect(requests.activePendingResolvedAnswers).toEqual({ "question-1": "Incremental" });
+
+  await act(() => requests.onChangeActivePendingUserInputComment("Ship incrementally."));
+  expect(requests.activePendingProgress?.customAnswer).toBe("Ship incrementally.");
+
+  // Jump back to question 0, then return to Review; comment survives.
+  await act(() => requests.onSelectActivePendingUserInputQuestion(0));
+  expect(requests.activePendingQuestionIndex).toBe(0);
+  expect(requests.activePendingProgress?.isReviewStep).toBe(false);
+  await act(() => requests.onSelectActivePendingUserInputQuestion(3));
+  expect(requests.activePendingProgress?.isReviewStep).toBe(true);
+  expect(requests.activePendingProgress?.customAnswer).toBe("Ship incrementally.");
+
+  // Previous on Review goes back to the last question.
+  await act(() => requests.onPreviousActivePendingUserInputQuestion());
+  expect(requests.activePendingQuestionIndex).toBe(2);
 });

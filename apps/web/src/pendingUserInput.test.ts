@@ -193,6 +193,82 @@ describe("pending user input question progress", () => {
       ),
     ).toMatchObject({ canAdvance: true, isComplete: true });
   });
+
+  it("supports a review step after the last question with skip and optional comment", () => {
+    expect(derivePendingUserInputProgress(questions, {}, 0, { hasReviewStep: true })).toMatchObject(
+      {
+        questionIndex: 0,
+        activeQuestion: questions[0],
+        isLastQuestion: false,
+        isReviewStep: false,
+        hasReviewStep: true,
+        canAdvance: true,
+        isComplete: false,
+      },
+    );
+
+    expect(derivePendingUserInputProgress(questions, {}, 1, { hasReviewStep: true })).toMatchObject(
+      {
+        questionIndex: 1,
+        activeQuestion: questions[1],
+        isLastQuestion: true,
+        isReviewStep: false,
+        canAdvance: true,
+        isComplete: false,
+      },
+    );
+
+    expect(
+      derivePendingUserInputProgress(questions, {}, 2, { hasReviewStep: true, comment: "   " }),
+    ).toMatchObject({
+      questionIndex: 2,
+      activeQuestion: null,
+      isLastQuestion: false,
+      isReviewStep: true,
+      canAdvance: false,
+      isComplete: false,
+      customAnswer: "   ",
+    });
+
+    expect(
+      derivePendingUserInputProgress(questions, {}, 2, {
+        hasReviewStep: true,
+        comment: "Use another approach",
+      }),
+    ).toMatchObject({
+      questionIndex: 2,
+      activeQuestion: null,
+      isReviewStep: true,
+      isComplete: true,
+      customAnswer: "Use another approach",
+    });
+
+    expect(
+      derivePendingUserInputProgress(
+        questions,
+        { scope: { selectedOptionValues: ["Orchestration-first"] } },
+        2,
+        { hasReviewStep: true },
+      ),
+    ).toMatchObject({
+      questionIndex: 2,
+      isReviewStep: true,
+      answeredQuestionCount: 1,
+      isComplete: true,
+    });
+
+    expect(
+      derivePendingUserInputProgress(
+        questions,
+        { scope: { attachmentCount: 1, attachmentsBlocked: true } },
+        0,
+        { hasReviewStep: true, comment: "Still blocked" },
+      ),
+    ).toMatchObject({
+      canAdvance: false,
+      isComplete: false,
+    });
+  });
 });
 
 describe("carryDisplacedCustomAnswerIntoPrompt", () => {
