@@ -93,6 +93,21 @@ describe("omo tool output", () => {
   it("stores text-only output as text", () => {
     expect(toolOutput([{ type: "text", text: "hello" }]).at(-1)).toBe("hello");
   });
+
+  it("titles a tool row with the summary the agent wrote, else the tool name", () => {
+    const published: Adapter.ProviderAdapterV2Event[] = [];
+    const active = activeTurn(input, turn, (e) => published.push(e), noDialogs);
+    const args = { code: "1", summary: "Reading the config" };
+    active.handle({ type: "tool_execution_start", toolCallId: "t1", toolName: "eval", args });
+    active.handle({ type: "tool_execution_start", toolCallId: "t2", toolName: "lsp", args: {} });
+    expect(
+      published.flatMap((e) =>
+        e.type === "turn_item.updated" && e.turnItem.type === "dynamic_tool"
+          ? [e.turnItem.title]
+          : [],
+      ),
+    ).toEqual(["Reading the config", "lsp"]);
+  });
 });
 
 describe("omo wakes during a turn", () => {

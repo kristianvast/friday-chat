@@ -175,7 +175,7 @@ export function nativeActivity(ctx: TurnContext) {
           : undefined;
       const fields = {
         ...b,
-        title: name,
+        title: string(input.summary) ?? string(input.description) ?? name,
         status: completed
           ? e.isError
             ? ("failed" as const)
