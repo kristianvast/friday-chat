@@ -39,6 +39,11 @@ const CASUAL_SYSTEM_PROMPT = `You are Friday in Casual mode: a plain coding agen
 Answer directly and keep it short. Use your tools when they help; read a file before you change it. Big, long-running work belongs in Complex.
 `;
 
+const COMPLEX_CONTEXT = `Before editing, align with the user through the question tool: read the full context first, then ask what still decides the work.
+
+When the user asks something, in a question's free-text answer or in a prompt, answer it in plain text first, then ask the next question.
+`;
+
 const exists = (path: string) => NodeFS.lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 
 function writeOnce(path: string, content: string) {
@@ -96,5 +101,6 @@ export function ensureAgentFolders(homeDir = NodeOS.homedir()): void {
   writeOnce(NodePath.join(casual, "SYSTEM.md"), CASUAL_SYSTEM_PROMPT);
   const mcpServers = exists(FRIDAY_APP) ? { friday: { command: FRIDAY_APP, args: ["--mcp"] } } : {};
   writeOnce(NodePath.join(casual, "mcp.json"), `${JSON.stringify({ mcpServers }, null, 2)}\n`);
+  if (exists(shared)) writeOnce(NodePath.join(shared, "AGENTS.md"), COMPLEX_CONTEXT);
   linkOnce(shared, NodePath.join(agents, "complex"));
 }
