@@ -39,15 +39,33 @@ const CASUAL_SYSTEM_PROMPT = `You are Friday in Casual mode: a plain coding agen
 Answer directly and keep it short. Use your tools when they help; read a file before you change it. Big, long-running work belongs in Complex.
 `;
 
-const COMPLEX_CONTEXT = `Before editing, align with the user through the question tool: read the full context first, then ask what still decides the work.
+const COMPLEX_START = "<!-- friday -->";
+const COMPLEX_END = "<!-- /friday -->";
+const COMPLEX_RULES = `${COMPLEX_START}
+Before editing, look through the relevant code and files first, then use the question tool to ask about the choices that are still open.
 
-When the user asks something, in a question's free-text answer or in a prompt, answer it in plain text first, then ask the next question.
-`;
+When the user asks something, in a question's free-text answer or in a prompt, answer it at the top of your next question in the question tool, so the answer shows on the card. If no question is left, answer in plain text.
+${COMPLEX_END}`;
 
 const exists = (path: string) => NodeFS.lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 
 function writeOnce(path: string, content: string) {
   if (!exists(path)) NodeFS.writeFileSync(path, content, "utf8");
+}
+
+export function ensureComplexRules(homeDir = NodeOS.homedir()): void {
+  const shared = NodePath.join(homeDir, ".omo", "agent");
+  if (!exists(shared)) return;
+  const path = NodePath.join(shared, "AGENTS.md");
+  const current = exists(path) ? NodeFS.readFileSync(path, "utf8") : "";
+  const start = current.indexOf(COMPLEX_START);
+  const end = start < 0 ? -1 : current.indexOf(COMPLEX_END, start);
+  const lead = current.trimEnd();
+  const next =
+    end < 0
+      ? `${lead ? `${lead}\n\n` : ""}${COMPLEX_RULES}\n`
+      : current.slice(0, start) + COMPLEX_RULES + current.slice(end + COMPLEX_END.length);
+  if (next !== current) NodeFS.writeFileSync(path, next, "utf8");
 }
 
 function linkOnce(target: string, path: string) {
@@ -101,6 +119,6 @@ export function ensureAgentFolders(homeDir = NodeOS.homedir()): void {
   writeOnce(NodePath.join(casual, "SYSTEM.md"), CASUAL_SYSTEM_PROMPT);
   const mcpServers = exists(FRIDAY_APP) ? { friday: { command: FRIDAY_APP, args: ["--mcp"] } } : {};
   writeOnce(NodePath.join(casual, "mcp.json"), `${JSON.stringify({ mcpServers }, null, 2)}\n`);
-  if (exists(shared)) writeOnce(NodePath.join(shared, "AGENTS.md"), COMPLEX_CONTEXT);
+  ensureComplexRules(homeDir);
   linkOnce(shared, NodePath.join(agents, "complex"));
 }

@@ -4,7 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
 
-import { ensureAgentFolders, mirrorProjectFolder } from "./agentFolders.ts";
+import { ensureAgentFolders, ensureComplexRules, mirrorProjectFolder } from "./agentFolders.ts";
 import { plainEngineArgs, withOmoAgentDirectory } from "./binary.ts";
 
 it("links a project's .friday and .omo to whichever exists and leaves a bare project alone", async () => {
@@ -40,10 +40,10 @@ it("gives Casual its own folder on OmO's sign-ins and leaves the user's files al
     );
 
     ensureAgentFolders(homeDir);
-    expect(await NodeFSP.readFile(NodePath.join(shared, "AGENTS.md"), "utf8")).toContain(
-      "question tool",
+    expect(await NodeFSP.readFile(NodePath.join(shared, "AGENTS.md"), "utf8")).toMatch(
+      /^<!-- friday -->[^]*<!-- \/friday -->\n$/,
     );
-    await NodeFSP.writeFile(NodePath.join(shared, "AGENTS.md"), "mine");
+    await NodeFSP.writeFile(NodePath.join(shared, "AGENTS.md"), "mine\n");
     await NodeFSP.writeFile(NodePath.join(casual, "SYSTEM.md"), "mine");
     await NodeFSP.writeFile(NodePath.join(casual, "extensions", "ask.ts"), "");
     ensureAgentFolders(homeDir);
@@ -61,7 +61,10 @@ it("gives Casual its own folder on OmO's sign-ins and leaves the user's files al
     );
     expect(await NodeFSP.readdir(casual)).not.toContain("models.json");
     expect(await NodeFSP.readFile(NodePath.join(casual, "SYSTEM.md"), "utf8")).toBe("mine");
-    expect(await NodeFSP.readFile(NodePath.join(shared, "AGENTS.md"), "utf8")).toBe("mine");
+    ensureComplexRules(homeDir);
+    const agents = await NodeFSP.readFile(NodePath.join(shared, "AGENTS.md"), "utf8");
+    expect(agents.startsWith("mine\n\n<!-- friday -->")).toBe(true);
+    expect(agents.split("<!-- friday -->")).toHaveLength(2);
     const settings = JSON.parse(
       await NodeFSP.readFile(NodePath.join(casual, "settings.json"), "utf8"),
     );

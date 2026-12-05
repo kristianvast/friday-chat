@@ -24,7 +24,7 @@ import {
   omoEngineSyncCommand,
   withOmoAgentDirectory,
 } from "../binary.ts";
-import { CASUAL_AGENT_FOLDER, ensureAgentFolders } from "../agentFolders.ts";
+import { CASUAL_AGENT_FOLDER, ensureAgentFolders, ensureComplexRules } from "../agentFolders.ts";
 import { discoverOmo, discoverOmoCommandsForCwd } from "./status.ts";
 import { runtimeModes } from "./launch.ts";
 import { makeTextGeneration } from "./textGeneration.ts";
@@ -55,6 +55,7 @@ export const OmoDriver: ProviderDriver<OmoSettings, OmoDriverEnv, Path.Path> = {
       config,
     );
     if (enabled && config.agentFolder === CASUAL_AGENT_FOLDER) ensureAgentFolders();
+    else if (enabled) ensureComplexRules();
     const binary = () => omoBinary(config, env);
     const fail = (cause: unknown) =>
       new ProviderDriverError({
