@@ -61,6 +61,8 @@ import { workspacePreparationRetryRunIds } from "@t3tools/client-runtime/state/t
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { toolActivityFaviconUrl } from "@t3tools/shared/favicon";
+import { agentEyesAction } from "@t3tools/shared/agentEyes";
+import { AgentEyes } from "./AgentEyes";
 import { useMarkdownCodeHighlight } from "./markdownCodeHighlightState";
 import { highlightCommand, type HighlightedLines, withTokenStarts } from "../../lib/highlights";
 import {
@@ -146,9 +148,7 @@ function WorkLogIcon(props: {
 }) {
   const colorClassName = props.highlighted ? "accent-foreground" : props.colorClassName;
   if (props.icon === "t3-code") {
-    return (
-      <FridayMark size={14} />
-    );
+    return <FridayMark size={14} />;
   }
   if (props.icon === "computer") {
     return (
@@ -286,6 +286,11 @@ export function ShimmeringWorkContent(props: {
 }) {
   const [availableWidth, setAvailableWidth] = useState(0);
   const [textWidth, setTextWidth] = useState(0);
+  const iconNode = props.iconNode ?? (
+    <AgentEyes
+      action={agentEyesAction(typeof props.icon === "string" ? props.icon : props.icon.ios)}
+    />
+  );
   const appIsActive = useAppActive();
   const reducedMotion = useReduceMotionEnabled();
   const screenIsFocused = useIsFocused();
@@ -329,7 +334,7 @@ export function ShimmeringWorkContent(props: {
         environmentId={props.environmentId}
         highlighted={false}
         icon={props.icon}
-        iconNode={props.iconNode}
+        iconNode={iconNode}
         iconSubtleColor={props.iconSubtleColor}
         label={props.label}
         showIcon={props.showIcon}
@@ -381,7 +386,7 @@ export function ShimmeringWorkContent(props: {
                 environmentId={props.environmentId}
                 highlighted
                 icon={props.icon}
-                iconNode={props.iconNode}
+                iconNode={iconNode}
                 iconSubtleColor={props.iconSubtleColor}
                 label={props.label}
                 showIcon={props.showIcon}

@@ -24,6 +24,7 @@ import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { AgentEyes } from "./AgentEyes";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
@@ -183,8 +184,13 @@ export function AssistantMetaTimelineRow({
 }: {
   row: Extract<TimelineRow, { kind: "assistant-meta" }>;
 }) {
+  const { isWorking, latestRunId } = use(TimelineRowActivityCtx);
+  const resting = !isWorking && row.message.runId !== null && row.message.runId === latestRunId;
   return (
-    <div className="px-1">
+    <div className="flex items-center gap-2 px-1">
+      {resting ? (
+        <AgentEyes action="resting" className="mt-0.5 size-4 shrink-0 text-icon-muted" />
+      ) : null}
       <AssistantMessageMeta
         className="mt-0.5"
         projectedItem={row.projectedItem}

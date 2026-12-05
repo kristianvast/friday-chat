@@ -14,6 +14,7 @@ import { cn } from "~/lib/utils";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { isInSideChatPane } from "~/lib/sideChatPane";
 import { ComposerBanner } from "./ComposerBanner";
+import { AgentEyes } from "./AgentEyes";
 import ChatMarkdown from "../ChatMarkdown";
 
 interface PendingUserInputPanelProps {
@@ -213,6 +214,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         className="px-4 py-1.5"
       >
         <ComposerBanner.Content>
+          <AgentEyes action="watching" className="size-4 shrink-0 text-muted-foreground" />
           <span
             className={cn(
               "min-w-0 text-muted-foreground",

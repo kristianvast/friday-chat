@@ -180,6 +180,10 @@
       "types": "./src/toolActivity.ts",
       "import": "./src/toolActivity.ts"
     },
+    "./agentEyes": {
+      "types": "./src/agentEyes.ts",
+      "import": "./src/agentEyes.ts"
+    },
     "./terminalOutput": {
       "types": "./src/terminalOutput.ts",
       "import": "./src/terminalOutput.ts"

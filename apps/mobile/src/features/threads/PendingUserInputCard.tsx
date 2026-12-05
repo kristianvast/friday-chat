@@ -19,6 +19,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
+import { AgentEyes } from "./AgentEyes";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { cn } from "../../lib/cn";
@@ -120,6 +121,8 @@ function QuestionText(props: {
     />
   );
 }
+
+const LOOK_AT_OPTIONS = { x: 0, y: 0.7 };
 
 export function PendingUserInputCard(props: PendingUserInputCardProps) {
   const gt = useGT();
@@ -287,12 +290,15 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
           const draft = props.drafts[question.id];
           return (
             <View key={question.id} className="gap-2 pt-1">
-              <Text
-                className="font-t3-bold text-xs uppercase tracking-[1px] text-foreground-muted"
-                style={proseDirectionStyle(question.header, setDirection)}
-              >
-                {question.header}
-              </Text>
+              <View className="flex-row items-center gap-1.5">
+                <AgentEyes action="watching" look={LOOK_AT_OPTIONS} />
+                <Text
+                  className="shrink font-t3-bold text-xs uppercase tracking-[1px] text-foreground-muted"
+                  style={proseDirectionStyle(question.header, setDirection)}
+                >
+                  {question.header}
+                </Text>
+              </View>
               <QuestionText
                 markdown={question.question}
                 environmentId={props.environmentId}

@@ -42,6 +42,8 @@ import {
   type TimelineRow,
 } from "./timelineRowContext";
 import { ProviderStartingIcon } from "./ProviderStartingIcon";
+import { AgentEyes } from "./AgentEyes";
+import { agentEyesAction, type AgentEyesAction } from "@t3tools/shared/agentEyes";
 import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts";
 import {
   failedToolIconClassName,
@@ -502,6 +504,7 @@ function LiveActivityRow({
 }) {
   const animated = active && !failed;
   const showShimmer = animated && shimmer;
+  const eyes = animated && iconName ? agentEyesAction(iconName) : undefined;
   return (
     <div
       ref={animated ? observeVisibleAnimation : undefined}
@@ -512,6 +515,7 @@ function LiveActivityRow({
         iconName={iconName}
         iconNode={iconNode}
         toolIcon={toolIcon}
+        eyes={eyes}
         failed={failed}
         announceFailure={failed}
         active={animated && !shimmer}
@@ -523,6 +527,7 @@ function LiveActivityRow({
             iconName={iconName}
             iconNode={iconNode}
             toolIcon={toolIcon}
+            eyes={eyes}
             highlighted
           />
         </ActivityShimmerOverlay>
@@ -536,6 +541,7 @@ function LiveActivityContent({
   iconName,
   iconNode,
   toolIcon,
+  eyes,
   failed = false,
   announceFailure = false,
   active = false,
@@ -545,6 +551,7 @@ function LiveActivityContent({
   iconName: WorkEntryIconName | undefined;
   iconNode?: ReactNode;
   toolIcon?: ToolActivityIcon | undefined;
+  eyes?: AgentEyesAction | undefined;
   failed?: boolean;
   announceFailure?: boolean;
   active?: boolean;
@@ -572,6 +579,8 @@ function LiveActivityContent({
           >
             {iconNode ? (
               <span className={cn("flex", !highlighted && "opacity-70")}>{iconNode}</span>
+            ) : eyes ? (
+              <AgentEyes action={eyes} className="block size-4 shrink-0" />
             ) : (
               <ToolActivityIconView
                 icon={toolIcon}
