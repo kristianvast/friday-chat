@@ -1620,6 +1620,26 @@ const threadAnswerCommand = Command.make("answer", {
   ),
 );
 
+const threadMarkCommand = (name: "read" | "unread") =>
+  Command.make(name, { ...projectLocationFlags, thread: threadArgument }).pipe(
+    Command.withDescription(`Mark a thread ${name}.`),
+    Command.withHandler((flags) =>
+      Effect.gen(function* () {
+        const threadId = yield* decodeThreadId(flags.thread);
+        yield* withThreadTools(
+          flags,
+          Effect.fn("cli.thread.mark")(function* (tools) {
+            yield* tools.call(
+              "t3_thread_organize",
+              { threadId, action: name === "read" ? "mark_read" : "mark_unread" },
+              Schema.Unknown,
+            );
+          }),
+        );
+      }).pipe(reportThreadErrors),
+    ),
+  );
+
 const threadProvidersCommand = Command.make("providers", {
   ...projectLocationFlags,
   json: jsonFlag,
@@ -1649,6 +1669,8 @@ export const threadCommand = Command.make("thread").pipe(
     threadSendCommand,
     threadShowCommand,
     threadAnswerCommand,
+    threadMarkCommand("read"),
+    threadMarkCommand("unread"),
     threadProvidersCommand,
   ]),
 );

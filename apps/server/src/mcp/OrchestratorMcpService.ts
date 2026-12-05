@@ -1112,6 +1112,10 @@ function threadDetail(
     pendingRequestCount: projection.runtimeRequests.filter(
       (request) => request.status === "pending",
     ).length,
+    unread:
+      shell.latestRunCompletedAt != null &&
+      (shell.lastVisitedAt == null ||
+        DateTime.isLessThan(shell.lastVisitedAt, shell.latestRunCompletedAt)),
     archived: projection.thread.archivedAt !== null,
     ...threadSettlement(projection.thread),
     ...threadSnooze(shell, nowMs),

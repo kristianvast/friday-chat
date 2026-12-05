@@ -12,7 +12,8 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
-import { ChevronDownIcon } from "lucide-react";
+import * as DateTime from "effect/DateTime";
+import { ChevronDownIcon, MailIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -23,6 +24,10 @@ import {
 } from "react";
 import { isTrailingDoubleClick } from "../Sidebar.logic";
 import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { canMarkLatestRunUnread } from "../threadActionMenu.logic";
+import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
+import { useMarkThreadUnread } from "~/hooks/useThreadActions";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
@@ -30,7 +35,7 @@ import { readLocalApi } from "~/localApi";
 import { threadEnvironment } from "../../state/threads";
 import { canShareWithGuestAtom } from "./guestShareAvailability";
 import { useAtomValue } from "@effect/atom-react";
-import { useQuietThreadShell } from "../../state/entities";
+import { useQuietThreadShell, useThreadLastVisitedAt } from "../../state/entities";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { hostEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/server";
@@ -120,6 +125,18 @@ export const ChatHeader = memo(function ChatHeader({
     AuthOrchestrationOperateScope,
   );
   const canShareWithGuest = useAtomValue(canShareWithGuestAtom(activeThreadEnvironmentId));
+  const lastVisitedAt = useThreadLastVisitedAt(isServerThread ? activeThreadRef : null);
+  const markThreadUnread = useMarkThreadUnread();
+  const latestRun = activeThreadShell?.latestRun;
+  const canLeaveUnread =
+    canOperateThread &&
+    activeThreadShell != null &&
+    threadRuntimeCanArchive(activeThreadShell.runtime) &&
+    canMarkLatestRunUnread(latestRun) &&
+    !(
+      lastVisitedAt !== null &&
+      Date.parse(latestRun?.completedAt ?? "") > DateTime.toEpochMillis(lastVisitedAt)
+    );
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
   });
@@ -433,6 +450,17 @@ export const ChatHeader = memo(function ChatHeader({
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
+      {canLeaveUnread ? (
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          className="shrink-0 [-webkit-app-region:no-drag]"
+          onClick={() => markThreadUnread(activeThreadRef)}
+        >
+          <MailIcon aria-hidden className="size-3.5" />
+          <T>Leave as unread</T>
+        </Button>
+      ) : null}
       {showOpenInPicker ? (
         <div className="flex shrink-0 items-center [-webkit-app-region:no-drag]">
           <OpenInPicker
