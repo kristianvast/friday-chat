@@ -449,8 +449,14 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
             if (continuation && !wake) return yield* invalid("OmO has no wake to continue");
             if (turnInput.runtimePolicy.runtimeMode !== input.runtimePolicy.runtimeMode)
               return yield* invalid("Restart OmO to change its permission preset");
-            if (boundThread?.id !== turnInput.providerThread.id)
+            // A fork is bound under the id forkThread minted, but the orchestrator starts it under its own row id.
+            if (
+              !boundThread ||
+              boundThread.nativeThreadRef?.nativeId !==
+                turnInput.providerThread.nativeThreadRef?.nativeId
+            )
               return yield* invalid("OmO thread is not bound");
+            boundThread = { ...boundThread, id: turnInput.providerThread.id };
             const turn: OrchestrationV2ProviderTurn = {
               id: ProviderTurnId.make(yield* randomUuidV4),
               providerThreadId: turnInput.providerThread.id,
