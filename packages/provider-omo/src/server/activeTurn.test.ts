@@ -64,6 +64,37 @@ describe("omo turn answer", () => {
   });
 });
 
+describe("omo tool output", () => {
+  const toolOutput = (content: ReadonlyArray<Record<string, unknown>>) => {
+    const published: Adapter.ProviderAdapterV2Event[] = [];
+    const active = activeTurn(input, turn, (e) => published.push(e), noDialogs);
+    active.handle({ type: "tool_execution_start", toolCallId: "t1", toolName: "read", args: {} });
+    active.handle({
+      type: "tool_execution_end",
+      toolCallId: "t1",
+      toolName: "read",
+      result: { content },
+    });
+    return published.flatMap((e) =>
+      e.type === "turn_item.updated" && e.turnItem.type === "dynamic_tool"
+        ? [e.turnItem.output]
+        : [],
+    );
+  };
+
+  it("keeps the image blocks a tool returns beside its text", () => {
+    const content = [
+      { type: "text", text: "Read image file [image/png]" },
+      { type: "image", data: "AAAA", mimeType: "image/png" },
+    ];
+    expect(toolOutput(content).at(-1)).toEqual(content);
+  });
+
+  it("stores text-only output as text", () => {
+    expect(toolOutput([{ type: "text", text: "hello" }]).at(-1)).toBe("hello");
+  });
+});
+
 describe("omo wakes during a turn", () => {
   it("shows each wake OmO receives as a notification, but not the context it adds", () => {
     const published: Adapter.ProviderAdapterV2Event[] = [];

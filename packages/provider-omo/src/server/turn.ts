@@ -6,6 +6,7 @@ import {
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
 import type * as Adapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { toolOutputImages } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { OMO_PROVIDER as driver } from "./capabilities.ts";
@@ -219,7 +220,12 @@ export function nativeActivity(ctx: TurnContext) {
           type: "dynamic_tool",
           toolName: name,
           input,
-          ...(result.content ? { output: output || result.content } : {}),
+          ...(result.content
+            ? {
+                output:
+                  output && toolOutputImages(result.content).length === 0 ? output : result.content,
+              }
+            : {}),
         });
       }
       if (completed) {
