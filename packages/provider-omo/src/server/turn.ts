@@ -14,6 +14,24 @@ import { record, string } from "./rpc.ts";
 
 export const now = () => Effect.runSync(DateTime.now);
 export const ref = (nativeId: string) => ({ driver, nativeId, strength: "strong" as const });
+
+/** OmO's task and DAG snapshots, one row per child; undefined for any other event. */
+export function omoTasks(e: Record<string, unknown>) {
+  const channel = e.type === "extension_event" ? e.name : e.type;
+  if (channel !== "omo.task.updated" && channel !== "omo.dag.updated") return undefined;
+  const data = record(e.data);
+  const tasks = channel === "omo.task.updated" ? data.tasks : data.runs;
+  if (!Array.isArray(tasks)) return undefined;
+  return tasks.map(record).flatMap((entry) => {
+    const key = string(entry.task_id) ?? string(entry.run_id);
+    if (!key) return [];
+    const raw = entry.status;
+    const status: "completed" | "failed" | "cancelled" | "running" =
+      raw === "completed" || raw === "failed" || raw === "cancelled" ? raw : "running";
+    const title = string(entry.description) ?? string(entry.name) ?? key;
+    return [{ key, title, status, entry }];
+  });
+}
 export const contentText = (v: unknown, kind = "text") =>
   typeof v === "string"
     ? v
@@ -234,21 +252,13 @@ export function nativeActivity(ctx: TurnContext) {
       }
       return;
     }
-    const channel = e.type === "extension_event" ? e.name : e.type;
-    if (channel !== "omo.task.updated" && channel !== "omo.dag.updated") return;
-    const data = record(e.data);
-    const tasks = channel === "omo.task.updated" ? data.tasks : data.runs;
-    if (!Array.isArray(tasks)) return;
-    for (const entry of tasks.map(record)) {
-      const key = string(entry.task_id) ?? string(entry.run_id);
-      if (!key) continue;
+    for (const { key, title, status, entry } of omoTasks(e) ?? []) {
       const row = ctx.base(key);
-      const status =
-        entry.status === "completed" || entry.status === "failed" || entry.status === "cancelled"
-          ? entry.status
-          : "running";
       const subagentId = NodeId.make(row.id);
-      const title = string(entry.description) ?? string(entry.name) ?? key;
+      const agent = string(entry.category) ?? string(entry.agent_type);
+      const chosen = record(entry.effective_model ?? entry.resolved_model);
+      const provider = string(chosen.provider);
+      const modelId = string(chosen.model_id);
       const prompt = string(entry.prompt) ?? "";
       const result = string(entry.result) ?? null;
       const progress =
@@ -272,7 +282,9 @@ export function nativeActivity(ctx: TurnContext) {
           nativeTaskRef: ref(key),
           prompt,
           title,
-          model: string(entry.effective_model) ?? string(entry.model) ?? null,
+          ...(agent ? { agent } : {}),
+          // The catalog's slug, so the card names the model as the picker does.
+          model: provider && modelId ? `${provider}/${modelId}` : (string(entry.model) ?? null),
           status,
           progress,
           result,

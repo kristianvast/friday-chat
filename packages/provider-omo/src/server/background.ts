@@ -17,7 +17,10 @@ const SOURCES: Record<string, { kind: "monitor" | "command" | "background_task";
   };
 
 // OmO resumes by itself when any of this ends, so each row is awaited.
-export function pendingWork(lifecycle: unknown): OrchestrationV2PendingBackgroundTask[] {
+export function pendingWork(
+  lifecycle: unknown,
+  tasks: ReadonlyMap<string, { title: string; running: boolean }> = new Map(),
+): OrchestrationV2PendingBackgroundTask[] {
   const waiting = record(record(lifecycle).waitingOn);
   const rows: OrchestrationV2PendingBackgroundTask[] = [];
   for (const group of Array.isArray(waiting.background) ? waiting.background.map(record) : []) {
@@ -42,11 +45,19 @@ export function pendingWork(lifecycle: unknown): OrchestrationV2PendingBackgroun
     }
   }
   const children = typeof waiting.children === "number" ? waiting.children : 0;
-  if (children > 0)
+  // A child's row takes its task card's id, so the pending list counts the two once. A task
+  // that just finished keeps its slot until OmO stops counting it.
+  const named = [...tasks]
+    .sort(([, a], [, b]) => Number(b.running) - Number(a.running))
+    .slice(0, children);
+  for (const [taskId, task] of named)
+    rows.push({ taskId, kind: "subagent", description: task.title, awaited: true });
+  const unnamed = children - named.length;
+  if (unnamed > 0)
     rows.push({
       taskId: "children",
       kind: "background_task",
-      description: children === 1 ? "1 sub-agent" : `${children} sub-agents`,
+      description: unnamed === 1 ? "1 sub-agent" : `${unnamed} sub-agents`,
       awaited: true,
     });
   return rows;

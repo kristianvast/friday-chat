@@ -194,7 +194,7 @@ export function runStopNowItem(input: {
   };
 }
 
-/** Background commands and subagents, for the end of the timeline. */
+/** Background work without a card of its own, for the end of the timeline. */
 export function backgroundWorkNowItem(
   input: {
     readonly environmentId: EnvironmentId;
@@ -209,11 +209,13 @@ export function backgroundWorkNowItem(
   resolve: MessageResolver = m,
 ): ThreadNowItem | null {
   const { onOpenThread } = input;
-  const presentation = presentPendingBackgroundWork(input.tasks, resolve);
+  // A subagent stays on its card where it started, so it is not repeated down here.
+  const tasks = input.tasks.filter((task) => task.kind !== "subagent");
+  const presentation = presentPendingBackgroundWork(tasks, resolve);
   if (presentation === null) return null;
   const rows = presentation.items.map((task) => {
     const itemKey =
-      input.tasks.find((pending) => pending.taskId === task.taskId)?.nativeItemId ?? task.taskId;
+      tasks.find((pending) => pending.taskId === task.taskId)?.nativeItemId ?? task.taskId;
     // Same key derivePendingBackgroundWork gives turn-item tasks; subagent items carry progress.
     const item = input.turnItems.findLast(
       (candidate) => (candidate.nativeItemRef?.nativeId || candidate.id) === itemKey,
@@ -289,7 +291,7 @@ export function backgroundWorkNowItem(
         <BackgroundWorkDetails
           environmentId={input.environmentId}
           threadId={input.threadId}
-          tasks={input.tasks}
+          tasks={tasks}
           turnItems={input.turnItems}
           onOpenThread={onOpenThread}
         />

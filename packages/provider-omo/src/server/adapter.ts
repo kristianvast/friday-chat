@@ -37,7 +37,7 @@ import {
   terminalHoldsSession,
 } from "./rpc.ts";
 
-import { now, ref } from "./turn.ts";
+import { now, omoTasks, ref } from "./turn.ts";
 import { activeTurn } from "./activeTurn.ts";
 import { dialogRouter, isAsyncQuestion, isResolvedDialog } from "./dialogs.ts";
 import { pendingWork, samePendingWork, wakeNotification } from "./background.ts";
@@ -168,6 +168,8 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
         let boundThread: OrchestrationV2ProviderThread | undefined;
         let contextWindow: number | undefined;
         let waitingWork: OrchestrationV2PendingBackgroundTask[] = [];
+        let lifecycle: unknown;
+        const knownTasks = new Map<string, { title: string; running: boolean }>();
         const dialogs = dialogRouter(
           publish,
           (id, response) => rpc.respond(id, response),
@@ -273,15 +275,22 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
                     threadId: boundThread.appThreadId,
                     title: name,
                   });
-                if (event.type === "session_lifecycle") {
-                  const next = pendingWork(event.lifecycle);
+                const tasks = omoTasks(event);
+                for (const task of tasks ?? [])
+                  knownTasks.set(task.key, {
+                    title: task.title,
+                    running: task.status === "running",
+                  });
+                if (event.type === "session_lifecycle") lifecycle = event.lifecycle;
+                if (lifecycle !== undefined && (tasks || event.type === "session_lifecycle")) {
+                  const next = pendingWork(lifecycle, knownTasks);
                   // OmO starts its wake run a moment after the work ends; until then the thread is not done.
                   const waking =
                     next.length === 0 &&
                     waitingWork.length > 0 &&
                     !current &&
                     !wake &&
-                    record(event.lifecycle).state !== "done";
+                    record(lifecycle).state !== "done";
                   if (!waking && !samePendingWork(next, waitingWork)) {
                     waitingWork = next;
                     publishWaitingWork();

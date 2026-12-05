@@ -37,6 +37,20 @@ describe("omo waiting work", () => {
     ]);
   });
 
+  it("lists a reported child under its task id, so it counts once with its card", () => {
+    const tasks = new Map([
+      ["t_done", { title: "old review", running: false }],
+      ["t_1", { title: "question review step", running: true }],
+    ]);
+    expect(pendingWork({ waitingOn: { children: 2, background: [] } }, tasks)).toEqual([
+      { taskId: "t_1", kind: "subagent", description: "question review step", awaited: true },
+      { taskId: "t_done", kind: "subagent", description: "old review", awaited: true },
+    ]);
+    expect(pendingWork({ waitingOn: { children: 1, background: [] } }, tasks)).toEqual([
+      { taskId: "t_1", kind: "subagent", description: "question review step", awaited: true },
+    ]);
+  });
+
   it("is empty when OmO waits on nothing", () => {
     expect(pendingWork({ waitingOn: { children: 0, background: [], human: [] } })).toEqual([]);
   });

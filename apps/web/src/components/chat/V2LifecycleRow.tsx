@@ -24,6 +24,7 @@ import {
 } from "@t3tools/client-runtime/handoff";
 import {
   formatSubagentDisplayTitle,
+  resolveSubagentMetadata,
   subagentCardDetail,
 } from "@t3tools/client-runtime/state/subagent-display";
 import {
@@ -504,6 +505,21 @@ function SubagentTimelineLink(props: {
     startedAt: isoOrNull(agent?.startedAt ?? props.startedAt),
     completedAt: isoOrNull(agent?.completedAt ?? props.completedAt),
   };
+  const model = agent?.model ?? null;
+  const modelSelection = agent?.modelSelection;
+  const modelLabel = useAtomValue(
+    serverEnvironment.providersValueAtom(remote?.environmentId ?? props.parentRef.environmentId),
+    (providers) => {
+      if (!model && !modelSelection) return null;
+      const provider = providers?.find((entry) => entry.instanceId === props.providerInstanceId);
+      const resolved = resolveSubagentMetadata({ model, modelSelection, provider }, m);
+      const subProvider = provider?.models
+        .find((entry) => entry.slug === resolved.modelSlug)
+        ?.subProvider?.trim();
+      return subProvider ? `${subProvider} · ${resolved.modelLabel}` : resolved.modelLabel;
+    },
+  );
+  const meta = [agent?.agent, modelLabel].filter(Boolean).join(" · ");
   const content = (
     <>
       <EnvironmentSubagentAvatar
@@ -518,6 +534,11 @@ function SubagentTimelineLink(props: {
           <span className="min-w-0 truncate text-xs font-medium text-foreground">
             {props.title}
           </span>
+          {meta ? (
+            <span className="max-w-1/2 shrink-0 truncate text-xs text-muted-foreground">
+              {meta}
+            </span>
+          ) : null}
           {remote !== undefined ? (
             <span className="shrink-0 text-xs text-muted-foreground">
               {gt("on {environment}", { environment: remote.label })}
