@@ -411,7 +411,16 @@ const rectPath = (x: number, y: number, width: number, height: number) =>
 
 const pillPath = (x: number, y: number, width: number, height: number) => {
   const r = Math.min(width, height) / 2;
-  return `M ${n(x + r)} ${n(y)} H ${n(x + width - r)} A ${n(r)} ${n(r)} 0 0 1 ${n(x + width - r)} ${n(y + height)} H ${n(x + r)} A ${n(r)} ${n(r)} 0 0 1 ${n(x + r)} ${n(y)} Z`;
+  const x0 = n(x);
+  const x1 = n(x + r);
+  const x2 = n(x + width - r);
+  const x3 = n(x + width);
+  const y0 = n(y);
+  const y1 = n(y + r);
+  const y2 = n(y + height - r);
+  const y3 = n(y + height);
+  const rn = n(r);
+  return `M ${x1} ${y0} H ${x2} A ${rn} ${rn} 0 0 1 ${x3} ${y1} V ${y2} A ${rn} ${rn} 0 0 1 ${x2} ${y3} H ${x1} A ${rn} ${rn} 0 0 1 ${x0} ${y2} V ${y1} A ${rn} ${rn} 0 0 1 ${x1} ${y0} Z`;
 };
 
 const heartPath = (c: Point, s: number) => {

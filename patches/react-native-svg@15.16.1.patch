@@ -149,3 +149,41 @@ diff --git a/apple/Text/RNSVGGlyphContext.mm b/apple/Text/RNSVGGlyphContext.mm
    CTFontRef ref = (__bridge CTFontRef)font;
  
    double weight = topFont_->absoluteFontWeight;
+diff --git a/apple/Filters/RNSVGFeGaussianBlur.mm b/apple/Filters/RNSVGFeGaussianBlur.mm
+--- a/apple/Filters/RNSVGFeGaussianBlur.mm
++++ b/apple/Filters/RNSVGFeGaussianBlur.mm
+@@ -72,12 +72,14 @@
+   // We need to multiply stdDeviation by screenScale to achive the same results as on web
+   CGFloat screenScale = [RNSVGRenderUtils getScreenScale];
+ 
+-  CIFilter *filter = [CIFilter filterWithName:(_stdDeviationX == _stdDeviationY ? @"CIGaussianBlur" : @"CIMotionBlur")];
++  BOOL uniformBlur =
++      (_stdDeviationX == _stdDeviationY) || [_stdDeviationX isEqualToNumber:_stdDeviationY];
++  CIFilter *filter = [CIFilter filterWithName:(uniformBlur ? @"CIGaussianBlur" : @"CIMotionBlur")];
+   [filter setDefaults];
+   [filter setValue:inputImage forKey:@"inputImage"];
+   [filter setValue:@([_stdDeviationX floatValue] * screenScale) forKey:@"inputRadius"];
+ 
+-  if (_stdDeviationX != _stdDeviationY) {
++  if (!uniformBlur) {
+     // X axis
+     [filter setValue:[NSNumber numberWithFloat:0] forKey:@"inputAngle"];
+     // Y axis
+@@ -101,7 +103,7 @@
+ 
+ - (void)setStdDeviationX:(NSNumber *)stdDeviationX
+ {
+-  if (stdDeviationX == _stdDeviationX) {
++  if (stdDeviationX == _stdDeviationX || [stdDeviationX isEqualToNumber:_stdDeviationX]) {
+     return;
+   }
+ 
+@@ -111,7 +113,7 @@
+ 
+ - (void)setStdDeviationY:(NSNumber *)stdDeviationY
+ {
+-  if (stdDeviationY == _stdDeviationY) {
++  if (stdDeviationY == _stdDeviationY || [stdDeviationY isEqualToNumber:_stdDeviationY]) {
+     return;
+   }
+ 

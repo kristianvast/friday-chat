@@ -89,7 +89,7 @@ export function FridayAppearanceSection() {
   return (
     <SettingsSection title={gt("Friday")}>
       <View className="items-center justify-center px-4 py-5">
-        <FridayEyeCapsule width={96} height={60} paddingHorizontal={14} paddingVertical={8} glow />
+        <FridayEyeCapsule width={96} height={60} paddingHorizontal={14} paddingVertical={8} />
       </View>
 
       <AppearancePreviewSeparator />

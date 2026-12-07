@@ -120,4 +120,18 @@ describe("eye drawing", () => {
     expect(x(left.body)).toBeLessThan(17);
     expect(x(right.body)).toBeGreaterThan(17);
   });
+
+  it("draws vertical glow eyes as slender separated pills, not overlapping circles", () => {
+    const pose = { left: open, right: open, offset: still, stretch: 1, snore: 0 };
+    const { left, right } = faceDrawing(pose, 0, 96, 60, "glow", "calm");
+    if (left.kind !== "eye" || right.kind !== "eye") throw new Error("expected open eyes");
+    // Vertical segments V must exist and horizontal extents must stay well separated around x=48.
+    expect(left.body).toContain(" V ");
+    expect(right.body).toContain(" V ");
+    const arcEndpointsX = (d: string) =>
+      [...d.matchAll(/A [\d.]+ [\d.]+ 0 0 1 ([\d.]+) [\d.]+/g)].map((m) => Number(m[1]));
+    const leftMaxX = Math.max(...arcEndpointsX(left.body));
+    const rightMinX = Math.min(...arcEndpointsX(right.body));
+    expect(rightMinX - leftMaxX).toBeGreaterThan(8);
+  });
 });

@@ -1,5 +1,6 @@
 import { View, type ViewStyle } from "react-native";
 
+import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { FridayFace, type FaceGaze } from "./FridayFace";
 import type { FaceBrain, FaceInputs } from "./facePose";
 import { FRIDAY_ISLAND_RADIUS, useFridayIslandColors } from "./fridayIslandTheme";
@@ -49,6 +50,8 @@ export function FridayEyeCapsule({
   style,
 }: FridayEyeCapsuleProps) {
   const colors = useFridayIslandColors();
+  const { themeAppearance } = useAppearancePreferences();
+  const isDark = themeAppearance === "dark";
   const isError = phase === "error";
   const isActive = glow || phase === "speaking" || phase === "thinking";
 
@@ -61,13 +64,13 @@ export function FridayEyeCapsule({
           justifyContent: "center",
           backgroundColor: colors.eyeHousing,
           borderRadius: FRIDAY_ISLAND_RADIUS.pill,
-          borderWidth: isActive ? 1.1 : 0.9,
+          borderWidth: isActive ? 1.1 : 0.85,
           borderColor: isError ? colors.dangerBorder : colors.hairlineStrong,
           paddingHorizontal,
           paddingVertical,
           shadowColor: isError ? colors.danger : colors.accent,
-          shadowOpacity: isActive ? 0.34 : 0.12,
-          shadowRadius: isActive ? 10 : 4,
+          shadowOpacity: isActive ? (isDark ? 0.36 : 0.22) : 0,
+          shadowRadius: isActive ? 8 : 0,
           shadowOffset: { width: 0, height: 0 },
         },
         style,

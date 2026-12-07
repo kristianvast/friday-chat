@@ -13,6 +13,7 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { useThreadOutboxMessages } from "../../state/use-thread-outbox";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
+import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { CollapsibleUserMessageBody } from "../threads/CollapsibleUserMessageBody";
 import type {
   ChatAgentDispatch,
@@ -38,6 +39,8 @@ export function FridayEmptyChatState(props: {
 }) {
   const gt = useGT();
   const colors = useFridayIslandColors();
+  const { themeAppearance } = useAppearancePreferences();
+  const isDark = themeAppearance === "dark";
   const dotoLoaded = useFridayDotoFont();
   const isTyping = props.draftLength > 0 || props.composerFocused;
   const lookX = !isTyping
@@ -53,8 +56,8 @@ export function FridayEmptyChatState(props: {
         <Svg width={210} height={210} style={{ position: "absolute" }} pointerEvents="none">
           <Defs>
             <RadialGradient id="emptyHalo" cx="50%" cy="50%" r="50%">
-              <Stop offset="0%" stopColor={colors.accent} stopOpacity={0.22} />
-              <Stop offset="45%" stopColor={colors.accent} stopOpacity={0.07} />
+              <Stop offset="0%" stopColor={colors.accent} stopOpacity={isDark ? 0.22 : 0.14} />
+              <Stop offset="45%" stopColor={colors.accent} stopOpacity={isDark ? 0.07 : 0.04} />
               <Stop offset="100%" stopColor={colors.accent} stopOpacity={0} />
             </RadialGradient>
           </Defs>
