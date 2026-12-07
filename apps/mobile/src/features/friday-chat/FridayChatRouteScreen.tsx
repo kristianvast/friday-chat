@@ -10,6 +10,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useFridayCloudAccount } from "../cloud/fridayCloudAccount";
+import { syncFridayPushRegistration } from "../cloud/fridayPush";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { shouldStartNewChatOnReturn } from "./backgroundReset";
 import type { ChatAgentDispatch } from "./chatTypes";
@@ -167,6 +168,7 @@ export function FridayChatRouteScreen() {
     });
     if (!appended) return;
 
+    void syncFridayPushRegistration(true);
     void flushUnpairedAgentDispatches(engine);
   };
 

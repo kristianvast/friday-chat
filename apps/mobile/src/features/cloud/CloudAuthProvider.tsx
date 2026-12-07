@@ -53,7 +53,7 @@ export function CloudAuthProvider(props: { readonly children: ReactNode }) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the device push registration in step with the Friday Cloud sign-in
   useEffect(() => {
     if (account.signedIn) {
-      void syncFridayPushRegistration(true);
+      void syncFridayPushRegistration();
     } else {
       resetFridayPushCache();
     }
