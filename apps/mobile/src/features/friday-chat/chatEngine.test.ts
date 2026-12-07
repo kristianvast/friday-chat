@@ -1,3 +1,5 @@
+import * as NodeCrypto from "node:crypto";
+
 import { describe, expect, it } from "vite-plus/test";
 
 import { ChatEngine } from "./chatEngine";
@@ -275,6 +277,76 @@ describe("Friday ChatEngine & TurnStream", () => {
       "gemini-3.1-flash-image",
       "gemini-3.8-flash",
       "gemini-3.8-flash",
+    ]);
+  });
+
+  it("uploads a sent photo, names it to the model, and shows a saved file with show_saved", async () => {
+    const photo = Buffer.from("photo-bytes");
+    const photoID = `file:${NodeCrypto.createHash("sha256").update(photo).digest("hex")}`;
+    const pdf = Buffer.from("%PDF-1.7 recipe");
+    const pdfID = `file:${NodeCrypto.createHash("sha256").update(pdf).digest("hex")}`;
+    const uploads: Array<{
+      readonly url: string;
+      readonly type: string | null;
+      readonly size: number;
+    }> = [];
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const url = requestUrl(input);
+      if (url.includes("/v1/context/files/") && init?.method === "PUT") {
+        const body = init.body as Uint8Array;
+        uploads.push({
+          url,
+          type: new Headers(init.headers).get("content-type"),
+          size: body.byteLength,
+        });
+        return Response.json({ id: url.split("/").at(-1) });
+      }
+      if (url.endsWith(`/v1/context/files/${pdfID}`)) {
+        return new Response(pdf, { headers: { "content-type": "application/pdf" } });
+      }
+      return Response.json({ tools: [] });
+    }) as typeof globalThis.fetch;
+    const context = new ContextClient(testAccount, fetchImpl);
+    const turns = new ScriptedTurns([
+      [
+        chunk([
+          { functionCall: { name: "show_saved", args: { file: pdfID, name: "Pasta recipe" } } },
+        ]),
+      ],
+      [chunk([{ text: "Here is the recipe you saved." }])],
+    ]);
+    const engine = makeEngine(turns, { context: () => context, initialMode: "fast" });
+
+    engine.send("Keep this and show me my pasta recipe", [photo.toString("base64")]);
+    await engine.currentWork;
+
+    expect(uploads).toEqual([
+      {
+        url: `http://127.0.0.1:8802/v1/context/files/${photoID}`,
+        type: "image/jpeg",
+        size: photo.byteLength,
+      },
+    ]);
+    const firstRequest = turns.calls[0]!.body.contents as Array<{
+      parts: Array<Record<string, unknown>>;
+    }>;
+    expect(firstRequest[0]!.parts).toContainEqual({
+      text: `[Saved attachment image/jpeg, file=${photoID}]`,
+    });
+    const tools = (turns.calls[0]!.body.tools as Array<Record<string, unknown>>)[1]!
+      .functionDeclarations as Array<{ name: string }>;
+    expect(tools.map((t) => t.name)).toContain("show_saved");
+    const [user, reply] = engine.getSnapshot().chat.messages;
+    expect(user!.saved).toEqual([{ id: photoID, mime: "image/jpeg" }]);
+    expect(reply!.text).toBe("Here is the recipe you saved.");
+    expect(reply!.files).toEqual([
+      {
+        id: pdfID,
+        name: "Pasta recipe",
+        mime: "application/pdf",
+        size: pdf.byteLength,
+        data: pdf.toString("base64"),
+      },
     ]);
   });
 

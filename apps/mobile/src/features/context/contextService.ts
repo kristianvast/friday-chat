@@ -25,6 +25,9 @@ export interface MemoryNote {
   readonly kind: string;
   readonly title: string;
   readonly text: string;
+  readonly source: string;
+  readonly collection: string;
+  readonly file: string;
 }
 
 export interface ChronicleSummary {
@@ -86,8 +89,19 @@ export async function recallMemoryNotes(query: string): Promise<ReadonlyArray<Me
     if (typeof row?.id === "string" && row.id.length > 0) id = row.id;
     else if (typeof row?.id === "number") id = String(row.id);
     const kind = (typeof row?.kind === "string" ? row.kind.trim() : "") || "fact";
-    const title = typeof row?.title === "string" ? row.title.trim() : "";
-    notes.push({ id, kind, title, text });
+    const field = (key: string) => {
+      const value = row?.[key];
+      return typeof value === "string" ? value.trim() : "";
+    };
+    notes.push({
+      id,
+      kind,
+      title: field("title"),
+      text,
+      source: field("source"),
+      collection: field("collection"),
+      file: field("file"),
+    });
   }
   return notes;
 }

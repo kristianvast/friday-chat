@@ -23,6 +23,7 @@ import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { useDebouncedValue } from "../../state/queries";
 import { useFridayCloudAccount } from "../cloud/fridayCloudAccount";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
+import { SavedAttachment } from "../friday-chat/SavedAttachment";
 import {
   chronicleAtom,
   contextFailureOf,
@@ -286,7 +287,23 @@ function MemoriesTab(props: {
                     <Text className="text-sm leading-5 text-foreground" selectable>
                       {note.text}
                     </Text>
-                    <View className="mt-1 flex-row">
+                    {note.file ? (
+                      <SavedAttachment
+                        id={note.file}
+                        name={note.title || note.collection || gt("Saved file")}
+                        thumbnail={96}
+                      />
+                    ) : null}
+                    {/^https?:\/\//.test(note.source) ? (
+                      <Text
+                        numberOfLines={1}
+                        className="text-xs text-primary-text"
+                        onPress={() => void tryOpenWebLink(note.source)}
+                      >
+                        {note.source}
+                      </Text>
+                    ) : null}
+                    <View className="mt-1 flex-row gap-1.5">
                       <View
                         className={`rounded-full px-2.5 py-0.5 ${KIND_BADGE_CLASSES[note.kind.toLowerCase()] ?? "bg-subtle text-foreground-muted"}`}
                       >
@@ -294,6 +311,13 @@ function MemoriesTab(props: {
                           {note.kind}
                         </Text>
                       </View>
+                      {note.collection ? (
+                        <View className="rounded-full bg-subtle px-2.5 py-0.5">
+                          <Text className="text-xs font-t3-medium text-foreground-muted">
+                            {note.collection}
+                          </Text>
+                        </View>
+                      ) : null}
                     </View>
                   </View>
                 ))}

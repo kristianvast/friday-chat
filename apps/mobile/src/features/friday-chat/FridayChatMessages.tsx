@@ -22,6 +22,7 @@ import type {
 } from "./chatTypes";
 import { DrawerHorizontalScrollGuard } from "./FridayDrawerContainer";
 import { FridayEyeCapsule } from "./FridayEyeCapsule";
+import { SavedAttachment } from "./SavedAttachment";
 import {
   dotoTextStyle,
   FRIDAY_ISLAND_RADIUS,
@@ -446,6 +447,23 @@ export function FridayMessageRow(props: {
               ))}
             </View>
           ) : null}
+          {props.message.files.length > 0 ? (
+            <View className="mb-2 flex-row flex-wrap gap-2">
+              {props.message.files.map((file) => (
+                <SavedAttachment
+                  key={file.id}
+                  id={file.id}
+                  name={file.name}
+                  mime={file.mime}
+                  data={file.data}
+                  thumbnail={120}
+                  chipStyle={{ backgroundColor: colors.surfaceSubtle }}
+                  tint={colors.accent}
+                  labelColor={colors.inkSecondary}
+                />
+              ))}
+            </View>
+          ) : null}
           {props.message.text.length > 0 ? (
             <CollapsibleUserMessageBody
               collapsible
@@ -543,6 +561,28 @@ export function FridayMessageRow(props: {
               key={`${props.message.id}-gen-${idx}`}
               source={{ uri: `data:image/jpeg;base64,${b64}` }}
               style={{ width: 240, height: 240, borderRadius: 14 }}
+            />
+          ))}
+        </View>
+      ) : null}
+
+      {props.message.files.length > 0 ? (
+        <View className="mt-2 flex-row flex-wrap gap-2">
+          {props.message.files.map((file) => (
+            <SavedAttachment
+              key={file.id}
+              id={file.id}
+              name={file.name}
+              mime={file.mime}
+              data={file.data}
+              thumbnail={240}
+              chipStyle={{
+                borderWidth: StyleSheet.hairlineWidth,
+                borderColor: colors.hairline,
+                backgroundColor: colors.surfaceSubtle,
+              }}
+              tint={colors.accent}
+              labelColor={colors.inkSecondary}
             />
           ))}
         </View>

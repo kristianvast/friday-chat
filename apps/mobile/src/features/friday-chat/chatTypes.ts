@@ -38,6 +38,11 @@ export interface ChatFile {
   readonly data: string;
 }
 
+export interface ChatSavedFile {
+  readonly id: string;
+  readonly mime: string;
+}
+
 export interface ChatAgentDispatch {
   readonly mode: "casual" | "complex";
   readonly environmentId?: string | undefined;
@@ -59,6 +64,7 @@ export interface ChatMessage {
   readonly sources: ReadonlyArray<ChatSource>;
   readonly citations: ReadonlyArray<ChatCitation>;
   readonly files: ReadonlyArray<ChatFile>;
+  readonly saved?: ReadonlyArray<ChatSavedFile> | undefined;
   readonly feedback: number;
   readonly mode?: ChatMode | undefined;
   readonly agentDispatch?: ChatAgentDispatch | undefined;
@@ -290,6 +296,17 @@ function normalizeMessage(raw: Record<string, unknown>): ChatMessage {
             data: typeof f.data === "string" ? f.data : "",
           }))
       : [],
+    saved: Array.isArray(raw.saved)
+      ? raw.saved
+          .filter(
+            (s): s is Record<string, unknown> & { readonly id: string; readonly mime: string } =>
+              typeof s === "object" &&
+              s !== null &&
+              typeof s.id === "string" &&
+              typeof s.mime === "string",
+          )
+          .map((s) => ({ id: s.id, mime: s.mime }))
+      : undefined,
     feedback: typeof raw.feedback === "number" ? raw.feedback : 0,
     mode: raw.mode === "fast" || raw.mode === "thinking" ? raw.mode : undefined,
     agentDispatch: normalizeAgentDispatch(raw.agentDispatch),

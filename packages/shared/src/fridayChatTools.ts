@@ -54,6 +54,20 @@ export const ASK_QUESTION_DECLARATION: Record<string, unknown> = {
   },
 };
 
+export const SHOW_SAVED_DECLARATION: Record<string, unknown> = {
+  name: "show_saved",
+  description:
+    "Show the user a photo, PDF, voice note or other file they saved. Pass the file id from a saved note that friday_recall returned; it appears under your reply and opens when tapped.",
+  parameters: {
+    type: "OBJECT",
+    properties: {
+      file: { type: "STRING", description: "The saved note's file id, file:<64 hex>" },
+      name: { type: "STRING", description: "A short name to show on it, such as the note's title" },
+    },
+    required: ["file"],
+  },
+};
+
 export const FRIDAY_MAC_TASK_DECLARATION: Record<string, unknown> = {
   name: "friday_mac_task",
   description:
@@ -95,6 +109,10 @@ export const FRIDAY_TOOL_REPLIES = {
   imagesCreated: (count: number) =>
     `Created ${count} image(s); the user sees them under your reply.`,
   noQuestions: "No valid questions were provided.",
+  savedShown: "The user sees it under your reply.",
+  savedAttachment: (mime: string, id: string) => `[Saved attachment ${mime}, file=${id}]`,
+  savedMissing:
+    "That is not a saved file id. Use the file id from a saved note that friday_recall returned.",
   macTaskSent:
     "Sent to the Mac. It runs once the user approves it there, unless they allowed automatic runs.",
   missingEventId: "Missing event_id",

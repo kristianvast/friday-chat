@@ -4,7 +4,9 @@ import {
   FRIDAY_FORMATS_PROMPT,
   FRIDAY_IMAGE_MODEL,
   FRIDAY_TOOL_REPLIES,
+  SHOW_SAVED_DECLARATION,
 } from "@t3tools/shared/fridayChatTools";
+import { fromBase64, toBase64 } from "@exodus/bytes/base64.js";
 import { msg } from "gt-react-native";
 
 import { m } from "../../i18n/messages";
@@ -28,6 +30,7 @@ import {
   type ChatQuestion,
   type ChatQuestionAnswer,
   type ChatQuestionOption,
+  type ChatSavedFile,
   type ChatSearchHit,
   type ChatSource,
   type ChatSummary,
@@ -35,7 +38,7 @@ import {
   type PendingChatQuestion,
   type TurnTransport,
 } from "./chatTypes";
-import type { ContextClient, PreviewClient } from "./contextClient";
+import { SAVED_FILE_ID, type ContextClient, type PreviewClient } from "./contextClient";
 
 const searchingLabel = () => m(msg("Searching the web"));
 
@@ -588,13 +591,58 @@ export class ChatEngine {
       replyID: target.id,
       chat: { ...this.#snapshot.chat, messages },
     });
-    const history = messages
-      .slice(0, index)
-      .map((m) => this.#toContent(m))
-      .filter((c) => (c.parts as unknown[]).length > 0);
     const controller = new AbortController();
     this.#abortController = controller;
-    this.#workPromise = this.#reply(history, mode, controller.signal);
+    this.#workPromise = this.#reply(index, mode, controller.signal);
+  }
+
+  async #saveAttachments(index: number): Promise<void> {
+    const context = this.#remote();
+    let at = index - 1;
+    while (at >= 0 && this.#snapshot.chat.messages[at]!.role !== "user") at -= 1;
+    const message = at >= 0 ? this.#snapshot.chat.messages[at]! : null;
+    if (!context || !message || message.saved !== undefined) return;
+    const pending = [
+      ...message.images.map((data) => ({ data, mime: "image/jpeg" })),
+      ...message.files
+        .filter((f) => f.data.length > 0)
+        .map((f) => ({ data: f.data, mime: f.mime })),
+    ];
+    if (pending.length === 0) return;
+    const saved: ChatSavedFile[] = [];
+    for (const item of pending) {
+      try {
+        saved.push({ id: await context.upload(fromBase64(item.data), item.mime), mime: item.mime });
+      } catch (error) {
+        console.warn("[friday-chat] could not upload an attachment to Cloud Context", error);
+      }
+    }
+    const messages = this.#snapshot.chat.messages.map((m) =>
+      m.id === message.id ? { ...m, saved } : m,
+    );
+    this.#emit({ chat: { ...this.#snapshot.chat, messages } });
+  }
+
+  async #showSaved(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const id = typeof args.file === "string" ? args.file.trim() : "";
+    const context = this.#remote();
+    if (!context || !SAVED_FILE_ID.test(id)) {
+      return { status: "error", message: FRIDAY_TOOL_REPLIES.savedMissing };
+    }
+    try {
+      const { mime, bytes } = await context.file(id);
+      const name = (typeof args.name === "string" ? args.name.trim() : "") || id.slice(5, 13);
+      const file: ChatFile = { id, name, mime, size: bytes.byteLength, data: toBase64(bytes) };
+      this.#updateReply((reply) =>
+        reply.files.some((f) => f.id === id) ? reply : { ...reply, files: [...reply.files, file] },
+      );
+      return { status: "ok", message: FRIDAY_TOOL_REPLIES.savedShown };
+    } catch (error) {
+      return {
+        status: "error",
+        message: error instanceof Error ? error.message : FRIDAY_TOOL_REPLIES.toolFailed,
+      };
+    }
   }
 
   #saveCurrent(): void {
@@ -645,6 +693,9 @@ export class ChatEngine {
       if (file.data.length > 0) {
         parts.push({ inlineData: { mimeType: file.mime, data: file.data } });
       }
+    }
+    for (const file of message.saved ?? []) {
+      parts.push({ text: FRIDAY_TOOL_REPLIES.savedAttachment(file.mime, file.id) });
     }
     if (message.text.length > 0) {
       parts.push({ text: message.text });
@@ -882,16 +933,21 @@ export class ChatEngine {
     };
   }
 
-  async #reply(
-    initialHistory: ReadonlyArray<Record<string, unknown>>,
-    mode: ChatMode,
-    signal: AbortSignal,
-  ): Promise<void> {
-    const contents = [...initialHistory];
+  async #reply(replyIndex: number, mode: ChatMode, signal: AbortSignal): Promise<void> {
     this.#thinkingSince = null;
     try {
+      await this.#saveAttachments(replyIndex);
+      const contents = this.#snapshot.chat.messages
+        .slice(0, replyIndex)
+        .map((m) => this.#toContent(m))
+        .filter((c) => (c.parts as unknown[]).length > 0);
       const toolDecls = await this.#tools.declarations();
-      const declarations = [...toolDecls, CREATE_IMAGE_DECLARATION, ASK_QUESTION_DECLARATION];
+      const declarations = [
+        ...toolDecls,
+        CREATE_IMAGE_DECLARATION,
+        ASK_QUESTION_DECLARATION,
+        ...(this.#remote() ? [SHOW_SAVED_DECLARATION] : []),
+      ];
       for (let round = 0; round < 8; round += 1) {
         const body = this.#buildRequest(contents, declarations, mode);
         const parts: Array<Record<string, unknown>> = [];
@@ -954,6 +1010,9 @@ export class ChatEngine {
           } else if (name === "ask_question") {
             this.#note(m(msg("Waiting for your answer")));
             result = await this.#askQuestion(args, signal);
+          } else if (name === "show_saved") {
+            this.#note(m(msg("Finding what you saved")));
+            result = await this.#showSaved(args);
           } else {
             this.#note(this.#tools.label(name, args));
             result = await this.#tools.run(name, args);
@@ -987,7 +1046,7 @@ export class ChatEngine {
     const index = messageID ? messages.findIndex((m) => m.id === messageID) : -1;
     if (index >= 0) {
       let msg = messages[index]!;
-      const answered = msg.text.length > 0 || msg.images.length > 0;
+      const answered = msg.text.length > 0 || msg.images.length > 0 || msg.files.length > 0;
       if (answered) {
         if (msg.versions.length > 0) {
           const versions = [...msg.versions, asVariant(msg)];
