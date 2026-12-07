@@ -4,6 +4,7 @@ import { AppState } from "react-native";
 
 import { getFridayLaunchArg } from "../../native/fridayNative";
 import { fridayCloudAccount, useFridayCloudAccount } from "./fridayCloudAccount";
+import { syncFacePreferences } from "../friday-chat/facePreferences";
 import { connectMacThroughFridayCloud } from "./fridayCloudMacLink";
 import {
   resetFridayPushCache,
@@ -59,12 +60,16 @@ export function CloudAuthProvider(props: { readonly children: ReactNode }) {
     }
   }, [account.signedIn]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- links the user's Mac once signed in, and again whenever the app returns, since the Mac may have come online
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- links the user's Mac and brings Friday's face up to date once signed in, and again whenever the app returns
   useEffect(() => {
     if (!account.signedIn) return;
-    connectMacThroughFridayCloud();
+    const catchUp = () => {
+      connectMacThroughFridayCloud();
+      void syncFacePreferences();
+    };
+    catchUp();
     const sub = AppState.addEventListener("change", (state) => {
-      if (state === "active") connectMacThroughFridayCloud();
+      if (state === "active") catchUp();
     });
     return () => sub.remove();
   }, [account.signedIn]);

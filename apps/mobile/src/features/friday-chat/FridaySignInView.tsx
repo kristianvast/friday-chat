@@ -9,20 +9,21 @@ import { FridayEyeCapsule } from "./FridayEyeCapsule";
 import { FridayLivingBackdrop } from "./FridayLivingBackdrop";
 import {
   dotoTextStyle,
-  FRIDAY_ISLAND_COLORS,
   FRIDAY_ISLAND_RADIUS,
   FRIDAY_ISLAND_SPACE,
   useFridayDotoFont,
+  useFridayIslandColors,
 } from "./fridayIslandTheme";
 
 export function FridaySignInView() {
   const gt = useGT();
+  const colors = useFridayIslandColors();
   const insets = useSafeAreaInsets();
   const account = useFridayCloudAccount();
   const dotoLoaded = useFridayDotoFont();
 
   return (
-    <View className="flex-1" style={{ backgroundColor: FRIDAY_ISLAND_COLORS.background }}>
+    <View className="flex-1" style={{ backgroundColor: colors.background }}>
       <FridayLivingBackdrop />
 
       <View
@@ -45,7 +46,7 @@ export function FridaySignInView() {
           <Text
             style={[
               dotoTextStyle(dotoLoaded, 36, "800"),
-              { color: FRIDAY_ISLAND_COLORS.inkPrimary, textAlign: "center" },
+              { color: colors.inkPrimary, textAlign: "center" },
             ]}
           >
             {gt("Friday")}
@@ -53,7 +54,7 @@ export function FridaySignInView() {
 
           <Text
             style={{
-              color: FRIDAY_ISLAND_COLORS.inkSecondary,
+              color: colors.inkSecondary,
               fontSize: 16,
               lineHeight: 22,
               textAlign: "center",
@@ -67,7 +68,7 @@ export function FridaySignInView() {
           {account.failure ? (
             <Text
               style={{
-                color: FRIDAY_ISLAND_COLORS.danger,
+                color: colors.danger,
                 fontSize: 13,
                 lineHeight: 18,
                 textAlign: "center",
@@ -88,7 +89,7 @@ export function FridaySignInView() {
               minHeight: 50,
               borderRadius: FRIDAY_ISLAND_RADIUS.card - 2,
               borderCurve: "continuous",
-              backgroundColor: FRIDAY_ISLAND_COLORS.mint,
+              backgroundColor: colors.accent,
               alignItems: "center",
               justifyContent: "center",
               flexDirection: "row",
@@ -97,11 +98,11 @@ export function FridaySignInView() {
             })}
           >
             {account.signingIn ? (
-              <AppActivityIndicator size="small" color={FRIDAY_ISLAND_COLORS.onMint} />
+              <AppActivityIndicator size="small" color={colors.onAccent} />
             ) : null}
             <Text
               style={{
-                color: FRIDAY_ISLAND_COLORS.onMint,
+                color: colors.onAccent,
                 fontSize: 17,
                 fontWeight: "700",
               }}

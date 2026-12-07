@@ -110,6 +110,7 @@ import { SettingsAddonsRouteScreen } from "./features/settings/SettingsAddonsRou
 import { SettingsAuthRouteScreen } from "./features/settings/SettingsAuthRouteScreen";
 import { SettingsFridayAccountRouteScreen } from "./features/settings/SettingsFridayAccountRouteScreen";
 import { FridayChatRouteScreen } from "./features/friday-chat/FridayChatRouteScreen";
+import { useFridayIslandColors } from "./features/friday-chat/fridayIslandTheme";
 import { FridayVoiceRouteScreen } from "./features/voice/FridayVoiceRouteScreen";
 import { FridayContextRouteScreen } from "./features/context/FridayContextRouteScreen";
 import { TodayWidgetPreviewRouteScreen } from "./features/context/TodayWidgetPreviewRouteScreen";
@@ -628,8 +629,6 @@ const RootStackConfig = createWorkspaceStackNavigator({
       linking: { path: "ask", alias: ["friday-chat"] },
       options: {
         headerShown: false,
-        statusBarStyle: "light",
-        contentStyle: { backgroundColor: "#08090B" },
       },
     }),
     FridayVoice: createNativeStackScreen({
@@ -987,6 +986,7 @@ export const RootStack = RootStackConfig.with(function AdaptiveRootStack({ Navig
   const nativeMetrics = useNativeLayoutMetrics();
   const usesSplitView = deriveLayout({ width, height, nativeMetrics }).usesSplitView;
   const resolve = useMessages();
+  const fridayColors = useFridayIslandColors();
 
   /* oxlint-disable react/no-unstable-nested-components -- React Navigation invokes screenLayout as a render callback. */
   return (
@@ -1004,6 +1004,9 @@ export const RootStack = RootStackConfig.with(function AdaptiveRootStack({ Navig
           // In release builds react-native-screens decides the iOS status bar style, and its
           // "auto" style can follow the phone's appearance instead of the app's theme.
           ...(Platform.OS === "ios" ? { statusBarStyle: theme.dark ? "light" : "dark" } : {}),
+          ...(route.name === "FridayChat"
+            ? { contentStyle: { backgroundColor: fridayColors.background } }
+            : {}),
           ...(Platform.OS === "android"
             ? {
                 animation: androidWorkspaceDestinationAnimation(

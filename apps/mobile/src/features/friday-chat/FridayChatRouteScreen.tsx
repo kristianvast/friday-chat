@@ -28,9 +28,9 @@ import { FridayLivingBackdrop } from "./FridayLivingBackdrop";
 import { FridaySignInView } from "./FridaySignInView";
 import {
   dotoTextStyle,
-  FRIDAY_ISLAND_COLORS,
   FRIDAY_ISLAND_RADIUS,
   useFridayDotoFont,
+  useFridayIslandColors,
 } from "./fridayIslandTheme";
 import { getFridayChatEngine, useFridayChat } from "./fridayChatRuntime";
 
@@ -46,6 +46,7 @@ const HEADER_BAR_HEIGHT = 48;
 
 export function FridayChatRouteScreen() {
   const gt = useGT();
+  const colors = useFridayIslandColors();
   const navigation = useNavigation();
   const route = useRoute();
   const isFocused = useIsFocused();
@@ -142,7 +143,7 @@ export function FridayChatRouteScreen() {
   if (!account.signedIn) {
     if (!account.hydrated) {
       return (
-        <View className="flex-1" style={{ backgroundColor: FRIDAY_ISLAND_COLORS.background }}>
+        <View className="flex-1" style={{ backgroundColor: colors.background }}>
           <FridayLivingBackdrop />
         </View>
       );
@@ -212,7 +213,7 @@ export function FridayChatRouteScreen() {
         />
       }
     >
-      <View className="flex-1" style={{ backgroundColor: FRIDAY_ISLAND_COLORS.background }}>
+      <View className="flex-1" style={{ backgroundColor: colors.background }}>
         {isEmptyChat ? <FridayLivingBackdrop /> : null}
 
         <View className="flex-1">
@@ -244,9 +245,9 @@ export function FridayChatRouteScreen() {
                       marginTop: 8,
                       padding: 12,
                       borderRadius: FRIDAY_ISLAND_RADIUS.card,
-                      backgroundColor: FRIDAY_ISLAND_COLORS.dangerSoft,
+                      backgroundColor: colors.dangerSoft,
                       borderWidth: StyleSheet.hairlineWidth,
-                      borderColor: FRIDAY_ISLAND_COLORS.dangerBorder,
+                      borderColor: colors.dangerBorder,
                       flexDirection: "row",
                       alignItems: "center",
                       gap: 10,
@@ -256,7 +257,7 @@ export function FridayChatRouteScreen() {
                     <Text
                       style={{
                         flex: 1,
-                        color: FRIDAY_ISLAND_COLORS.danger,
+                        color: colors.danger,
                         fontSize: 14,
                         lineHeight: 19,
                       }}
@@ -326,19 +327,15 @@ export function FridayChatRouteScreen() {
               width: 40,
               height: 40,
               borderRadius: 20,
-              backgroundColor: FRIDAY_ISLAND_COLORS.glassFill,
+              backgroundColor: colors.glassFill,
               borderWidth: StyleSheet.hairlineWidth,
-              borderColor: FRIDAY_ISLAND_COLORS.hairline,
+              borderColor: colors.hairline,
               alignItems: "center",
               justifyContent: "center",
               opacity: pressed ? 0.72 : 1,
             })}
           >
-            <SymbolView
-              name="line.3.horizontal"
-              size={17}
-              tintColor={FRIDAY_ISLAND_COLORS.inkPrimary}
-            />
+            <SymbolView name="line.3.horizontal" size={17} tintColor={colors.inkPrimary} />
           </Pressable>
 
           <Pressable
@@ -356,11 +353,9 @@ export function FridayChatRouteScreen() {
               paddingHorizontal: 12,
               height: 38,
               borderRadius: FRIDAY_ISLAND_RADIUS.pill,
-              backgroundColor: FRIDAY_ISLAND_COLORS.glassFill,
+              backgroundColor: colors.glassFill,
               borderWidth: StyleSheet.hairlineWidth,
-              borderColor: snapshot.replying
-                ? FRIDAY_ISLAND_COLORS.hairlineStrong
-                : FRIDAY_ISLAND_COLORS.hairline,
+              borderColor: snapshot.replying ? colors.hairlineStrong : colors.hairline,
               opacity: pressed ? 0.78 : 1,
             })}
           >
@@ -370,17 +365,10 @@ export function FridayChatRouteScreen() {
               phase={titleEyePhase}
               glow={snapshot.replying}
             />
-            <Text
-              style={[
-                dotoTextStyle(dotoLoaded, 16, "800"),
-                { color: FRIDAY_ISLAND_COLORS.inkPrimary },
-              ]}
-            >
+            <Text style={[dotoTextStyle(dotoLoaded, 16, "800"), { color: colors.inkPrimary }]}>
               {gt("Friday")}
             </Text>
-            <Text
-              style={[dotoTextStyle(dotoLoaded, 12, "800"), { color: FRIDAY_ISLAND_COLORS.mint }]}
-            >
+            <Text style={[dotoTextStyle(dotoLoaded, 12, "800"), { color: colors.accent }]}>
               {snapshot.mode === "thinking" ? gt("Thinking") : gt("Fast")}
             </Text>
           </Pressable>
@@ -398,19 +386,15 @@ export function FridayChatRouteScreen() {
               width: 40,
               height: 40,
               borderRadius: 20,
-              backgroundColor: FRIDAY_ISLAND_COLORS.glassFill,
+              backgroundColor: colors.glassFill,
               borderWidth: StyleSheet.hairlineWidth,
-              borderColor: FRIDAY_ISLAND_COLORS.hairline,
+              borderColor: colors.hairline,
               alignItems: "center",
               justifyContent: "center",
               opacity: snapshot.replying ? 0.45 : pressed ? 0.72 : 1,
             })}
           >
-            <SymbolView
-              name="square.and.pencil"
-              size={16}
-              tintColor={FRIDAY_ISLAND_COLORS.inkPrimary}
-            />
+            <SymbolView name="square.and.pencil" size={16} tintColor={colors.inkPrimary} />
           </Pressable>
         </View>
       </View>

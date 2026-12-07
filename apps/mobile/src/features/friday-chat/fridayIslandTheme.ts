@@ -1,38 +1,17 @@
 import { useFonts } from "expo-font";
 import { Platform, type TextStyle } from "react-native";
 
+import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { useFacePreferences } from "./facePreferences";
+import { fridayIslandColors, type FridayIslandColors } from "./fridayIslandColors";
+
 export const FRIDAY_DOTO_FONT_FAMILY = "Doto";
 
-export const FRIDAY_ISLAND_COLORS = {
-  background: "#08090B",
-  canvasElevated: "#0D0E11",
-  surface: "#121417",
-  surfaceSubtle: "rgba(21, 24, 28, 0.88)",
-  glassFill: "rgba(15, 18, 21, 0.78)",
-  glassProminent: "rgba(18, 22, 25, 0.86)",
-  userBubble: "rgba(23, 30, 27, 0.94)",
-  eyeHousing: "#0B0C0E",
-  eyeInk: "#080A0D",
-  eyeWhite: "#F4F6FA",
-  mint: "#ADFAA7",
-  mintDeep: "#29AD70",
-  mintSoft: "rgba(173, 250, 167, 0.14)",
-  mintGlow: "rgba(173, 250, 167, 0.24)",
-  onMint: "#0D0F14",
-  hairline: "rgba(173, 250, 167, 0.18)",
-  hairlineStrong: "rgba(173, 250, 167, 0.36)",
-  rimSubtle: "rgba(255, 255, 255, 0.10)",
-  inkPrimary: "#F4F5F7",
-  inkSecondary: "#B3B9BE",
-  inkMuted: "#8B9399",
-  amber: "#FBC030",
-  amberSoft: "rgba(251, 192, 48, 0.14)",
-  amberBorder: "rgba(251, 192, 48, 0.36)",
-  danger: "#FF9A8A",
-  dangerSoft: "rgba(255, 154, 138, 0.12)",
-  dangerBorder: "rgba(255, 154, 138, 0.38)",
-  scrim: "rgba(0, 0, 0, 0.48)",
-} as const;
+export function useFridayIslandColors(): FridayIslandColors {
+  const { color } = useFacePreferences();
+  const { themeAppearance } = useAppearancePreferences();
+  return fridayIslandColors(color, themeAppearance);
+}
 
 export const FRIDAY_ISLAND_SPACE = {
   xs: 4,

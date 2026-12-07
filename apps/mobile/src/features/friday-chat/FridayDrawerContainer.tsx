@@ -12,7 +12,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { FridayLivingBackdrop } from "./FridayLivingBackdrop";
-import { FRIDAY_ISLAND_COLORS } from "./fridayIslandTheme";
+import { useFridayIslandColors } from "./fridayIslandTheme";
 
 const DrawerGestureExclusionContext = createContext<SharedValue<number> | null>(null);
 
@@ -50,6 +50,7 @@ export function FridayDrawerContainer(props: {
   readonly children: ReactNode;
 }) {
   const gt = useGT();
+  const colors = useFridayIslandColors();
   const { width: screenWidth } = useWindowDimensions();
   const drawerWidth = Math.min(Math.round(screenWidth * 0.84), 330);
   const progress = useSharedValue(props.open ? 1 : 0);
@@ -135,21 +136,18 @@ export function FridayDrawerContainer(props: {
   }));
 
   const scrimStyle = useAnimatedStyle(() => ({
-    opacity: progress.get() * 0.5,
+    opacity: progress.get(),
   }));
 
   return (
     <DrawerGestureExclusionContext value={horizontalScrollBlocked}>
       <GestureDetector gesture={panGesture}>
-        <View
-          className="flex-1"
-          style={{ backgroundColor: FRIDAY_ISLAND_COLORS.background, overflow: "hidden" }}
-        >
+        <View className="flex-1" style={{ backgroundColor: colors.background, overflow: "hidden" }}>
           <Animated.View style={[StyleSheet.absoluteFill, mainStyle]}>
             {props.children}
             <Animated.View
               pointerEvents={props.open ? "auto" : "none"}
-              style={[StyleSheet.absoluteFill, { backgroundColor: "#000000" }, scrimStyle]}
+              style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }, scrimStyle]}
             >
               <Pressable
                 accessibilityRole="button"
@@ -170,7 +168,7 @@ export function FridayDrawerContainer(props: {
                 left: 0,
                 width: drawerWidth,
                 borderRightWidth: StyleSheet.hairlineWidth,
-                borderRightColor: FRIDAY_ISLAND_COLORS.hairline,
+                borderRightColor: colors.hairline,
                 shadowColor: "#000000",
                 shadowOpacity: props.open ? 0.36 : 0,
                 shadowRadius: 20,

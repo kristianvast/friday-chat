@@ -20,9 +20,9 @@ import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import type { FridayComposerTarget } from "./composerTarget";
 import { DrawerHorizontalScrollGuard } from "./FridayDrawerContainer";
 import {
-  FRIDAY_ISLAND_COLORS,
   FRIDAY_ISLAND_RADIUS,
   FRIDAY_ISLAND_SPACE,
+  useFridayIslandColors,
 } from "./fridayIslandTheme";
 
 function openVoice(onOpenVoice: () => void) {
@@ -42,6 +42,7 @@ export function FridayChatComposer(props: {
   readonly onOpenVoice: () => void;
 }) {
   const gt = useGT();
+  const colors = useFridayIslandColors();
   const composerChrome = useComposerChrome();
   const bottomInset = useComposerBottomInset();
   const keyboardHeight = useKeyboardState((state) => state.height);
@@ -51,9 +52,9 @@ export function FridayChatComposer(props: {
   const editorTextStyle = useMemo(
     () => ({
       ...bodyRole,
-      color: FRIDAY_ISLAND_COLORS.inkPrimary,
+      color: colors.inkPrimary,
     }),
-    [bodyRole],
+    [bodyRole, colors.inkPrimary],
   );
 
   const { onOpenVoice } = props;
@@ -129,11 +130,9 @@ export function FridayChatComposer(props: {
             borderCurve: "continuous",
             paddingHorizontal: 8,
             paddingVertical: Math.max(composerChrome.paddingVertical, 4),
-            backgroundColor: FRIDAY_ISLAND_COLORS.glassProminent,
+            backgroundColor: colors.glassProminent,
             borderWidth: props.replying ? 1.2 : StyleSheet.hairlineWidth,
-            borderColor: props.replying
-              ? FRIDAY_ISLAND_COLORS.hairlineStrong
-              : FRIDAY_ISLAND_COLORS.hairline,
+            borderColor: props.replying ? colors.hairlineStrong : colors.hairline,
           }}
         >
           <Animated.View
@@ -170,17 +169,13 @@ export function FridayChatComposer(props: {
                       width: 36,
                       height: 36,
                       borderRadius: 18,
-                      backgroundColor: FRIDAY_ISLAND_COLORS.mint,
+                      backgroundColor: colors.accent,
                       alignItems: "center",
                       justifyContent: "center",
                       opacity: pressed ? 0.78 : 1,
                     })}
                   >
-                    <SymbolView
-                      name="stop.fill"
-                      size={12}
-                      tintColor={FRIDAY_ISLAND_COLORS.onMint}
-                    />
+                    <SymbolView name="stop.fill" size={12} tintColor={colors.onAccent} />
                   </Pressable>
                 ) : !hasDraft && props.target === "friday" ? (
                   <Pressable
@@ -191,13 +186,13 @@ export function FridayChatComposer(props: {
                       width: 36,
                       height: 36,
                       borderRadius: 18,
-                      backgroundColor: FRIDAY_ISLAND_COLORS.mint,
+                      backgroundColor: colors.accent,
                       alignItems: "center",
                       justifyContent: "center",
                       opacity: pressed ? 0.78 : 1,
                     })}
                   >
-                    <SymbolView name="mic" size={16} tintColor={FRIDAY_ISLAND_COLORS.onMint} />
+                    <SymbolView name="mic" size={16} tintColor={colors.onAccent} />
                   </Pressable>
                 ) : (
                   <Pressable
@@ -209,9 +204,7 @@ export function FridayChatComposer(props: {
                       width: 36,
                       height: 36,
                       borderRadius: 18,
-                      backgroundColor: hasDraft
-                        ? FRIDAY_ISLAND_COLORS.mint
-                        : FRIDAY_ISLAND_COLORS.surfaceSubtle,
+                      backgroundColor: hasDraft ? colors.accent : colors.surfaceSubtle,
                       alignItems: "center",
                       justifyContent: "center",
                       opacity: pressed && hasDraft ? 0.78 : 1,
@@ -220,9 +213,7 @@ export function FridayChatComposer(props: {
                     <SymbolView
                       name="arrow.up"
                       size={16}
-                      tintColor={
-                        hasDraft ? FRIDAY_ISLAND_COLORS.onMint : FRIDAY_ISLAND_COLORS.inkMuted
-                      }
+                      tintColor={hasDraft ? colors.onAccent : colors.inkMuted}
                     />
                   </Pressable>
                 )}

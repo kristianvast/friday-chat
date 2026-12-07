@@ -27,10 +27,10 @@ import type { ChatSummary } from "./chatTypes";
 import { FridayEyeCapsule } from "./FridayEyeCapsule";
 import {
   dotoTextStyle,
-  FRIDAY_ISLAND_COLORS,
   FRIDAY_ISLAND_RADIUS,
   FRIDAY_ISLAND_SPACE,
   useFridayDotoFont,
+  useFridayIslandColors,
 } from "./fridayIslandTheme";
 import { getFridayChatEngine } from "./fridayChatRuntime";
 
@@ -42,6 +42,7 @@ export function FridayHistoryDrawer(props: {
   readonly onOpenSettings: () => void;
 }) {
   const gt = useGT();
+  const colors = useFridayIslandColors();
   const messages = useMessages();
   const insets = useSafeAreaInsets();
   const account = useFridayCloudAccount();
@@ -102,12 +103,7 @@ export function FridayHistoryDrawer(props: {
       >
         <View className="flex-row items-center" style={{ gap: 10 }}>
           <FridayEyeCapsule width={36} height={22} />
-          <Text
-            style={[
-              dotoTextStyle(dotoLoaded, 19, "800"),
-              { color: FRIDAY_ISLAND_COLORS.inkPrimary },
-            ]}
-          >
+          <Text style={[dotoTextStyle(dotoLoaded, 19, "800"), { color: colors.inkPrimary }]}>
             {gt("Friday")}
           </Text>
         </View>
@@ -121,15 +117,15 @@ export function FridayHistoryDrawer(props: {
             height: 34,
             borderRadius: FRIDAY_ISLAND_RADIUS.chip,
             borderCurve: "continuous",
-            backgroundColor: FRIDAY_ISLAND_COLORS.glassFill,
+            backgroundColor: colors.glassFill,
             borderWidth: StyleSheet.hairlineWidth,
-            borderColor: FRIDAY_ISLAND_COLORS.hairline,
+            borderColor: colors.hairline,
             alignItems: "center",
             justifyContent: "center",
             opacity: props.snapshot.replying ? 0.45 : pressed ? 0.72 : 1,
           })}
         >
-          <SymbolView name="square.and.pencil" size={16} tintColor={FRIDAY_ISLAND_COLORS.mint} />
+          <SymbolView name="square.and.pencil" size={16} tintColor={colors.accent} />
         </Pressable>
       </View>
 
@@ -143,24 +139,24 @@ export function FridayHistoryDrawer(props: {
           gap: 7,
           borderRadius: 12,
           borderCurve: "continuous",
-          backgroundColor: FRIDAY_ISLAND_COLORS.glassFill,
+          backgroundColor: colors.glassFill,
           borderWidth: StyleSheet.hairlineWidth,
-          borderColor: FRIDAY_ISLAND_COLORS.hairline,
+          borderColor: colors.hairline,
         }}
       >
-        <SymbolView name="magnifyingglass" size={14} tintColor={FRIDAY_ISLAND_COLORS.mint} />
+        <SymbolView name="magnifyingglass" size={14} tintColor={colors.accent} />
         <TextInput
           value={search}
           onChangeText={setSearch}
           placeholder={gt("Search")}
-          placeholderTextColor={FRIDAY_ISLAND_COLORS.inkMuted}
+          placeholderTextColor={colors.inkMuted}
           autoCorrect={false}
           returnKeyType="search"
-          selectionColor={FRIDAY_ISLAND_COLORS.mint}
+          selectionColor={colors.accent}
           style={{
             flex: 1,
             fontSize: 15,
-            color: FRIDAY_ISLAND_COLORS.inkPrimary,
+            color: colors.inkPrimary,
             paddingVertical: 0,
           }}
         />
@@ -171,11 +167,7 @@ export function FridayHistoryDrawer(props: {
             onPress={() => setSearch("")}
             hitSlop={8}
           >
-            <SymbolView
-              name="xmark.circle.fill"
-              size={15}
-              tintColor={FRIDAY_ISLAND_COLORS.inkMuted}
-            />
+            <SymbolView name="xmark.circle.fill" size={15} tintColor={colors.inkMuted} />
           </Pressable>
         ) : null}
       </View>
@@ -188,7 +180,7 @@ export function FridayHistoryDrawer(props: {
         {trimmedSearch ? (
           searchHits.length === 0 ? (
             <View className="items-center py-10">
-              <Text style={{ color: FRIDAY_ISLAND_COLORS.inkSecondary, fontSize: 14 }}>
+              <Text style={{ color: colors.inkSecondary, fontSize: 14 }}>
                 {gt('No matches for "{query}"', { query: trimmedSearch })}
               </Text>
             </View>
@@ -209,16 +201,16 @@ export function FridayHistoryDrawer(props: {
                     paddingVertical: 9,
                     borderRadius: FRIDAY_ISLAND_RADIUS.chip,
                     backgroundColor: selected
-                      ? FRIDAY_ISLAND_COLORS.mintSoft
+                      ? colors.accentSoft
                       : pressed
-                        ? FRIDAY_ISLAND_COLORS.surfaceSubtle
+                        ? colors.surfaceSubtle
                         : "transparent",
                   })}
                 >
                   <Text
                     numberOfLines={1}
                     style={{
-                      color: FRIDAY_ISLAND_COLORS.inkPrimary,
+                      color: colors.inkPrimary,
                       fontSize: 14,
                       fontWeight: "600",
                     }}
@@ -229,7 +221,7 @@ export function FridayHistoryDrawer(props: {
                     <Text
                       numberOfLines={2}
                       style={{
-                        color: FRIDAY_ISLAND_COLORS.inkSecondary,
+                        color: colors.inkSecondary,
                         fontSize: 12,
                         marginTop: 2,
                       }}
@@ -257,23 +249,19 @@ export function FridayHistoryDrawer(props: {
                   paddingVertical: 10,
                   borderRadius: FRIDAY_ISLAND_RADIUS.chip,
                   backgroundColor: isCurrentEmpty
-                    ? FRIDAY_ISLAND_COLORS.mintSoft
+                    ? colors.accentSoft
                     : pressed
-                      ? FRIDAY_ISLAND_COLORS.surfaceSubtle
+                      ? colors.surfaceSubtle
                       : "transparent",
                   borderWidth: isCurrentEmpty ? StyleSheet.hairlineWidth : 0,
-                  borderColor: FRIDAY_ISLAND_COLORS.hairline,
+                  borderColor: colors.hairline,
                 };
               }}
             >
-              <SymbolView
-                name="square.and.pencil"
-                size={15}
-                tintColor={FRIDAY_ISLAND_COLORS.mint}
-              />
+              <SymbolView name="square.and.pencil" size={15} tintColor={colors.accent} />
               <Text
                 style={{
-                  color: FRIDAY_ISLAND_COLORS.inkPrimary,
+                  color: colors.inkPrimary,
                   fontSize: 15,
                   fontWeight: "600",
                 }}
@@ -290,12 +278,12 @@ export function FridayHistoryDrawer(props: {
                 <SymbolView
                   name="bubble.left.and.bubble.right"
                   size={24}
-                  tintColor={FRIDAY_ISLAND_COLORS.mint}
+                  tintColor={colors.accent}
                 />
                 <Text
                   style={[
                     dotoTextStyle(dotoLoaded, 14, "700"),
-                    { color: FRIDAY_ISLAND_COLORS.inkPrimary, marginTop: 4 },
+                    { color: colors.inkPrimary, marginTop: 4 },
                   ]}
                 >
                   {gt("No chats yet")}
@@ -308,7 +296,7 @@ export function FridayHistoryDrawer(props: {
                     style={[
                       dotoTextStyle(dotoLoaded, 12, "800"),
                       {
-                        color: FRIDAY_ISLAND_COLORS.inkSecondary,
+                        color: colors.inkSecondary,
                         paddingHorizontal: 12,
                         paddingBottom: 4,
                       },
@@ -333,22 +321,22 @@ export function FridayHistoryDrawer(props: {
                           paddingVertical: 9,
                           borderRadius: FRIDAY_ISLAND_RADIUS.chip,
                           backgroundColor: selected
-                            ? FRIDAY_ISLAND_COLORS.mintSoft
+                            ? colors.accentSoft
                             : pressed
-                              ? FRIDAY_ISLAND_COLORS.surfaceSubtle
+                              ? colors.surfaceSubtle
                               : "transparent",
                           borderWidth: selected ? StyleSheet.hairlineWidth : 0,
-                          borderColor: FRIDAY_ISLAND_COLORS.hairline,
+                          borderColor: colors.hairline,
                         })}
                       >
                         {summary.pinned ? (
-                          <SymbolView name="pin" size={11} tintColor={FRIDAY_ISLAND_COLORS.mint} />
+                          <SymbolView name="pin" size={11} tintColor={colors.accent} />
                         ) : null}
                         <Text
                           numberOfLines={1}
                           style={{
                             flex: 1,
-                            color: FRIDAY_ISLAND_COLORS.inkPrimary,
+                            color: colors.inkPrimary,
                             fontSize: 15,
                           }}
                         >
@@ -367,7 +355,7 @@ export function FridayHistoryDrawer(props: {
       <View
         style={{
           height: StyleSheet.hairlineWidth,
-          backgroundColor: FRIDAY_ISLAND_COLORS.hairline,
+          backgroundColor: colors.hairline,
         }}
       />
 
@@ -389,7 +377,7 @@ export function FridayHistoryDrawer(props: {
               paddingHorizontal: 8,
               paddingVertical: 8,
               borderRadius: FRIDAY_ISLAND_RADIUS.chip,
-              backgroundColor: pressed ? FRIDAY_ISLAND_COLORS.surfaceSubtle : "transparent",
+              backgroundColor: pressed ? colors.surfaceSubtle : "transparent",
             })}
           >
             <View
@@ -397,7 +385,7 @@ export function FridayHistoryDrawer(props: {
                 width: 28,
                 height: 28,
                 borderRadius: 14,
-                backgroundColor: FRIDAY_ISLAND_COLORS.surfaceSubtle,
+                backgroundColor: colors.surfaceSubtle,
                 alignItems: "center",
                 justifyContent: "center",
               }}
@@ -405,27 +393,27 @@ export function FridayHistoryDrawer(props: {
               <SymbolView
                 name={NAVIGATION_TAB_ICONS[tab]}
                 size={15}
-                tintColor={FRIDAY_ISLAND_COLORS.inkSecondary}
+                tintColor={colors.inkSecondary}
               />
             </View>
             <Text
               style={{
                 flex: 1,
-                color: FRIDAY_ISLAND_COLORS.inkPrimary,
+                color: colors.inkPrimary,
                 fontSize: 15,
                 fontWeight: "500",
               }}
             >
               {messages(WORKSPACE_TAB_LABELS[tab])}
             </Text>
-            <SymbolView name="chevron.right" size={11} tintColor={FRIDAY_ISLAND_COLORS.inkMuted} />
+            <SymbolView name="chevron.right" size={11} tintColor={colors.inkMuted} />
           </Pressable>
         ))}
 
         <View
           style={{
             height: StyleSheet.hairlineWidth,
-            backgroundColor: FRIDAY_ISLAND_COLORS.hairline,
+            backgroundColor: colors.hairline,
             marginVertical: FRIDAY_ISLAND_SPACE.xs,
             marginHorizontal: 6,
           }}
@@ -446,7 +434,7 @@ export function FridayHistoryDrawer(props: {
             paddingHorizontal: 8,
             paddingVertical: 8,
             borderRadius: FRIDAY_ISLAND_RADIUS.chip,
-            backgroundColor: pressed ? FRIDAY_ISLAND_COLORS.surfaceSubtle : "transparent",
+            backgroundColor: pressed ? colors.surfaceSubtle : "transparent",
           })}
         >
           <View
@@ -454,24 +442,24 @@ export function FridayHistoryDrawer(props: {
               width: 28,
               height: 28,
               borderRadius: 14,
-              backgroundColor: FRIDAY_ISLAND_COLORS.mintSoft,
+              backgroundColor: colors.accentSoft,
               alignItems: "center",
               justifyContent: "center",
             }}
           >
-            <SymbolView name="brain" size={14} tintColor={FRIDAY_ISLAND_COLORS.mint} />
+            <SymbolView name="brain" size={14} tintColor={colors.accent} />
           </View>
           <Text
             style={{
               flex: 1,
-              color: FRIDAY_ISLAND_COLORS.inkPrimary,
+              color: colors.inkPrimary,
               fontSize: 15,
               fontWeight: "500",
             }}
           >
             {gt("Context")}
           </Text>
-          <SymbolView name="chevron.right" size={11} tintColor={FRIDAY_ISLAND_COLORS.inkMuted} />
+          <SymbolView name="chevron.right" size={11} tintColor={colors.inkMuted} />
         </Pressable>
 
         <Pressable
@@ -489,7 +477,7 @@ export function FridayHistoryDrawer(props: {
             paddingHorizontal: 8,
             paddingVertical: 8,
             borderRadius: FRIDAY_ISLAND_RADIUS.chip,
-            backgroundColor: pressed ? FRIDAY_ISLAND_COLORS.surfaceSubtle : "transparent",
+            backgroundColor: pressed ? colors.surfaceSubtle : "transparent",
           })}
         >
           <View
@@ -497,14 +485,14 @@ export function FridayHistoryDrawer(props: {
               width: 28,
               height: 28,
               borderRadius: 14,
-              backgroundColor: FRIDAY_ISLAND_COLORS.mintSoft,
+              backgroundColor: colors.accentSoft,
               alignItems: "center",
               justifyContent: "center",
             }}
           >
             <Text
               style={{
-                color: FRIDAY_ISLAND_COLORS.mint,
+                color: colors.accent,
                 fontSize: 12,
                 fontWeight: "700",
               }}
@@ -516,18 +504,16 @@ export function FridayHistoryDrawer(props: {
             <Text
               numberOfLines={1}
               style={{
-                color: FRIDAY_ISLAND_COLORS.inkPrimary,
+                color: colors.inkPrimary,
                 fontSize: 14,
                 fontWeight: "600",
               }}
             >
               {displayEmail}
             </Text>
-            <Text style={{ color: FRIDAY_ISLAND_COLORS.inkSecondary, fontSize: 11 }}>
-              {gt("Settings")}
-            </Text>
+            <Text style={{ color: colors.inkSecondary, fontSize: 11 }}>{gt("Settings")}</Text>
           </View>
-          <SymbolView name="gearshape" size={15} tintColor={FRIDAY_ISLAND_COLORS.inkSecondary} />
+          <SymbolView name="gearshape" size={15} tintColor={colors.inkSecondary} />
         </Pressable>
       </View>
     </View>

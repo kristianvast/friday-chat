@@ -36,6 +36,11 @@ const SETTINGS_SEARCH_TERMS = {
     msg("agent activity", { $context: "settings search keyword" }),
   ],
   SettingsAppearance: [
+    msg("friday", { $context: "settings search keyword" }),
+    msg("eyes", { $context: "settings search keyword" }),
+    msg("eye color", { $context: "settings search keyword" }),
+    msg("mood", { $context: "settings search keyword" }),
+    msg("avatar", { $context: "settings search keyword" }),
     msg("theme", { $context: "settings search keyword" }),
     msg("dark mode", { $context: "settings search keyword" }),
     msg("light mode", { $context: "settings search keyword" }),

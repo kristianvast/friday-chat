@@ -24,10 +24,10 @@ import { DrawerHorizontalScrollGuard } from "./FridayDrawerContainer";
 import { FridayEyeCapsule } from "./FridayEyeCapsule";
 import {
   dotoTextStyle,
-  FRIDAY_ISLAND_COLORS,
   FRIDAY_ISLAND_RADIUS,
   FRIDAY_ISLAND_SPACE,
   useFridayDotoFont,
+  useFridayIslandColors,
 } from "./fridayIslandTheme";
 
 export function FridayEmptyChatState(props: {
@@ -36,6 +36,7 @@ export function FridayEmptyChatState(props: {
   readonly composerFocused: boolean;
 }) {
   const gt = useGT();
+  const colors = useFridayIslandColors();
   const dotoLoaded = useFridayDotoFont();
   const isTyping = props.draftLength > 0 || props.composerFocused;
   const lookX = !isTyping
@@ -51,9 +52,9 @@ export function FridayEmptyChatState(props: {
         <Svg width={210} height={210} style={{ position: "absolute" }} pointerEvents="none">
           <Defs>
             <RadialGradient id="emptyHalo" cx="50%" cy="50%" r="50%">
-              <Stop offset="0%" stopColor={FRIDAY_ISLAND_COLORS.mint} stopOpacity={0.22} />
-              <Stop offset="45%" stopColor={FRIDAY_ISLAND_COLORS.mint} stopOpacity={0.07} />
-              <Stop offset="100%" stopColor={FRIDAY_ISLAND_COLORS.mint} stopOpacity={0} />
+              <Stop offset="0%" stopColor={colors.accent} stopOpacity={0.22} />
+              <Stop offset="45%" stopColor={colors.accent} stopOpacity={0.07} />
+              <Stop offset="100%" stopColor={colors.accent} stopOpacity={0} />
             </RadialGradient>
           </Defs>
           <Circle cx={105} cy={105} r={105} fill="url(#emptyHalo)" />
@@ -73,7 +74,7 @@ export function FridayEmptyChatState(props: {
         style={[
           dotoTextStyle(dotoLoaded, 26, "800"),
           {
-            color: FRIDAY_ISLAND_COLORS.inkPrimary,
+            color: colors.inkPrimary,
             textAlign: "center",
             marginTop: 12,
           },
@@ -85,7 +86,7 @@ export function FridayEmptyChatState(props: {
       {props.waitlisted ? (
         <Text
           style={{
-            color: FRIDAY_ISLAND_COLORS.inkSecondary,
+            color: colors.inkSecondary,
             fontSize: 14,
             lineHeight: 20,
             textAlign: "center",
@@ -105,6 +106,7 @@ function AgentDispatchChip(props: {
   readonly onOpenThread: (dispatch: ChatAgentDispatch) => void;
 }) {
   const gt = useGT();
+  const colors = useFridayIslandColors();
   const outboxByThreadKey = useThreadOutboxMessages();
 
   const isQueued = useMemo(() => {
@@ -143,30 +145,28 @@ function AgentDispatchChip(props: {
         paddingVertical: 6,
         minHeight: 32,
         borderRadius: FRIDAY_ISLAND_RADIUS.pill,
-        backgroundColor: isQueued ? FRIDAY_ISLAND_COLORS.amberSoft : FRIDAY_ISLAND_COLORS.mintSoft,
+        backgroundColor: isQueued ? colors.amberSoft : colors.accentSoft,
         borderWidth: StyleSheet.hairlineWidth,
-        borderColor: isQueued
-          ? FRIDAY_ISLAND_COLORS.amberBorder
-          : FRIDAY_ISLAND_COLORS.hairlineStrong,
+        borderColor: isQueued ? colors.amberBorder : colors.hairlineStrong,
         opacity: pressed ? 0.75 : 1,
       })}
     >
       <SymbolView
         name={isQueued ? "clock" : "desktopcomputer"}
         size={12}
-        tintColor={isQueued ? FRIDAY_ISLAND_COLORS.amber : FRIDAY_ISLAND_COLORS.mint}
+        tintColor={isQueued ? colors.amber : colors.accent}
       />
       <Text
         style={{
-          color: isQueued ? FRIDAY_ISLAND_COLORS.amber : FRIDAY_ISLAND_COLORS.mint,
+          color: isQueued ? colors.amber : colors.accent,
           fontSize: 12,
           fontWeight: "700",
         }}
       >
         {statusLabel}
       </Text>
-      <Text style={{ color: FRIDAY_ISLAND_COLORS.inkSecondary, fontSize: 12 }}>{modeLabel}</Text>
-      <SymbolView name="chevron.right" size={10} tintColor={FRIDAY_ISLAND_COLORS.inkSecondary} />
+      <Text style={{ color: colors.inkSecondary, fontSize: 12 }}>{modeLabel}</Text>
+      <SymbolView name="chevron.right" size={10} tintColor={colors.inkSecondary} />
     </Pressable>
   );
 }
@@ -176,6 +176,7 @@ function ThoughtDisclosure(props: {
   readonly seconds?: number | undefined;
 }) {
   const gt = useGT();
+  const colors = useFridayIslandColors();
   const [open, setOpen] = useState(false);
   const label =
     props.seconds !== undefined
@@ -187,8 +188,8 @@ function ThoughtDisclosure(props: {
         marginBottom: 8,
         borderRadius: 12,
         borderWidth: StyleSheet.hairlineWidth,
-        borderColor: FRIDAY_ISLAND_COLORS.hairline,
-        backgroundColor: FRIDAY_ISLAND_COLORS.surfaceSubtle,
+        borderColor: colors.hairline,
+        backgroundColor: colors.surfaceSubtle,
         paddingHorizontal: 12,
         paddingVertical: 8,
       }}
@@ -199,17 +200,15 @@ function ThoughtDisclosure(props: {
         className="flex-row items-center justify-between"
       >
         <View className="flex-row items-center gap-2">
-          <SymbolView name="brain" size={13} tintColor={FRIDAY_ISLAND_COLORS.mint} />
-          <Text
-            style={{ color: FRIDAY_ISLAND_COLORS.inkSecondary, fontSize: 12, fontWeight: "600" }}
-          >
+          <SymbolView name="brain" size={13} tintColor={colors.accent} />
+          <Text style={{ color: colors.inkSecondary, fontSize: 12, fontWeight: "600" }}>
             {label}
           </Text>
         </View>
         <SymbolView
           name={open ? "chevron.up" : "chevron.down"}
           size={12}
-          tintColor={FRIDAY_ISLAND_COLORS.inkMuted}
+          tintColor={colors.inkMuted}
         />
       </Pressable>
       {open ? (
@@ -217,7 +216,7 @@ function ThoughtDisclosure(props: {
           selectable
           style={{
             marginTop: 8,
-            color: FRIDAY_ISLAND_COLORS.inkSecondary,
+            color: colors.inkSecondary,
             fontSize: 12,
             lineHeight: 18,
           }}
@@ -235,6 +234,7 @@ export function FridayPendingQuestionCard(props: {
   readonly onCancel: () => void;
 }) {
   const gt = useGT();
+  const colors = useFridayIslandColors();
   const [selected, setSelected] = useState<Record<string, ReadonlyArray<string>>>({});
   const [note, setNote] = useState("");
 
@@ -270,8 +270,8 @@ export function FridayPendingQuestionCard(props: {
         marginBottom: 10,
         borderRadius: FRIDAY_ISLAND_RADIUS.card,
         borderWidth: StyleSheet.hairlineWidth,
-        borderColor: FRIDAY_ISLAND_COLORS.hairlineStrong,
-        backgroundColor: FRIDAY_ISLAND_COLORS.glassProminent,
+        borderColor: colors.hairlineStrong,
+        backgroundColor: colors.glassProminent,
         padding: 14,
       }}
     >
@@ -279,7 +279,7 @@ export function FridayPendingQuestionCard(props: {
         <Text
           style={{
             marginBottom: 8,
-            color: FRIDAY_ISLAND_COLORS.inkPrimary,
+            color: colors.inkPrimary,
             fontSize: 15,
             fontWeight: "700",
           }}
@@ -291,9 +291,7 @@ export function FridayPendingQuestionCard(props: {
         const picked = selected[q.id] ?? [];
         return (
           <View key={q.id} style={{ marginBottom: 10, gap: 6 }}>
-            <Text
-              style={{ color: FRIDAY_ISLAND_COLORS.inkPrimary, fontSize: 14, fontWeight: "500" }}
-            >
+            <Text style={{ color: colors.inkPrimary, fontSize: 14, fontWeight: "500" }}>
               {q.question}
             </Text>
             <View style={{ gap: 6 }}>
@@ -307,19 +305,15 @@ export function FridayPendingQuestionCard(props: {
                     style={{
                       borderRadius: 12,
                       borderWidth: StyleSheet.hairlineWidth,
-                      borderColor: active
-                        ? FRIDAY_ISLAND_COLORS.mint
-                        : FRIDAY_ISLAND_COLORS.hairline,
-                      backgroundColor: active
-                        ? FRIDAY_ISLAND_COLORS.mintSoft
-                        : FRIDAY_ISLAND_COLORS.surfaceSubtle,
+                      borderColor: active ? colors.accent : colors.hairline,
+                      backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
                       paddingHorizontal: 12,
                       paddingVertical: 9,
                     }}
                   >
                     <Text
                       style={{
-                        color: FRIDAY_ISLAND_COLORS.inkPrimary,
+                        color: colors.inkPrimary,
                         fontSize: 14,
                         fontWeight: "600",
                       }}
@@ -329,7 +323,7 @@ export function FridayPendingQuestionCard(props: {
                     {opt.description ? (
                       <Text
                         style={{
-                          color: FRIDAY_ISLAND_COLORS.inkSecondary,
+                          color: colors.inkSecondary,
                           fontSize: 12,
                           marginTop: 2,
                         }}
@@ -348,17 +342,17 @@ export function FridayPendingQuestionCard(props: {
         value={note}
         onChangeText={setNote}
         placeholder={gt("Optional note…")}
-        placeholderTextColor={FRIDAY_ISLAND_COLORS.inkMuted}
-        selectionColor={FRIDAY_ISLAND_COLORS.mint}
+        placeholderTextColor={colors.inkMuted}
+        selectionColor={colors.accent}
         style={{
           marginBottom: 10,
           borderRadius: 12,
           borderWidth: StyleSheet.hairlineWidth,
-          borderColor: FRIDAY_ISLAND_COLORS.hairline,
-          backgroundColor: FRIDAY_ISLAND_COLORS.surface,
+          borderColor: colors.hairline,
+          backgroundColor: colors.surface,
           paddingHorizontal: 12,
           paddingVertical: 9,
-          color: FRIDAY_ISLAND_COLORS.inkPrimary,
+          color: colors.inkPrimary,
           fontSize: 14,
         }}
       />
@@ -370,12 +364,10 @@ export function FridayPendingQuestionCard(props: {
             paddingHorizontal: 14,
             paddingVertical: 8,
             borderRadius: FRIDAY_ISLAND_RADIUS.pill,
-            backgroundColor: FRIDAY_ISLAND_COLORS.surfaceSubtle,
+            backgroundColor: colors.surfaceSubtle,
           }}
         >
-          <Text
-            style={{ color: FRIDAY_ISLAND_COLORS.inkSecondary, fontSize: 14, fontWeight: "600" }}
-          >
+          <Text style={{ color: colors.inkSecondary, fontSize: 14, fontWeight: "600" }}>
             {gt("Skip")}
           </Text>
         </Pressable>
@@ -386,10 +378,10 @@ export function FridayPendingQuestionCard(props: {
             paddingHorizontal: 16,
             paddingVertical: 8,
             borderRadius: FRIDAY_ISLAND_RADIUS.pill,
-            backgroundColor: FRIDAY_ISLAND_COLORS.mint,
+            backgroundColor: colors.accent,
           }}
         >
-          <Text style={{ color: FRIDAY_ISLAND_COLORS.onMint, fontSize: 14, fontWeight: "700" }}>
+          <Text style={{ color: colors.onAccent, fontSize: 14, fontWeight: "700" }}>
             {gt("Answer")}
           </Text>
         </Pressable>
@@ -405,25 +397,26 @@ export function FridayMessageRow(props: {
   readonly onOpenAgentThread: (dispatch: ChatAgentDispatch) => void;
 }) {
   const gt = useGT();
+  const colors = useFridayIslandColors();
   const [expanded, setExpanded] = useState(false);
   const baseMarkdownStyles = useMarkdownPreviewStyles();
 
   const islandMarkdownStyle = useMemo(
     () => ({
       ...baseMarkdownStyles.nativeTextStyle,
-      color: FRIDAY_ISLAND_COLORS.inkPrimary,
-      strongColor: FRIDAY_ISLAND_COLORS.inkPrimary,
-      mutedColor: FRIDAY_ISLAND_COLORS.inkSecondary,
-      linkColor: FRIDAY_ISLAND_COLORS.mint,
-      inlineCodeColor: FRIDAY_ISLAND_COLORS.mint,
-      codeColor: FRIDAY_ISLAND_COLORS.inkPrimary,
-      codeBackgroundColor: FRIDAY_ISLAND_COLORS.surface,
-      codeBlockBackgroundColor: FRIDAY_ISLAND_COLORS.surface,
-      fileTextColor: FRIDAY_ISLAND_COLORS.inkPrimary,
-      quoteMarkerColor: FRIDAY_ISLAND_COLORS.mint,
-      dividerColor: FRIDAY_ISLAND_COLORS.hairline,
+      color: colors.inkPrimary,
+      strongColor: colors.inkPrimary,
+      mutedColor: colors.inkSecondary,
+      linkColor: colors.accent,
+      inlineCodeColor: colors.accent,
+      codeColor: colors.inkPrimary,
+      codeBackgroundColor: colors.surface,
+      codeBlockBackgroundColor: colors.surface,
+      fileTextColor: colors.inkPrimary,
+      quoteMarkerColor: colors.accent,
+      dividerColor: colors.hairline,
     }),
-    [baseMarkdownStyles.nativeTextStyle],
+    [baseMarkdownStyles.nativeTextStyle, colors],
   );
 
   if (props.message.role === "user") {
@@ -434,9 +427,9 @@ export function FridayMessageRow(props: {
             maxWidth: "85%",
             borderRadius: FRIDAY_ISLAND_RADIUS.bubble,
             borderCurve: "continuous",
-            backgroundColor: FRIDAY_ISLAND_COLORS.userBubble,
+            backgroundColor: colors.userBubble,
             borderWidth: StyleSheet.hairlineWidth,
-            borderColor: FRIDAY_ISLAND_COLORS.hairline,
+            borderColor: colors.hairline,
             paddingHorizontal: 15,
             paddingVertical: 10,
           }}
@@ -458,12 +451,12 @@ export function FridayMessageRow(props: {
               collapsible
               expanded={expanded}
               onToggle={() => setExpanded((v) => !v)}
-              bubbleColor={FRIDAY_ISLAND_COLORS.userBubble}
+              bubbleColor={colors.userBubble}
             >
               <Text
                 selectable
                 style={{
-                  color: FRIDAY_ISLAND_COLORS.inkPrimary,
+                  color: colors.inkPrimary,
                   fontSize: 16,
                   lineHeight: 22,
                 }}
@@ -496,24 +489,20 @@ export function FridayMessageRow(props: {
                 gap: 6,
                 borderRadius: FRIDAY_ISLAND_RADIUS.pill,
                 borderWidth: StyleSheet.hairlineWidth,
-                borderColor: FRIDAY_ISLAND_COLORS.hairline,
-                backgroundColor: FRIDAY_ISLAND_COLORS.surfaceSubtle,
+                borderColor: colors.hairline,
+                backgroundColor: colors.surfaceSubtle,
                 paddingHorizontal: 10,
                 paddingVertical: 4,
               }}
             >
               {props.isStreaming && props.activeAction === act ? (
-                <AppActivityIndicator size="small" color={FRIDAY_ISLAND_COLORS.mint} />
+                <AppActivityIndicator size="small" color={colors.accent} />
               ) : (
-                <SymbolView
-                  name="checkmark.circle.fill"
-                  size={12}
-                  tintColor={FRIDAY_ISLAND_COLORS.mint}
-                />
+                <SymbolView name="checkmark.circle.fill" size={12} tintColor={colors.accent} />
               )}
               <Text
                 style={{
-                  color: FRIDAY_ISLAND_COLORS.inkSecondary,
+                  color: colors.inkSecondary,
                   fontSize: 12,
                   fontWeight: "500",
                 }}
@@ -539,8 +528,8 @@ export function FridayMessageRow(props: {
         />
       ) : props.isStreaming ? (
         <View className="flex-row items-center gap-2 py-2">
-          <AppActivityIndicator size="small" color={FRIDAY_ISLAND_COLORS.mint} />
-          <Text style={{ color: FRIDAY_ISLAND_COLORS.inkSecondary, fontSize: 14 }}>
+          <AppActivityIndicator size="small" color={colors.accent} />
+          <Text style={{ color: colors.inkSecondary, fontSize: 14 }}>
             {props.activeAction || gt("Thinking…")}
           </Text>
         </View>
@@ -576,18 +565,18 @@ export function FridayMessageRow(props: {
                     gap: 6,
                     borderRadius: FRIDAY_ISLAND_RADIUS.pill,
                     borderWidth: StyleSheet.hairlineWidth,
-                    borderColor: FRIDAY_ISLAND_COLORS.hairline,
-                    backgroundColor: FRIDAY_ISLAND_COLORS.surfaceSubtle,
+                    borderColor: colors.hairline,
+                    backgroundColor: colors.surfaceSubtle,
                     paddingHorizontal: 11,
                     paddingVertical: 5,
                   }}
                 >
-                  <SymbolView name="link" size={11} tintColor={FRIDAY_ISLAND_COLORS.mint} />
+                  <SymbolView name="link" size={11} tintColor={colors.accent} />
                   <Text
                     numberOfLines={1}
                     style={{
                       maxWidth: 180,
-                      color: FRIDAY_ISLAND_COLORS.inkSecondary,
+                      color: colors.inkSecondary,
                       fontSize: 12,
                     }}
                   >

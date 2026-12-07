@@ -2,12 +2,13 @@ import { useMemo } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import Svg, { Circle, Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 
-import { FRIDAY_ISLAND_COLORS } from "./fridayIslandTheme";
+import { useFridayIslandColors } from "./fridayIslandTheme";
 
 export function FridayLivingBackdrop(props: {
   readonly subtle?: boolean;
   readonly width?: number;
 }) {
+  const colors = useFridayIslandColors();
   const window = useWindowDimensions();
   const width = props.width ?? window.width;
   const height = window.height;
@@ -45,45 +46,26 @@ export function FridayLivingBackdrop(props: {
   return (
     <View
       pointerEvents="none"
-      style={[
-        StyleSheet.absoluteFill,
-        { backgroundColor: FRIDAY_ISLAND_COLORS.background, overflow: "hidden" },
-      ]}
+      style={[StyleSheet.absoluteFill, { backgroundColor: colors.background, overflow: "hidden" }]}
     >
       <Svg width={width} height={height} style={StyleSheet.absoluteFill}>
         <Defs>
           <RadialGradient id="orbTop" cx="50%" cy="26%" r="55%">
-            <Stop
-              offset="0%"
-              stopColor={FRIDAY_ISLAND_COLORS.mint}
-              stopOpacity={0.16 * intensity}
-            />
-            <Stop
-              offset="55%"
-              stopColor={FRIDAY_ISLAND_COLORS.mint}
-              stopOpacity={0.04 * intensity}
-            />
-            <Stop offset="100%" stopColor={FRIDAY_ISLAND_COLORS.mint} stopOpacity={0} />
+            <Stop offset="0%" stopColor={colors.accent} stopOpacity={0.16 * intensity} />
+            <Stop offset="55%" stopColor={colors.accent} stopOpacity={0.04 * intensity} />
+            <Stop offset="100%" stopColor={colors.accent} stopOpacity={0} />
           </RadialGradient>
           <RadialGradient id="orbBottomLeft" cx="22%" cy="72%" r="50%">
-            <Stop
-              offset="0%"
-              stopColor={FRIDAY_ISLAND_COLORS.mintDeep}
-              stopOpacity={0.13 * intensity}
-            />
-            <Stop offset="100%" stopColor={FRIDAY_ISLAND_COLORS.mintDeep} stopOpacity={0} />
+            <Stop offset="0%" stopColor={colors.accentDeep} stopOpacity={0.13 * intensity} />
+            <Stop offset="100%" stopColor={colors.accentDeep} stopOpacity={0} />
           </RadialGradient>
           <RadialGradient id="orbRight" cx="82%" cy="50%" r="42%">
-            <Stop
-              offset="0%"
-              stopColor={FRIDAY_ISLAND_COLORS.mint}
-              stopOpacity={0.08 * intensity}
-            />
-            <Stop offset="100%" stopColor={FRIDAY_ISLAND_COLORS.mint} stopOpacity={0} />
+            <Stop offset="0%" stopColor={colors.accent} stopOpacity={0.08 * intensity} />
+            <Stop offset="100%" stopColor={colors.accent} stopOpacity={0} />
           </RadialGradient>
         </Defs>
 
-        <Rect x={0} y={0} width={width} height={height} fill={FRIDAY_ISLAND_COLORS.background} />
+        <Rect x={0} y={0} width={width} height={height} fill={colors.background} />
         <Circle cx={width * 0.5} cy={height * 0.26} r={minDim * 0.85} fill="url(#orbTop)" />
         <Circle cx={width * 0.22} cy={height * 0.72} r={minDim * 0.72} fill="url(#orbBottomLeft)" />
         <Circle cx={width * 0.82} cy={height * 0.5} r={minDim * 0.58} fill="url(#orbRight)" />
@@ -96,7 +78,7 @@ export function FridayLivingBackdrop(props: {
             width={1.6}
             height={1.6}
             rx={0.8}
-            fill={FRIDAY_ISLAND_COLORS.mint}
+            fill={colors.accent}
             opacity={dot.opacity}
           />
         ))}

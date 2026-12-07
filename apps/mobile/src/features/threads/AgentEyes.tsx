@@ -23,11 +23,13 @@ export function AgentEyes(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- steps the pose clock on animation frames while the eyes move and are visible, and stops on cleanup
   useEffect(() => {
     if (!moving) return;
-    let frame = requestAnimationFrame(function tick(now) {
+    let frame = 0;
+    const tick = (now: number) => {
       const seconds = now / 1000;
       setTime((last) => (seconds - last >= FRAME_SECONDS ? seconds : last));
       frame = requestAnimationFrame(tick);
-    });
+    };
+    frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [moving]);
 
