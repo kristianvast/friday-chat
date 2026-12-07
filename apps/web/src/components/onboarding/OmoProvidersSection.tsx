@@ -30,6 +30,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collaps
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
+import { FRIDAY_CLOUD_PROVIDER_ID, FridayCloudCard } from "./FridayCloudCard";
 
 export interface OmoProvidersState {
   readonly providers: readonly FridayAuthProvider[];
@@ -118,8 +119,14 @@ export function OmoProvidersSection({ state }: { readonly state: OmoProvidersSta
   }
   useAtomValue(pollState.atom);
 
-  const oauthProviders = state.providers.filter((provider) => provider.authType === "oauth");
-  const apiKeyProviders = state.providers.filter((provider) => provider.authType !== "oauth");
+  const fridayCloudConnected = state.providers.some(
+    (provider) => provider.id === FRIDAY_CLOUD_PROVIDER_ID && provider.connected,
+  );
+  const visibleProviders = state.providers.filter(
+    (provider) => provider.id !== FRIDAY_CLOUD_PROVIDER_ID,
+  );
+  const oauthProviders = visibleProviders.filter((provider) => provider.authType === "oauth");
+  const apiKeyProviders = visibleProviders.filter((provider) => provider.authType !== "oauth");
 
   const startLogin = async (provider: FridayAuthProvider) => {
     setBusyId(provider.id);
@@ -229,6 +236,7 @@ export function OmoProvidersSection({ state }: { readonly state: OmoProvidersSta
 
   return (
     <div>
+      <FridayCloudCard connected={fridayCloudConnected} />
       {oauthProviders.map((provider) => {
         const session = sessions[provider.id];
         const polling = session?.status === "running";
