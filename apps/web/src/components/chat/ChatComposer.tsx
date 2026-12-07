@@ -4365,21 +4365,28 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   data-chat-composer-primary-actions-compact={
                     isComposerPrimaryActionsCompact ? "true" : "false"
                   }
-                  className="flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-1.5"
+                  className={cn(
+                    "flex min-w-0 flex-1 items-center justify-end gap-1.5",
+                    isComposerFooterCompact ? "flex-wrap gap-y-1.5" : "flex-nowrap",
+                  )}
                 >
+                  {/* A narrow composer gives the controls their own row above attach and send. */}
                   <div
                     ref={attachExpandedComposerControls}
                     data-chat-composer-controls="footer"
                     data-chat-composer-footer-controls="true"
                     className={cn(
-                      "relative flex min-w-0 flex-1 items-center justify-end gap-1",
+                      "relative flex min-w-0 flex-1 items-center gap-1",
+                      isComposerFooterCompact ? "basis-full justify-start" : "justify-end",
                       dictationTakesFooter && "hidden",
                     )}
                   >
                     {composerControls}
                   </div>
                   {composerAttachButton && !dictationTakesFooter ? (
-                    <div className="shrink-0">{composerAttachButton}</div>
+                    <div className={cn("shrink-0", isComposerFooterCompact && "mr-auto")}>
+                      {composerAttachButton}
+                    </div>
                   ) : null}
                   <ComposerFooterPrimaryActions
                     // Stop state belongs to one thread; the composer stays mounted across threads.
