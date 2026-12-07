@@ -1,7 +1,20 @@
-import { AsyncResult } from "effect/reactivity";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import type { ProviderInstanceId } from "@t3tools/contracts";
+import { createModelSelection } from "@t3tools/shared/model";
+import * as Effect from "effect/Effect";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from "react";
 
+import { useComposerDraftStore } from "~/composerDraftStore";
+import { updateClientSettings, useClientSettings } from "~/hooks/useSettings";
 import { fridayApi } from "~/lib/fridayApi";
 import { cn } from "~/lib/utils";
 import {
@@ -9,9 +22,9 @@ import {
   errorMessage,
   FridayErrorRow,
   FridayLoadingRow,
-  useFridayRead,
+  FridayReadError,
 } from "../settings/friday/fridayShared";
-import { toastManager } from "../ui/toast";
+import { Switch } from "../ui/switch";
 import { DotMatrixDisplay } from "./DotMatrixDisplay";
 import {
   isBuiltInLaneId,
@@ -37,22 +50,38 @@ const EFFORT_LABELS: Readonly<Record<string, string>> = {
 
 const effortLabel = (variant: string) => EFFORT_LABELS[variant] ?? variant;
 
+// Shared by every open, so reopening shows the last lanes at once while they are re-read.
+const routingAtom = Atom.make(
+  Effect.tryPromise({
+    try: () => fridayApi.getModelRouting(),
+    catch: (cause) => new FridayReadError({ detail: errorMessage(cause, "") }),
+  }),
+).pipe(Atom.keepAlive);
+
 /**
- * Complex runs omo with its plugin, which reads the chosen lane from `model_profile`; Casual runs
- * the bare engine, so a lane there becomes that lane's concrete model and effort.
+ * A lane pick sets this thread's concrete model and effort, so it applies at once and only here.
+ * New threads start on Daily Normal, or on the picked lane while "Keep for new threads" is on.
+ * A Complex thread on omo's Default shows the lane omo's `model_profile` names.
  */
 export function ModelPickerProfiles(props: {
   readonly agent: "complex" | "casual";
+  readonly instanceId: ProviderInstanceId;
   readonly model: string;
   readonly effort: string | null;
   readonly options: ReadonlyArray<ModelEsque>;
   readonly onPick: (lane: ResolvedLaneDisplay) => void;
 }) {
   const gt = useGT();
-  const [saving, setSaving] = useState(false);
-  const [routingResult, refresh] = useFridayRead("model-picker-profiles", () =>
-    fridayApi.getModelRouting(),
-  );
+  const keep = useClientSettings((settings) => settings.keepModelProfile);
+  const routingResult = useAtomValue(routingAtom);
+  const refresh = useAtomRefresh(routingAtom);
+  const refreshIfLoaded = useEffectEvent(() => {
+    if (AsyncResult.isSuccess(routingResult)) refresh();
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- re-reads lanes edited in Settings on each open after the first; the cached lanes show meanwhile
+  useEffect(() => {
+    refreshIfLoaded();
+  }, []);
   const routing = AsyncResult.isSuccess(routingResult) ? routingResult.value : null;
   const lanes = resolveLaneDisplays(routing, props.options);
   if (!lanes) {
@@ -68,36 +97,34 @@ export function ModelPickerProfiles(props: {
     );
   }
   const activeLane =
-    props.agent === "complex"
-      ? props.model === "default"
-        ? isBuiltInLaneId(routing?.activeProfile)
-          ? routing.activeProfile
-          : "daily-normal"
-        : null
+    props.agent === "complex" && props.model === "default"
+      ? isBuiltInLaneId(routing?.activeProfile)
+        ? routing.activeProfile
+        : "daily-normal"
       : matchLaneForConcreteSelection({ modelSlug: props.model, effort: props.effort, lanes });
 
-  const pick = async (lane: ResolvedLaneDisplay) => {
-    if (props.agent === "casual") return props.onPick(lane);
-    setSaving(true);
-    try {
-      await fridayApi.saveModelRouting({ activeProfile: lane.laneId });
-      props.onPick(lane);
-    } catch (error) {
-      toastManager.add({
-        type: "error",
-        title: gt("Could not save the lane"),
-        description: errorMessage(error, gt("Save failed.")),
-      });
-    }
-    setSaving(false);
-  };
+  const startNewThreadsOn = (lane: ResolvedLaneDisplay) =>
+    useComposerDraftStore
+      .getState()
+      .setStickyModelSelection(
+        createModelSelection(props.instanceId, lane.slug, [
+          { id: "thinking", value: lane.variant },
+        ]),
+      );
 
   return (
     <ModelPickerProfilesPad
       lanes={lanes}
       activeLane={activeLane}
-      disabled={saving}
-      onPick={(lane) => void pick(lane)}
+      keep={keep}
+      onKeepChange={(next) => {
+        void updateClientSettings({ keepModelProfile: next });
+        startNewThreadsOn(lanes[next ? (activeLane ?? "daily-normal") : "daily-normal"]);
+      }}
+      onPick={(lane) => {
+        props.onPick(lane);
+        startNewThreadsOn(keep ? lane : lanes["daily-normal"]);
+      }}
     />
   );
 }
@@ -105,7 +132,8 @@ export function ModelPickerProfiles(props: {
 function ModelPickerProfilesPad(props: {
   readonly lanes: Readonly<Record<BuiltInLaneId, ResolvedLaneDisplay>>;
   readonly activeLane: BuiltInLaneId | null;
-  readonly disabled?: boolean;
+  readonly keep: boolean;
+  readonly onKeepChange: (keep: boolean) => void;
   readonly onPick: (lane: ResolvedLaneDisplay) => void;
 }) {
   const gt = useGT();
@@ -154,10 +182,7 @@ function ModelPickerProfilesPad(props: {
     };
   };
 
-  const pick = (laneId: BuiltInLaneId) => {
-    if (props.disabled) return;
-    props.onPick(props.lanes[laneId]);
-  };
+  const pick = (laneId: BuiltInLaneId) => props.onPick(props.lanes[laneId]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const { col, row } = LANE_PAD_GEOMETRY[settled];
@@ -228,7 +253,6 @@ function ModelPickerProfilesPad(props: {
               tabIndex={0}
               onKeyDown={onKeyDown}
               onPointerDown={(event) => {
-                if (props.disabled) return;
                 event.currentTarget.setPointerCapture(event.pointerId);
                 setDrag(pointAt(event));
               }}
@@ -316,6 +340,10 @@ function ModelPickerProfilesPad(props: {
             <div className="mt-1 text-right text-sm text-foreground">
               {lane.shortName} · {effortLabel(lane.variant).toLowerCase()}
             </div>
+            <label className="mt-3 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              {gt("Keep for new threads")}
+              <Switch size="sm" checked={props.keep} onCheckedChange={props.onKeepChange} />
+            </label>
           </div>
         </div>
       </div>

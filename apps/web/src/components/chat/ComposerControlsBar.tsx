@@ -185,13 +185,13 @@ export function ComposerControlsBar(props: {
   const currentEffortValue = composerModelOptions?.[selectedInstanceId]?.find(
     (option) => option.id === "thinking",
   )?.value;
+  // A lane is this thread's; the Profile pad decides what new threads start on.
   const pickLane = (instanceId: ProviderInstanceId, model: string, laneEffort: string) => {
-    onProviderModelSelect(instanceId, model);
+    onProviderModelSelect(instanceId, model, { remember: false });
     if (!laneTarget) return;
     setProviderModelOptions(laneTarget, selectedProvider, [{ id: "thinking", value: laneEffort }], {
       instanceId,
       model,
-      persistSticky: true,
     });
     if (routeKind === "server") applyRouteThreadModelPick();
   };

@@ -126,7 +126,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   onInstanceModelChange: (instanceId: ProviderInstanceId, model: string) => void;
   /** The selected model's effort, so the Profile tab can tell which lane a Casual model is. */
   currentEffort?: string | null;
-  /** Casual picks a lane as its concrete model plus that lane's effort. */
+  /** A lane pick sets the thread's concrete model plus that lane's effort. */
   onLanePick?: (instanceId: ProviderInstanceId, model: string, effort: string) => void;
   /** Shown after the model name inside the same trigger, such as the effort level. */
   triggerSuffix?: ReactNode;
@@ -173,8 +173,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const offersProfiles =
     props.isComposerOwned === true &&
     props.selectedModels === undefined &&
+    props.onLanePick !== undefined &&
     (props.activeInstanceId === COMPLEX_INSTANCE_ID ||
-      (props.activeInstanceId === CASUAL_PROVIDER_INSTANCE_ID && props.onLanePick !== undefined));
+      props.activeInstanceId === CASUAL_PROVIDER_INSTANCE_ID);
   const [pickMode, setPickMode] = useState<"profile" | "model">(() =>
     props.model === "default" ? "profile" : "model",
   );
@@ -526,6 +527,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           <>
             <ModelPickerProfiles
               agent={activeInstanceId === COMPLEX_INSTANCE_ID ? "complex" : "casual"}
+              instanceId={activeInstanceId}
               // Casual's Default is matched to a lane by the model it runs.
               model={
                 activeInstanceId === COMPLEX_INSTANCE_ID
@@ -535,15 +537,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               effort={props.currentEffort ?? null}
               options={selectedInstanceOptions}
               onPick={(lane) => {
-                if (activeInstanceId === COMPLEX_INSTANCE_ID) {
-                  props.onInstanceModelChange(COMPLEX_INSTANCE_ID, "default");
-                  // Default now runs the new lane's model; re-read it for the trigger.
-                  if (props.environmentId !== null)
-                    void refreshProviders({
-                      environmentId: props.environmentId,
-                      input: { instanceId: COMPLEX_INSTANCE_ID },
-                    });
-                } else props.onLanePick?.(activeInstanceId, lane.slug, lane.variant);
+                props.onLanePick?.(activeInstanceId, lane.slug, lane.variant);
                 setIsMenuOpen(false);
               }}
             />

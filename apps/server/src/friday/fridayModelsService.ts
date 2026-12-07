@@ -78,11 +78,8 @@ type Catalog =
 export function createFridayModelsService(paths: FridayPaths) {
   let cached: { readonly expires: number; readonly data: Catalog } | undefined;
   let pending: Promise<Catalog> | undefined;
-  function catalog(forceRefresh: boolean): Promise<Catalog> {
-    if (pending) return pending;
-    if (!forceRefresh && cached && cached.expires > performance.now())
-      return Promise.resolve(cached.data);
-    pending = readOmoModels({
+  function load(): Promise<Catalog> {
+    pending ??= readOmoModels({
       binary: paths.engineBinary(),
       cwd: paths.homeDir,
       env: paths.engineEnv,
@@ -102,6 +99,12 @@ export function createFridayModelsService(paths: FridayPaths) {
         pending = undefined;
       });
     return pending;
+  }
+  // Starting omo to list models takes seconds, so a stale list answers now and is re-read behind it.
+  function catalog(forceRefresh: boolean): Promise<Catalog> {
+    if (forceRefresh || !cached) return load();
+    if (cached.expires <= performance.now()) void load();
+    return Promise.resolve(cached.data);
   }
 
   return {
