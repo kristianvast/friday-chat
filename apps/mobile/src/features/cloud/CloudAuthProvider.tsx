@@ -1,8 +1,10 @@
 import { useEffect, type ReactNode } from "react";
 import * as Linking from "expo-linking";
+import { AppState } from "react-native";
 
 import { getFridayLaunchArg } from "../../native/fridayNative";
 import { fridayCloudAccount, useFridayCloudAccount } from "./fridayCloudAccount";
+import { connectMacThroughFridayCloud } from "./fridayCloudMacLink";
 import {
   resetFridayPushCache,
   startFridayPushListeners,
@@ -55,6 +57,16 @@ export function CloudAuthProvider(props: { readonly children: ReactNode }) {
     } else {
       resetFridayPushCache();
     }
+  }, [account.signedIn]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- links the user's Mac once signed in, and again whenever the app returns, since the Mac may have come online
+  useEffect(() => {
+    if (!account.signedIn) return;
+    connectMacThroughFridayCloud();
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") connectMacThroughFridayCloud();
+    });
+    return () => sub.remove();
   }, [account.signedIn]);
 
   return props.children;

@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 import { it } from "@effect/vitest";
 import {
   encryptedChannel,
+  FRIDAY_RELAY_PAIR_PATH,
   parseFridayCloudPairingUri,
   type RelaySocketLike,
   type TunnelFrame,
@@ -101,7 +102,7 @@ it("reads Friday account.json, refreshes id token via securetoken, and persists 
 });
 
 it.live(
-  "toggles relay access, rotates keys, issues pairing URIs, and bridges encrypted HTTP with preserved virtual host",
+  "is on once signed in, issues pairing URIs and codes over the link, bridges encrypted HTTP with preserved virtual host, and rotates keys",
   () =>
     Effect.gen(function* () {
       const dir = makeTempDir();
@@ -151,9 +152,7 @@ it.live(
       yield* Effect.ensuring(
         Effect.gen(function* () {
           runtime.attachLocalServer({ host: "127.0.0.1", port: localPort });
-          expect(runtime.getStatus().enabled).toBe(false);
-
-          const enabled = runtime.setEnabled(true);
+          const enabled = runtime.getStatus();
           expect(enabled.enabled).toBe(true);
           expect(enabled.mac).toMatch(/^[a-f0-9]{32}$/);
 
@@ -164,6 +163,7 @@ it.live(
 
           const { mac, phone, observed } = yield* Effect.promise(() => firstStandby.promise);
           const firstReply = Promise.withResolvers<TunnelFrame>();
+          const pairReply = Promise.withResolvers<TunnelFrame>();
           const ch = encryptedChannel(
             phone,
             { mac: parsed!.mac, secret: parsed!.secret },
@@ -179,7 +179,11 @@ it.live(
                   headers: {},
                 });
               },
-              message: (frame) => firstReply.resolve(frame),
+              message: (frame) =>
+                (frame.header.t === "http_res" && frame.header.id === 2
+                  ? pairReply
+                  : firstReply
+                ).resolve(frame),
               closed: () => {},
             },
           );
@@ -195,6 +199,21 @@ it.live(
             proto: "https",
             url: "/.well-known/t3/environment",
           });
+
+          ch.send({
+            t: "http_req",
+            id: 2,
+            method: "POST",
+            path: FRIDAY_RELAY_PAIR_PATH,
+            headers: {},
+          });
+          const issued = yield* Effect.promise(() => pairReply.promise);
+          expect(issued.header).toMatchObject({ t: "http_res", id: 2, status: 200 });
+          expect(JSON.parse(new TextDecoder().decode(issued.body))).toEqual({
+            credential: "PAIR-999",
+            expiresAt: "2026-12-05T00:00:00.000Z",
+          });
+          expect(received).toHaveLength(1);
 
           const wireText = observed
             .map((item) => (typeof item === "string" ? item : new TextDecoder().decode(item)))
@@ -213,3 +232,34 @@ it.live(
       );
     }),
 );
+
+it("stays off while signed out, and keeps a stored choice to turn it off after sign-in", () => {
+  const dir = makeTempDir();
+  const issuePairingCode = () => Effect.succeed({ credential: "unused", expiresAt: "unused" });
+  const signedOut = createFridayCloudRelayRuntime({
+    stateDir: dir,
+    account: createFridayCloudAccount({
+      accountFilePath: NodePath.join(dir, "missing.json"),
+      env: {},
+    }),
+    env: {},
+    issuePairingCode,
+  });
+  expect(signedOut.getStatus().enabled).toBe(false);
+  expect(NodeFS.existsSync(NodePath.join(dir, "friday-cloud-relay.json"))).toBe(false);
+  signedOut.dispose();
+
+  const signedIn = { FRIDAY_CLOUD_ID_TOKEN: "test-id-token" };
+  const first = createFridayCloudRelayRuntime({ stateDir: dir, env: signedIn, issuePairingCode });
+  expect(first.getStatus().enabled).toBe(true);
+  expect(first.setEnabled(false).enabled).toBe(false);
+  first.dispose();
+
+  const restarted = createFridayCloudRelayRuntime({
+    stateDir: dir,
+    env: signedIn,
+    issuePairingCode,
+  });
+  expect(restarted.getStatus().enabled).toBe(false);
+  restarted.dispose();
+});

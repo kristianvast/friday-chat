@@ -7,6 +7,10 @@ import { concatBytes, hexToBytes } from "@noble/hashes/utils";
 
 export const FRIDAY_CLOUD_GATEWAY_URL = "https://gateway.friday.vastveit.dev";
 export const FRIDAY_RELAY_MAX_FRAME_BYTES = 4 * 1024 * 1024;
+/** Answered by the Mac's relay itself: a one-time pairing code for whoever holds the link key. */
+export const FRIDAY_RELAY_PAIR_PATH = "/.friday-relay/pair";
+/** The gateway's close reason when no Mac is waiting in the room. */
+export const FRIDAY_RELAY_MAC_OFFLINE = "Mac offline";
 
 export interface FridayRelayPairing {
   readonly mac: string;
@@ -280,7 +284,7 @@ export function encryptedChannel(
     readonly privateKey: Uint8Array;
     readonly ready: () => void;
     readonly message: (frame: TunnelFrame) => void;
-    readonly closed: () => void;
+    readonly closed: (reason: string) => void;
   },
 ) {
   const setup = handshake(pair, options.role, options.privateKey);
@@ -298,8 +302,14 @@ export function encryptedChannel(
       socket.close();
     } catch {}
   };
+  let gaveUpWaitingForMac = false;
   let timer: ReturnType<typeof setTimeout> | undefined =
-    options.role === "phone" ? setTimeout(close, 15_000) : undefined;
+    options.role === "phone"
+      ? setTimeout(() => {
+          gaveUpWaitingForMac = !paired;
+          close();
+        }, 15_000)
+      : undefined;
   socket.onmessage = ({ data }) => {
     try {
       if (!paired && data === "paired") {
@@ -328,11 +338,13 @@ export function encryptedChannel(
     }
   };
   socket.onerror = close;
-  socket.onclose = () => {
+  socket.onclose = (event) => {
     clearTimeout(timer);
     cipher?.wipe();
     closed = true;
-    options.closed();
+    const reason = (event as { readonly reason?: unknown } | null)?.reason;
+    if (typeof reason === "string" && reason.length > 0) options.closed(reason);
+    else options.closed(gaveUpWaitingForMac ? FRIDAY_RELAY_MAC_OFFLINE : "");
   };
   return {
     close,

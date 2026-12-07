@@ -9,6 +9,7 @@ import {
   encryptedChannel,
   formatFridayCloudPairingUri,
   FRIDAY_RELAY_MAX_FRAME_BYTES,
+  FRIDAY_RELAY_PAIR_PATH,
   openAuthedRelayWebSocket,
   relayGatewayWsUrl,
   type RelaySocketLike,
@@ -226,7 +227,11 @@ export function createFridayCloudRelayRuntime(options: {
   const configPath = NodePath.join(options.stateDir, "friday-cloud-relay.json");
 
   let config = readStoredConfig(configPath);
-  if (env["FRIDAY_CLOUD_RELAY_ENABLED"] === "1" && (!config || !config.enabled)) {
+  // On by default once the Mac is signed in; a stored choice to turn it off is kept.
+  if (
+    (env["FRIDAY_CLOUD_RELAY_ENABLED"] === "1" && !config?.enabled) ||
+    (config === null && account.readInfo().signedIn)
+  ) {
     const material = config ? { mac: config.mac, secret: config.secret } : generateKeyMaterial();
     config = { enabled: true, ...material };
     writeStoredConfig(configPath, config);
@@ -340,6 +345,23 @@ export function createFridayCloudRelayRuntime(options: {
       const { header, body } = frame;
       switch (header.t) {
         case "http_req": {
+          if (header.method === "POST" && header.path === FRIDAY_RELAY_PAIR_PATH) {
+            const reply = (status: number, value: unknown) =>
+              sendFrame(
+                {
+                  t: "http_res",
+                  id: header.id,
+                  status,
+                  headers: { "content-type": "application/json" },
+                },
+                utf8Encode.encode(JSON.stringify(value)),
+              );
+            void Effect.runPromise(options.issuePairingCode()).then(
+              (issued) => reply(200, issued),
+              () => reply(500, { error: "Could not issue pairing code." }),
+            );
+            return;
+          }
           void proxyLocalHttp(target, currentConfig.mac, {
             method: header.method,
             path: header.path,

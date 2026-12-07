@@ -2,6 +2,7 @@
 import {
   encryptedChannel,
   FRIDAY_CLOUD_GATEWAY_URL,
+  FRIDAY_RELAY_MAC_OFFLINE,
   openAuthedRelayWebSocket,
   relayGatewayWsUrl,
   relayMacFromUrl,
@@ -184,14 +185,14 @@ class ActiveTunnel {
     pairing: FridayRelayPairing,
     privateKey: Uint8Array,
     onReady: () => void,
-    onClosed: () => void,
+    onClosed: (reason: string) => void,
   ) {
     this.#channel = encryptedChannel(ws, pairing, {
       role: "phone",
       privateKey,
       ready: onReady,
       message: (frame) => this.#onFrame(frame),
-      closed: () => {
+      closed: (reason) => {
         if (this.#closed) return;
         this.#closed = true;
         for (const pending of this.#httpPending.values()) {
@@ -203,7 +204,7 @@ class ActiveTunnel {
           sock.handleRemoteClose(1006, "Friday Cloud relay disconnected");
         }
         this.#sockets.clear();
-        onClosed();
+        onClosed(reason);
       },
     });
   }
@@ -394,11 +395,17 @@ export function createFridayRelayTransport(options: CreateFridayRelayTransportOp
             settled = true;
             resolve(tunnel);
           },
-          () => {
+          (reason) => {
             if (tunnels.get(mac) === promise) tunnels.delete(mac);
             if (!settled) {
               settled = true;
-              reject(new Error("Could not establish encrypted Friday Cloud tunnel."));
+              reject(
+                new Error(
+                  reason === FRIDAY_RELAY_MAC_OFFLINE
+                    ? "Your Mac is not reachable through Friday Cloud. Open Friday Agents Chat on the Mac and check that Friday Cloud access is on."
+                    : "Could not reach your Mac through Friday Cloud. Check that this iPhone and the Mac are signed in to the same Friday account.",
+                ),
+              );
             }
           },
         );

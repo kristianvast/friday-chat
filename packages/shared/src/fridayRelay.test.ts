@@ -1,6 +1,8 @@
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import {
   decodeTunnelFrame,
+  encryptedChannel,
+  FRIDAY_RELAY_MAC_OFFLINE,
   encodeTunnelFrame,
   formatFridayCloudPairingUri,
   handshake,
@@ -8,6 +10,7 @@ import {
   relayGatewayWsUrl,
   relayMacFromUrl,
   relayOrigin,
+  type RelaySocketLike,
 } from "./fridayRelay.ts";
 
 it("binds ephemeral keys, roles, pairing secret, key confirmation, and frame order", () => {
@@ -72,4 +75,50 @@ it("round-trips pairing URIs, relay origins, and multiplexed binary frames", () 
     headers: { "content-type": "application/octet-stream" },
   });
   expect(decoded.body).toEqual(body);
+});
+
+it("tells a phone why its link closed: the Mac never joined, the gateway's reason, or nothing known", () => {
+  const open = () => {
+    const reasons: Array<string> = [];
+    const socket: RelaySocketLike = {
+      binaryType: "",
+      bufferedAmount: 0,
+      onmessage: null,
+      onerror: null,
+      onclose: null,
+      send() {},
+      close() {
+        socket.onclose?.({});
+      },
+    };
+    encryptedChannel(
+      socket,
+      { mac: "12".repeat(16), secret: "34".repeat(32) },
+      {
+        role: "phone",
+        privateKey: crypto.getRandomValues(new Uint8Array(32)),
+        ready: () => {},
+        message: () => {},
+        closed: (reason) => reasons.push(reason),
+      },
+    );
+    return { socket, reasons };
+  };
+
+  vi.useFakeTimers();
+  try {
+    const waiting = open();
+    vi.advanceTimersByTime(15_000);
+    expect(waiting.reasons).toEqual([FRIDAY_RELAY_MAC_OFFLINE]);
+
+    const busy = open();
+    busy.socket.onclose?.({ reason: "Relay busy" });
+    expect(busy.reasons).toEqual(["Relay busy"]);
+
+    const refused = open();
+    refused.socket.onclose?.({});
+    expect(refused.reasons).toEqual([""]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -180,6 +180,7 @@ function PairingForm({
         setCloudInput(data.trim());
         setScanComplete(true);
         setScannerLocked(false);
+        void handleSubmit({ mode: "cloud", cloud: data.trim() });
         return;
       }
       const pairingUrl = extractPairingUrlFromQrPayload(data);
@@ -190,6 +191,7 @@ function PairingForm({
       onChangeConnectionPairingUrl(pairingUrl);
       setScanComplete(true);
       setScannerLocked(false);
+      if (code) void handleSubmit({ mode: "direct", host, code });
     } catch (error) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       Dialog.alert(
@@ -204,12 +206,19 @@ function PairingForm({
     }
   };
 
-  const handleSubmit = async () => {
+  // A scan connects at once with what it read, before the fields it filled have rendered.
+  const handleSubmit = async (
+    scanned?:
+      | { readonly mode: "cloud"; readonly cloud: string }
+      | { readonly mode: "direct"; readonly host: string; readonly code: string },
+  ) => {
     setOwnAttempt(true);
     setSubmitError(null);
     let pairingUrl: string;
-    if (mode === "cloud") {
-      const parsed = parseFridayCloudPairingUri(cloudInput);
+    if ((scanned?.mode ?? mode) === "cloud") {
+      const parsed = parseFridayCloudPairingUri(
+        scanned?.mode === "cloud" ? scanned.cloud : cloudInput,
+      );
       if (parsed === null) {
         setSubmitError(
           gt(
@@ -234,7 +243,10 @@ function PairingForm({
       }
       pairingUrl = buildPairingUrl(relayOrigin(parsed.mac), parsed.code);
     } else {
-      pairingUrl = buildPairingUrl(hostInput, codeInput);
+      pairingUrl =
+        scanned?.mode === "direct"
+          ? buildPairingUrl(scanned.host, scanned.code)
+          : buildPairingUrl(hostInput, codeInput);
       setIsSubmitting(true);
       onChangeConnectionPairingUrl(pairingUrl);
     }
@@ -268,7 +280,7 @@ function PairingForm({
         );
   } else if (linked) {
     helperText = gt(
-      "Create a pairing code on {environment}, in its Settings → Sharing & access or with `t3 auth pairing create`, and enter it here.",
+      "Create a pairing code on {environment}, in its Settings → Sharing & access, and enter it here.",
       { environment: linked.label },
     );
   } else {
