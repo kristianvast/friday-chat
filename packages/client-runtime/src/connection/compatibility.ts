@@ -32,9 +32,12 @@ export function orchestrationProtocolCompatibilityError(
     : new ConnectionBlockedError({
         reason: "unsupported",
         ...translatableDetail(
-          msg("This client requires a newer server. Update T3 Code on {host} to connect.", {
-            host: descriptor.label,
-          }),
+          msg(
+            "This client requires a newer server. Update Friday Agents Chat on {host} to connect.",
+            {
+              host: descriptor.label,
+            },
+          ),
         ),
         ...(canSelfUpdate(descriptor) ? { serverUpdateRequired: true } : {}),
       });

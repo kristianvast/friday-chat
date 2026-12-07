@@ -253,15 +253,15 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     "Create\nCreating\nCreated\nT3 threads",
     {
       detail: msg(
-        "{status, select, inProgress {Creating T3 threads} completed {Created T3 threads} failed {Failed to create T3 threads} declined {Declined to create T3 threads} stopped {Stopped creating T3 threads} other {Creating T3 threads}}",
+        "{status, select, inProgress {Creating Friday threads} completed {Created Friday threads} failed {Failed to create Friday threads} declined {Declined to create Friday threads} stopped {Stopped creating Friday threads} other {Creating Friday threads}}",
       ),
     },
   ],
   [
-    "Start\nStarting\nStarted\na T3 thread",
+    "Start\nStarting\nStarted\na Friday thread",
     {
       detail: msg(
-        "{status, select, inProgress {Starting a T3 thread} completed {Started a T3 thread} failed {Failed to start a T3 thread} declined {Declined to start a T3 thread} stopped {Stopped starting a T3 thread} other {Starting a T3 thread}}",
+        "{status, select, inProgress {Starting a Friday thread} completed {Started a Friday thread} failed {Failed to start a Friday thread} declined {Declined to start a Friday thread} stopped {Stopped starting a Friday thread} other {Starting a Friday thread}}",
       ),
     },
   ],
@@ -269,31 +269,31 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     "List\nListing\nListed\nT3 threads",
     {
       detail: msg(
-        "{status, select, inProgress {Listing T3 threads} completed {Listed T3 threads} failed {Failed to list T3 threads} declined {Declined to list T3 threads} stopped {Stopped listing T3 threads} other {Listing T3 threads}}",
+        "{status, select, inProgress {Listing Friday threads} completed {Listed Friday threads} failed {Failed to list Friday threads} declined {Declined to list Friday threads} stopped {Stopped listing Friday threads} other {Listing Friday threads}}",
       ),
     },
   ],
   [
-    "Read\nReading\nRead\na T3 thread",
+    "Read\nReading\nRead\na Friday thread",
     {
       detail: msg(
-        "{status, select, inProgress {Reading a T3 thread} completed {Read a T3 thread} failed {Failed to read a T3 thread} declined {Declined to read a T3 thread} stopped {Stopped reading a T3 thread} other {Reading a T3 thread}}",
+        "{status, select, inProgress {Reading a Friday thread} completed {Read a Friday thread} failed {Failed to read a Friday thread} declined {Declined to read a Friday thread} stopped {Stopped reading a Friday thread} other {Reading a Friday thread}}",
       ),
     },
   ],
   [
-    "Send\nSending\nSent\nto a T3 thread",
+    "Send\nSending\nSent\nto a Friday thread",
     {
       detail: msg(
-        "{status, select, inProgress {Sending to a T3 thread} completed {Sent to a T3 thread} failed {Failed to send to a T3 thread} declined {Declined to send to a T3 thread} stopped {Stopped sending to a T3 thread} other {Sending to a T3 thread}}",
+        "{status, select, inProgress {Sending to a Friday thread} completed {Sent to a Friday thread} failed {Failed to send to a Friday thread} declined {Declined to send to a Friday thread} stopped {Stopped sending to a Friday thread} other {Sending to a Friday thread}}",
       ),
     },
   ],
   [
-    "Wait\nWaiting\nWaited\nfor a T3 thread",
+    "Wait\nWaiting\nWaited\nfor a Friday thread",
     {
       detail: msg(
-        "{status, select, inProgress {Waiting for a T3 thread} completed {Waited for a T3 thread} failed {Failed to wait for a T3 thread} declined {Declined to wait for a T3 thread} stopped {Stopped waiting for a T3 thread} other {Waiting for a T3 thread}}",
+        "{status, select, inProgress {Waiting for a Friday thread} completed {Waited for a Friday thread} failed {Failed to wait for a Friday thread} declined {Declined to wait for a Friday thread} stopped {Stopped waiting for a Friday thread} other {Waiting for a Friday thread}}",
       ),
     },
   ],
@@ -314,10 +314,10 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Interrupt\nInterrupting\nRequested an interrupt of\na T3 thread",
+    "Interrupt\nInterrupting\nRequested an interrupt of\na Friday thread",
     {
       detail: msg(
-        "{status, select, inProgress {Interrupting a T3 thread} completed {Requested an interrupt of a T3 thread} failed {Failed to interrupt a T3 thread} declined {Declined to interrupt a T3 thread} stopped {Stopped interrupting a T3 thread} other {Interrupting a T3 thread}}",
+        "{status, select, inProgress {Interrupting a Friday thread} completed {Requested an interrupt of a Friday thread} failed {Failed to interrupt a Friday thread} declined {Declined to interrupt a Friday thread} stopped {Stopped interrupting a Friday thread} other {Interrupting a Friday thread}}",
       ),
     },
   ],
@@ -693,7 +693,7 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     "Update\nUpdating\nUpdated\nT3 thread metadata",
     {
       detail: msg(
-        "{status, select, inProgress {Updating T3 thread metadata} completed {Updated T3 thread metadata} failed {Failed to update T3 thread metadata} declined {Declined to update T3 thread metadata} stopped {Stopped updating T3 thread metadata} other {Updating T3 thread metadata}}",
+        "{status, select, inProgress {Updating Friday thread metadata} completed {Updated Friday thread metadata} failed {Failed to update Friday thread metadata} declined {Declined to update Friday thread metadata} stopped {Stopped updating Friday thread metadata} other {Updating Friday thread metadata}}",
       ),
     },
   ],

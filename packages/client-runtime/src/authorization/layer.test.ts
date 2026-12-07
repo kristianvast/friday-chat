@@ -728,7 +728,7 @@ describe("RemoteEnvironmentAuthorization", () => {
       }).pipe(Effect.provide(harness.layer));
 
       expect(error).toMatchObject({ hop: "server", via: "direct" });
-      expect(error.detail).not.toContain("T3 Connect");
+      expect(error.detail).not.toContain("Friday Cloud");
     }),
   );
 
