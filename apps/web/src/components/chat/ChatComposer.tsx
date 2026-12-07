@@ -2848,6 +2848,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
       <ComposerControlsBar
         environmentId={environmentId}
+        activeProjectId={activeProjectId}
         workspaceCwd={gitCwd}
         routeKind={typeof composerDraftTarget === "string" ? "draft" : routeKind}
         routeThreadRef={routeThreadRef}

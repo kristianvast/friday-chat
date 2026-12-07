@@ -1,4 +1,5 @@
 export {
+  BUILT_IN_LANE_IDS,
   LANE_PAD_GEOMETRY,
   isBuiltInLaneId,
   laneAtNormalizedPoint,

@@ -1,3 +1,9 @@
+import {
+  scopedProjectKey,
+  scopeProjectRef,
+  scopedThreadKey,
+} from "@t3tools/client-runtime/environment";
+import { useNavigate } from "@tanstack/react-router";
 import type { ChatComposerProps } from "./ChatComposer";
 import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
@@ -17,6 +23,7 @@ import { EffortGlyph } from "./EffortGlyph";
 import {
   type EnvironmentId,
   type ModelSelection,
+  type ProjectId,
   type ProviderDriverKind,
   type ProviderInstanceId,
   type RuntimeMode,
@@ -42,6 +49,7 @@ const MODEL_TRIGGER_STATES = "data-popup-open:bg-accent data-popup-open:text-for
 
 export function ComposerControlsBar(props: {
   environmentId: EnvironmentId;
+  activeProjectId: ProjectId | null;
   workspaceCwd: string | null;
   routeKind: ChatComposerProps["routeKind"];
   routeThreadRef: ChatComposerProps["routeThreadRef"];
@@ -90,6 +98,7 @@ export function ComposerControlsBar(props: {
 }) {
   const {
     environmentId,
+    activeProjectId,
     routeKind,
     routeThreadRef,
     draftId,
@@ -162,6 +171,20 @@ export function ComposerControlsBar(props: {
   const controlSize = composerControlsCollapsed ? "xs" : "sm";
   const gt = useGT();
   const m = useMessages();
+  const navigate = useNavigate();
+  const pickerScope = {
+    sessionKey:
+      routeKind === "draft" && draftId ? `draft:${draftId}` : scopedThreadKey(routeThreadRef),
+    projectKey: activeProjectId
+      ? scopedProjectKey(scopeProjectRef(environmentId, activeProjectId))
+      : null,
+  };
+  const openProfileSettings = useStableCallback(() => {
+    void navigate({
+      to: "/settings/models",
+      search: { environmentId },
+    });
+  });
   const applyThreadModelPick = useApplyThreadModelPick();
   const applyRouteThreadModelPick = useStableCallback(() => applyThreadModelPick(routeThreadRef));
   const traitsInput = resolveComposerTraitsInput({
@@ -317,6 +340,8 @@ export function ComposerControlsBar(props: {
       onOpenChange={onModelPickerOpenChange}
       getModelDisabledReason={getModelDisabledReason}
       onOpenProviderSetup={onOpenProviderSetup}
+      onOpenProfileSettings={openProfileSettings}
+      pickerScope={pickerScope}
     />
   );
   return showProviderUnavailable ? (

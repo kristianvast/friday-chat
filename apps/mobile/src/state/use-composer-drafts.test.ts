@@ -31,6 +31,11 @@ import {
 } from "@t3tools/contracts";
 import { onTestFinished, vi } from "vite-plus/test";
 
+import { EMPTY_MODEL_PICKER_MEMORY_STORE } from "@t3tools/shared/modelPickerMemory";
+import {
+  getRememberedMobileModelPickerView,
+  rememberMobileModelPickerView,
+} from "./use-model-picker-memory";
 import { buildIncomingShareDraft } from "../features/sharing/incoming-share-model";
 import { composerContextSendBlockReason } from "../lib/composerContext";
 
@@ -218,6 +223,7 @@ import {
   mergeComposerDraftContentState,
   migrateLegacyNewTaskDraft,
   modelOptionMemoryAtom,
+  modelPickerMemoryAtom,
   releaseUnusedComposerAttachmentFiles,
   removeComposerDraftsForEnvironment,
   replaceComposerDraftAttachments,
@@ -324,6 +330,7 @@ afterEach(() => {
   appAtomRegistry.set(composerCloudDraftsAtom, { accountId: null, signedOut: {} });
   appAtomRegistry.set(stickyComposerModelSelectionAtom, null);
   appAtomRegistry.set(modelOptionMemoryAtom, {});
+  appAtomRegistry.set(modelPickerMemoryAtom, EMPTY_MODEL_PICKER_MEMORY_STORE);
   appAtomRegistry.set(threadOutboxManager.queuedMessagesByThreadKeyAtom, {});
   composerAttachmentCleanupMocks.remove.mockClear();
   composerAttachmentCleanupMocks.releaseUploads.mockReset();
@@ -2248,6 +2255,56 @@ describe("mobile composer drafts", () => {
         "openai/gpt-5.4": [{ id: "thinking", value: "medium" }],
       },
     });
+  });
+
+  it("persists and hydrates model picker memory per session and project without overwriting newer choices", async () => {
+    composerDraftFileMocks.setDocument({
+      schemaVersion: 1,
+      drafts: {},
+      modelPickerMemory: {
+        bySession: {
+          "env:t1": { mode: "specific", providerTab: "omo", favoritesOnly: true },
+          "env:t2": { mode: "profile" },
+        },
+        byProject: {
+          "env:p1": { mode: "specific", providerTab: "omo", favoritesOnly: true },
+        },
+        last: { mode: "profile" },
+      },
+    });
+    rememberMobileModelPickerView(
+      { projectKey: "env:p1", sessionKey: "env:t1" },
+      { mode: "profile" },
+    );
+
+    ensureComposerDraftsLoaded();
+    await waitForComposerDraftsLoaded();
+
+    expect(
+      getRememberedMobileModelPickerView({ projectKey: "env:p1", sessionKey: "env:t1" }),
+    ).toEqual({
+      mode: "profile",
+      providerTab: "omo",
+      favoritesOnly: true,
+    });
+    expect(
+      getRememberedMobileModelPickerView({ projectKey: "env:p1", sessionKey: "env:t2" }),
+    ).toEqual({
+      mode: "profile",
+      providerTab: "omo",
+      favoritesOnly: true,
+    });
+
+    await flushComposerDrafts();
+    const persisted = JSON.parse(composerDraftFileMocks.getDocument()) as {
+      modelPickerMemory?: { bySession?: Record<string, unknown> };
+    };
+    expect(persisted.modelPickerMemory?.bySession?.["env:t1"]).toEqual({
+      mode: "profile",
+      providerTab: "omo",
+      favoritesOnly: true,
+    });
+    expect(persisted.modelPickerMemory?.bySession?.["env:t2"]).toEqual({ mode: "profile" });
   });
 
   it("flush waits for pending hydration instead of clobbering disk", async () => {

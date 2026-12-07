@@ -82,6 +82,11 @@ import {
 import { groupModelsBySubProvider } from "@t3tools/client-runtime/providerSubProviders";
 import { applyProviderOptionSelection } from "../../lib/providerOptions";
 import { resolveProviderOptionDescriptors } from "../../lib/providerOptions";
+import type { ModelPickerMemoryScope } from "@t3tools/shared/modelPickerMemory";
+import {
+  getRememberedMobileModelPickerView,
+  rememberMobileModelPickerView,
+} from "../../state/use-model-picker-memory";
 import {
   rememberModelOptions,
   withRememberedModelOptions,
@@ -300,6 +305,7 @@ type ThreadSettingsSubmenuPage =
 type ThreadSettingsSessionProps = {
   readonly environmentId: EnvironmentId | null;
   readonly projectId: ProjectId | null;
+  readonly sessionKey?: string | null;
   readonly cwd: string | null;
   readonly providerInstanceId?: ProviderInstanceId;
   readonly lockedProviderInstanceId?: ProviderInstanceId;
@@ -327,6 +333,7 @@ export type ExistingThreadSettingsRouteParams = {
 
 type ThreadSettingsSessionValue = {
   readonly environmentId: EnvironmentId | null;
+  readonly pickerScope: ModelPickerMemoryScope;
   readonly providerInstanceId?: ProviderInstanceId;
   readonly lockedAgentInstanceId: ProviderInstanceId | null;
   readonly canSwitchAgent: boolean;
@@ -523,9 +530,38 @@ function ThreadSettingsSessionProvider(
       setPendingHiddenKeys(new Set(pendingHidden.current));
     });
   };
-  const [showLegacyToggle, setShowLegacyToggle] = useState(false);
-  const [favoritesOnly, setFavoritesOnly] = useState(false);
-  const [providerFilter, setProviderFilter] = useState<string | null>(null);
+  const pickerScope: ModelPickerMemoryScope = {
+    sessionKey: props.sessionKey ?? null,
+    projectKey:
+      props.environmentId && props.projectId ? `${props.environmentId}:${props.projectId}` : null,
+  };
+  const initialMemory = getRememberedMobileModelPickerView(pickerScope);
+  const initialProviderFilter =
+    typeof initialMemory.providerTab === "string" &&
+    props.providerGroups.some((group) => group.providerKey === initialMemory.providerTab)
+      ? initialMemory.providerTab
+      : null;
+  const [showLegacyToggle, setShowLegacyToggleState] = useState(
+    () => initialMemory.showLegacy ?? false,
+  );
+  const [favoritesOnly, setFavoritesOnlyState] = useState(
+    () => initialMemory.favoritesOnly ?? false,
+  );
+  const [providerFilter, setProviderFilterState] = useState<string | null>(
+    () => initialProviderFilter,
+  );
+  const setShowLegacyToggle = (next: boolean) => {
+    setShowLegacyToggleState(next);
+    rememberMobileModelPickerView(pickerScope, { mode: "specific", showLegacy: next });
+  };
+  const setFavoritesOnly = (next: boolean) => {
+    setFavoritesOnlyState(next);
+    rememberMobileModelPickerView(pickerScope, { mode: "specific", favoritesOnly: next });
+  };
+  const setProviderFilter = (next: string | null) => {
+    setProviderFilterState(next);
+    rememberMobileModelPickerView(pickerScope, { mode: "specific", providerTab: next });
+  };
   const [searchQuery, setSearchQuery] = useState("");
   const [providerExpansionOverrides, setProviderExpansionOverrides] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -673,6 +709,7 @@ function ThreadSettingsSessionProvider(
 
   const value = {
     environmentId,
+    pickerScope,
     providerInstanceId: props.providerInstanceId,
     lockedAgentInstanceId: props.lockedAgentInstanceId ?? null,
     canSwitchAgent: props.canSwitchAgent ?? true,
@@ -1502,6 +1539,7 @@ type ThreadSettingsPickerStackParams = {
 
 type ThreadSettingsPickerPresentation = {
   readonly onClose: () => void;
+  readonly onOpenProfileSettings?: () => void;
 };
 
 const ThreadSettingsPickerStack = createNativeStackNavigator<ThreadSettingsPickerStackParams>();
@@ -1529,9 +1567,19 @@ function ThreadSettingsModelsScreen() {
   const offersProfiles =
     session.providerInstanceId === COMPLEX_PROVIDER_INSTANCE_ID ||
     session.providerInstanceId === CASUAL_PROVIDER_INSTANCE_ID;
-  const [pickMode, setPickMode] = useState<"profile" | "specific">(() =>
-    offersProfiles && session.displayedModelSelection?.model === "default" ? "profile" : "specific",
-  );
+  const [pickMode, setPickModeState] = useState<"profile" | "specific">(() => {
+    const rememberedMode = getRememberedMobileModelPickerView(session.pickerScope).mode;
+    if (rememberedMode === "profile" || rememberedMode === "specific") {
+      return rememberedMode;
+    }
+    return offersProfiles && session.displayedModelSelection?.model === "default"
+      ? "profile"
+      : "specific";
+  });
+  const setPickMode = (next: "profile" | "specific") => {
+    setPickModeState(next);
+    rememberMobileModelPickerView(session.pickerScope, { mode: next });
+  };
   const showProfiles = offersProfiles && pickMode === "profile";
   const activeInstanceGroup = session.providerGroups.find(
     (group) => group.providerKey === session.providerInstanceId,
@@ -1547,6 +1595,7 @@ function ThreadSettingsModelsScreen() {
     : null;
   const currentEffort = typeof effort === "string" ? effort : null;
   const handlePickComplexLane = async () => {
+    rememberMobileModelPickerView(session.pickerScope, { mode: "profile" });
     const defaultOpt = activeInstanceOptions.find((opt) => opt.selection.model === "default");
     if (defaultOpt) {
       session.selectImmediateModel(defaultOpt);
@@ -1559,6 +1608,7 @@ function ThreadSettingsModelsScreen() {
     }
   };
   const handlePickCasualLane = (lane: ResolvedLaneDisplay) => {
+    rememberMobileModelPickerView(session.pickerScope, { mode: "profile" });
     const match =
       activeInstanceOptions.find((opt) => opt.selection.model === lane.slug) ??
       activeInstanceOptions.find((opt) => opt.selection.model.endsWith(`/${lane.model}`));
@@ -1630,16 +1680,40 @@ function ThreadSettingsModelsScreen() {
   const modeSwitch = offersProfiles ? (
     <View className="items-center gap-2">
       {agentSwitch}
-      <View testID="model-picker-mode-switch" className="w-full">
-        <SegmentedControl<"profile" | "specific">
-          size="compact"
-          options={[
-            { value: "profile", label: gt("Profile") },
-            { value: "specific", label: gt("Specific") },
-          ]}
-          selected={pickMode}
-          onSelect={setPickMode}
-        />
+      <View className="w-full flex-row items-center gap-2">
+        <View testID="model-picker-mode-switch" className="flex-1">
+          <SegmentedControl<"profile" | "specific">
+            size="compact"
+            options={[
+              { value: "profile", label: gt("Profile") },
+              { value: "specific", label: gt("Specific") },
+            ]}
+            selected={pickMode}
+            onSelect={setPickMode}
+          />
+        </View>
+        {presentation.onOpenProfileSettings ? (
+          <Pressable
+            testID="model-picker-profile-settings"
+            accessibilityRole="button"
+            accessibilityLabel={gt("Profile settings")}
+            onPress={() => {
+              void Haptics.selectionAsync();
+              presentation.onOpenProfileSettings?.();
+            }}
+            className="flex-row items-center gap-1 rounded-xl bg-grouped-card px-3 py-2 active:opacity-70"
+          >
+            <SymbolView
+              name="slider.horizontal.3"
+              size={14}
+              tintColorClassName="accent-foreground-muted"
+              type="monochrome"
+            />
+            <Text className="text-xs font-t3-medium text-foreground">
+              {gt("Settings", { $context: "button opening model profile settings" })}
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   ) : null;
@@ -1754,8 +1828,9 @@ function ThreadSettingsChoiceScreen() {
 function ThreadSettingsPickerNavigator(props: ThreadSettingsPickerPresentation) {
   const screenOptions = useSheetStackOptions();
   const gt = useGT();
-  const presentation = {
+  const presentation: ThreadSettingsPickerPresentation = {
     onClose: props.onClose,
+    ...(props.onOpenProfileSettings ? { onOpenProfileSettings: props.onOpenProfileSettings } : {}),
   };
 
   return (
@@ -1780,11 +1855,19 @@ function ThreadSettingsPickerNavigator(props: ThreadSettingsPickerPresentation) 
 }
 
 export function ThreadSettingsPickerScreen(
-  props: ThreadSettingsSessionProps & { readonly onClose: () => void },
+  props: ThreadSettingsSessionProps & {
+    readonly onClose: () => void;
+    readonly onOpenProfileSettings?: () => void;
+  },
 ) {
   return (
     <ThreadSettingsSessionProvider {...props}>
-      <ThreadSettingsPickerNavigator onClose={props.onClose} />
+      <ThreadSettingsPickerNavigator
+        onClose={props.onClose}
+        {...(props.onOpenProfileSettings
+          ? { onOpenProfileSettings: props.onOpenProfileSettings }
+          : {})}
+      />
     </ThreadSettingsSessionProvider>
   );
 }
@@ -1841,6 +1924,7 @@ export function ExistingThreadSettingsRouteScreen({
     <ThreadSettingsPickerScreen
       environmentId={selectedThread.environmentId}
       projectId={selectedThread.projectId}
+      sessionKey={threadKey}
       cwd={selectedThreadCwd}
       providerInstanceId={modelSelection.instanceId}
       lockedAgentInstanceId={selectedThread.modelSelection.instanceId}
@@ -1871,6 +1955,10 @@ export function ExistingThreadSettingsRouteScreen({
       runtimeMode={threadDraftSettings.runtimeMode ?? selectedThread.runtimeMode}
       onUpdateRuntimeMode={(runtimeMode) => updateComposerDraftSettings(threadKey, { runtimeMode })}
       onClose={() => navigation.goBack()}
+      onOpenProfileSettings={() => {
+        navigation.goBack();
+        navigation.navigate("SettingsModels");
+      }}
     />
   );
 }
@@ -1888,6 +1976,7 @@ export function NewTaskThreadSettingsRouteScreen() {
     <ThreadSettingsPickerScreen
       environmentId={flow.selectedEnvironmentId}
       projectId={flow.selectedProject?.id ?? null}
+      sessionKey={flow.draftKey}
       cwd={flow.workspaceCwd}
       {...(flow.selectedModel ? { providerInstanceId: flow.selectedModel.instanceId } : {})}
       providerGroups={flow.providerGroups}
@@ -1901,6 +1990,10 @@ export function NewTaskThreadSettingsRouteScreen() {
       runtimeMode={flow.runtimeMode}
       onUpdateRuntimeMode={flow.setRuntimeMode}
       onClose={() => navigation.goBack()}
+      onOpenProfileSettings={() => {
+        navigation.goBack();
+        navigation.navigate("SettingsModels");
+      }}
     />
   );
 }

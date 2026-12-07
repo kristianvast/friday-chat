@@ -1,4 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
+import {
+  EMPTY_MODEL_PICKER_MEMORY_STORE,
+  normalizeModelPickerMemoryStore,
+  type ModelPickerMemoryStore,
+} from "@t3tools/shared/modelPickerMemory";
 import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
 import {
@@ -547,6 +552,7 @@ const PersistedComposerDraftsSchema = Schema.Struct({
       Schema.Record(Schema.String, Schema.Array(ProviderOptionSelectionSchema)),
     ),
   ),
+  modelPickerMemory: Schema.optional(Schema.Unknown),
   cloudAccountId: Schema.optional(Schema.String),
   signedOutDrafts: Schema.optional(
     Schema.Record(
@@ -596,6 +602,10 @@ export const modelOptionMemoryAtom = Atom.make<ModelOptionMemoryState>({}).pipe(
   Atom.keepAlive,
   Atom.withLabel("mobile:model-option-memory"),
 );
+
+export const modelPickerMemoryAtom = Atom.make<ModelPickerMemoryStore>(
+  EMPTY_MODEL_PICKER_MEMORY_STORE,
+).pipe(Atom.keepAlive, Atom.withLabel("mobile:model-picker-memory"));
 
 interface SignedOutDrafts {
   readonly drafts: Record<string, ComposerDraft>;
@@ -763,6 +773,7 @@ export function decodePersistedComposerState(value: unknown): {
   readonly drafts: Record<string, ComposerDraft>;
   readonly stickyModelSelection: ModelSelection | null;
   readonly modelOptionMemory: ModelOptionMemoryState;
+  readonly modelPickerMemory: ModelPickerMemoryStore;
   readonly cloudDrafts: ComposerCloudDraftState;
 } {
   const parsed = decodePersistedComposerDraftsDocument(value);
@@ -792,6 +803,7 @@ export function decodePersistedComposerState(value: unknown): {
     ),
     stickyModelSelection: parsed.stickyModelSelection ?? null,
     modelOptionMemory: parsed.modelOptionMemory ?? {},
+    modelPickerMemory: normalizeModelPickerMemoryStore(parsed.modelPickerMemory),
     cloudDrafts: {
       accountId: parsed.cloudAccountId ?? null,
       signedOut: Object.fromEntries(
@@ -829,6 +841,7 @@ async function loadPersistedComposerState(): Promise<
         drafts: {},
         stickyModelSelection: null,
         modelOptionMemory: {},
+        modelPickerMemory: EMPTY_MODEL_PICKER_MEMORY_STORE,
         cloudDrafts: { accountId: null, signedOut: {} },
       };
     }
@@ -858,6 +871,11 @@ async function writePersistedComposerState(
     const nonEmptyDrafts = Object.fromEntries(
       Object.entries(drafts).filter(([, draft]) => !isEmptyDraft(draft)),
     );
+    const pickerMemory = appAtomRegistry.get(modelPickerMemoryAtom);
+    const hasPickerMemory =
+      Object.keys(pickerMemory.bySession).length > 0 ||
+      Object.keys(pickerMemory.byProject).length > 0 ||
+      pickerMemory.last !== undefined;
     const document = {
       schemaVersion: COMPOSER_DRAFTS_SCHEMA_VERSION,
       drafts: nonEmptyDrafts,
@@ -865,6 +883,7 @@ async function writePersistedComposerState(
       ...(Object.keys(appAtomRegistry.get(modelOptionMemoryAtom)).length > 0
         ? { modelOptionMemory: appAtomRegistry.get(modelOptionMemoryAtom) }
         : {}),
+      ...(hasPickerMemory ? { modelPickerMemory: pickerMemory } : {}),
       ...(cloudDrafts.accountId ? { cloudAccountId: cloudDrafts.accountId } : {}),
       ...(Object.keys(cloudDrafts.signedOut).length > 0
         ? {
@@ -1166,6 +1185,32 @@ export function ensureComposerDraftsLoaded(): void {
             { ...persisted.modelOptionMemory[instanceId], ...models },
           ]),
         ),
+      });
+    }
+    const persistedPicker = persisted.modelPickerMemory;
+    if (
+      Object.keys(persistedPicker.bySession).length > 0 ||
+      Object.keys(persistedPicker.byProject).length > 0 ||
+      persistedPicker.last !== undefined
+    ) {
+      const current = appAtomRegistry.get(modelPickerMemoryAtom);
+      const mergeEntries = (
+        base: typeof persistedPicker.bySession,
+        overlay: typeof current.bySession,
+      ) => ({
+        ...base,
+        ...Object.fromEntries(
+          Object.entries(overlay).map(([key, value]) => [key, { ...base[key], ...value }]),
+        ),
+      });
+      const mergedLast =
+        persistedPicker.last !== undefined || current.last !== undefined
+          ? { ...persistedPicker.last, ...current.last }
+          : undefined;
+      appAtomRegistry.set(modelPickerMemoryAtom, {
+        bySession: mergeEntries(persistedPicker.bySession, current.bySession),
+        byProject: mergeEntries(persistedPicker.byProject, current.byProject),
+        ...(mergedLast !== undefined ? { last: mergedLast } : {}),
       });
     }
     appAtomRegistry.set(composerDraftsLoadedAtom, true);

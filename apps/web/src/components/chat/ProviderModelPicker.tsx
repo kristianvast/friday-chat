@@ -10,7 +10,8 @@ import {
 } from "@t3tools/contracts";
 import { RegistryContext } from "@effect/atom-react";
 import { T, useGT } from "gt-react";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, SlidersHorizontalIcon } from "lucide-react";
+import type { ModelPickerMemoryScope } from "@t3tools/shared/modelPickerMemory";
 import {
   createContext,
   memo,
@@ -22,6 +23,7 @@ import {
   useState,
 } from "react";
 import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { cn } from "~/lib/utils";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -38,7 +40,13 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
-import { ModelPickerProfiles, usePreloadedLanes } from "./ModelPickerProfiles";
+import {
+  ModelPickerProfiles,
+  PROFILE_LANE_DISPLAY_NAMES,
+  useActiveProfileLane,
+  usePreloadedLanes,
+} from "./ModelPickerProfiles";
+import { getRememberedModelPickerView, rememberModelPickerView } from "../../modelPickerMemory";
 
 const COMPLEX_INSTANCE_ID = defaultInstanceIdForDriver(ProviderDriverKinds.make("omo"));
 
@@ -122,6 +130,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   triggerAriaLabel?: string;
   onOpenChange?: (open: boolean) => void;
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
+  onOpenProfileSettings?: () => void;
+  pickerScope?: ModelPickerMemoryScope;
   getModelDisabledReason?: (instanceId: ProviderInstanceId, model: string) => string | null;
   onInstanceModelChange: (instanceId: ProviderInstanceId, model: string) => void;
   /** The selected model's effort, so the Profile tab can tell which lane a Casual model is. */
@@ -177,10 +187,38 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     (props.activeInstanceId === COMPLEX_INSTANCE_ID ||
       props.activeInstanceId === CASUAL_PROVIDER_INSTANCE_ID);
   usePreloadedLanes(offersProfiles);
-  const [pickMode, setPickMode] = useState<"profile" | "model">(() =>
-    props.model === "default" ? "profile" : "model",
-  );
+  const scopeKey = `${props.pickerScope?.projectKey ?? ""}|${props.pickerScope?.sessionKey ?? ""}`;
+  const resolveInitialPickMode = (
+    scope: ModelPickerMemoryScope | undefined,
+  ): "profile" | "model" => {
+    const remembered = scope ? getRememberedModelPickerView(scope).mode : undefined;
+    if (remembered === "profile") return "profile";
+    if (remembered === "specific") return "model";
+    return props.model === "default" ? "profile" : "model";
+  };
+  const [pickModeState, setPickModeState] = useState<{
+    readonly scopeKey: string;
+    readonly mode: "profile" | "model";
+  }>(() => ({
+    scopeKey,
+    mode: resolveInitialPickMode(props.pickerScope),
+  }));
+  const pickMode =
+    pickModeState.scopeKey === scopeKey
+      ? pickModeState.mode
+      : resolveInitialPickMode(props.pickerScope);
+  const handlePickModeChange = (next: "profile" | "model") => {
+    setPickModeState({ scopeKey, mode: next });
+    if (props.pickerScope) {
+      rememberModelPickerView(props.pickerScope, {
+        mode: next === "profile" ? "profile" : "specific",
+      });
+    }
+  };
   const showProfiles = offersProfiles && pickMode === "profile";
+  const rememberedProviderTab = props.pickerScope
+    ? getRememberedModelPickerView(props.pickerScope).providerTab
+    : undefined;
 
   const activeEntry =
     props.instanceEntries.find((entry) => entry.instanceId === props.activeInstanceId) ?? null;
@@ -207,10 +245,27 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const triggerLabel = selectedModel
     ? withUnavailable(getDisplayModelName(selectedModel), selectedModel.isUnavailable)
     : triggerTitle;
+  const activeProfileLane = useActiveProfileLane({
+    enabled: offersProfiles,
+    agent: activeInstanceId === COMPLEX_INSTANCE_ID ? "complex" : "casual",
+    model:
+      activeInstanceId === COMPLEX_INSTANCE_ID ? props.model : (selectedModel?.slug ?? props.model),
+    effort: props.currentEffort ?? null,
+    options: selectedInstanceOptions,
+  });
+  const activeProfileLabel = activeProfileLane
+    ? PROFILE_LANE_DISPLAY_NAMES[activeProfileLane]
+    : null;
   const showInstanceBadge =
     activeEntry !== null && shouldShowInstanceBadge(activeEntry, props.instanceEntries);
 
   const setIsMenuOpen = (open: boolean) => {
+    if (open && props.pickerScope) {
+      setPickModeState({
+        scopeKey,
+        mode: resolveInitialPickMode(props.pickerScope),
+      });
+    }
     props.onOpenChange?.(open);
     if (props.open === undefined) {
       setUncontrolledIsMenuOpen(open);
@@ -300,6 +355,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     : undefined;
   const triggerTooltipContent = [
     props.triggerLabel ?? allModelNames ?? triggerLabel,
+    offersProfiles && !selectedEntries && props.triggerLabel === undefined
+      ? activeProfileLabel
+      : null,
     props.triggerDetail,
     shortcutLabel,
   ]
@@ -318,11 +376,25 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
 
   const picker = (
     <ModelPickerContent
+      key={scopeKey}
       searchInputRef={searchInputRef}
       environmentId={props.environmentId}
       workspaceCwd={props.workspaceCwd ?? null}
       activeInstanceId={activeInstanceId}
       model={props.model}
+      {...(rememberedProviderTab !== undefined
+        ? { initialProviderTab: rememberedProviderTab }
+        : {})}
+      {...(props.pickerScope
+        ? {
+            onProviderTabChange: (tab) => {
+              rememberModelPickerView(props.pickerScope, {
+                mode: "specific",
+                providerTab: tab,
+              });
+            },
+          }
+        : {})}
       {...(props.selectedModels !== undefined ? { selectedModels: props.selectedModels } : {})}
       {...(props.onToggleModel
         ? {
@@ -470,6 +542,18 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               {triggerText}
             </SharedTooltipTrigger>
           )}
+          {offersProfiles &&
+          activeProfileLabel &&
+          !props.compact &&
+          !selectedEntries &&
+          props.triggerLabel === undefined ? (
+            <span
+              data-chat-provider-model-picker-profile={activeProfileLane}
+              className="hidden shrink-0 text-xs text-muted-foreground sm:inline"
+            >
+              · {activeProfileLabel}
+            </span>
+          ) : null}
           {props.triggerSuffix}
           {selectedModel?.isUnavailable && !selectedEntries && props.triggerLabel === undefined ? (
             <Badge variant="outline" size="sm">
@@ -507,12 +591,14 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         touchBackdrop
       >
         {offersProfiles ? (
-          <div className="shrink-0 border-b border-border/60 p-2">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 p-2">
             <ToggleGroup
               aria-label={gt("How this thread picks a model")}
               value={[pickMode]}
               onValueChange={(values) => {
-                if (values[0] === "profile" || values[0] === "model") setPickMode(values[0]);
+                if (values[0] === "profile" || values[0] === "model") {
+                  handlePickModeChange(values[0]);
+                }
               }}
             >
               <ToggleGroupItem value="profile">
@@ -522,6 +608,22 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 <T context="model picker mode: one chosen model">Specific model</T>
               </ToggleGroupItem>
             </ToggleGroup>
+            {props.onOpenProfileSettings ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                data-model-picker-profile-settings
+                aria-label={gt("Profile settings")}
+                onClick={() => {
+                  setIsMenuOpen(false);
+                  props.onOpenProfileSettings?.();
+                }}
+              >
+                <SlidersHorizontalIcon className="size-3.5" aria-hidden="true" />
+                <T context="button opening model profile settings">Settings</T>
+              </Button>
+            ) : null}
           </div>
         ) : null}
         {showProfiles ? (
@@ -538,6 +640,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               effort={props.currentEffort ?? null}
               options={selectedInstanceOptions}
               onPick={(lane) => {
+                if (props.pickerScope) {
+                  rememberModelPickerView(props.pickerScope, { mode: "profile" });
+                }
                 props.onLanePick?.(activeInstanceId, lane.slug, lane.variant);
                 setIsMenuOpen(false);
               }}

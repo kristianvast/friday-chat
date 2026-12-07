@@ -13,6 +13,8 @@ import "~/index.css";
 
 import { act, fakeTimers, render } from "../../../test/render";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
+import { fridayApi } from "../../lib/fridayApi";
+import { MODEL_PICKER_MEMORY_STORAGE_KEY } from "../../modelPickerMemory";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 
@@ -386,4 +388,296 @@ it("opens the next provider's tooltip at once while moving down the picker sideb
   await userEvent.hover(second);
   await act(() => vi.advanceTimersByTime(1));
   expect(second.element()).toHaveAttribute("data-popup-open");
+});
+
+it("remembers profile vs specific model and provider tab per session and project across reopens", async () => {
+  window.localStorage.removeItem(MODEL_PICKER_MEMORY_STORAGE_KEY);
+  const routingSpy = vi.spyOn(fridayApi, "getModelRouting").mockResolvedValue({
+    activeProfile: "daily-normal",
+    models: [
+      { id: "claude-opus-5-5", provider: "anthropic", name: "Claude Opus 5.5" },
+      { id: "gpt-6.2-astra", provider: "openai", name: "GPT-6.2 Astra" },
+    ],
+    resolvedProfiles: {
+      "daily-normal": {
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+        slug: "anthropic/claude-opus-5-5",
+        name: "Claude Opus 5.5",
+        variant: "medium",
+      },
+      "daily-heavy": {
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+        slug: "anthropic/claude-opus-5-5",
+        name: "Claude Opus 5.5",
+        variant: "high",
+      },
+      "geeky-normal": {
+        provider: "openai",
+        model: "gpt-6.2-astra",
+        slug: "openai/gpt-6.2-astra",
+        name: "GPT-6.2 Astra",
+        variant: "medium",
+      },
+      "geeky-heavy": {
+        provider: "openai",
+        model: "gpt-6.2-astra",
+        slug: "openai/gpt-6.2-astra",
+        name: "GPT-6.2 Astra",
+        variant: "high",
+      },
+    },
+  });
+  using _cleanup = {
+    [Symbol.dispose]() {
+      routingSpy.mockRestore();
+      window.localStorage.removeItem(MODEL_PICKER_MEMORY_STORAGE_KEY);
+    },
+  };
+
+  const omoId = ProviderInstanceId.make("omo");
+  const entries = deriveProviderInstanceEntries([
+    {
+      instanceId: omoId,
+      driver: ProviderDriverKind.make("omo"),
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      subProviders: [{ name: "anthropic" }, { name: "openai" }],
+      models: [
+        {
+          slug: "anthropic/claude-opus-5-5",
+          name: "Claude Opus 5.5",
+          subProvider: "anthropic",
+          isCustom: false,
+          capabilities: {},
+        },
+        {
+          slug: "openai/gpt-6.2-astra",
+          name: "GPT-6.2 Astra",
+          subProvider: "openai",
+          isCustom: false,
+          capabilities: {},
+        },
+      ],
+      slashCommands: [],
+      skills: [],
+    },
+  ]);
+  const options = new Map(entries.map((entry) => [entry.instanceId, entry.models]));
+
+  function ScopedPicker() {
+    const [scope, setScope] = useState({ projectKey: "env:proj-a", sessionKey: "env:s1" });
+    return (
+      <div>
+        <button
+          type="button"
+          onClick={() => setScope({ projectKey: "env:proj-a", sessionKey: "env:s1" })}
+        >
+          Scope A1
+        </button>
+        <button
+          type="button"
+          onClick={() => setScope({ projectKey: "env:proj-a", sessionKey: "env:s3" })}
+        >
+          Scope A3
+        </button>
+        <button
+          type="button"
+          onClick={() => setScope({ projectKey: "env:proj-b", sessionKey: "env:s2" })}
+        >
+          Scope B2
+        </button>
+        <ProviderModelPicker
+          environmentId={null}
+          activeInstanceId={omoId}
+          model="anthropic/claude-opus-5-5"
+          currentEffort="medium"
+          isComposerOwned
+          pickerScope={scope}
+          lockedProvider={null}
+          instanceEntries={entries}
+          modelOptionsByInstance={options}
+          onLanePick={() => {}}
+          onInstanceModelChange={() => {}}
+        />
+      </div>
+    );
+  }
+
+  await using screen = await render(<ScopedPicker />);
+  const trigger = screen.container.querySelector<HTMLButtonElement>(
+    "[data-chat-provider-model-picker]",
+  )!;
+
+  await userEvent.click(trigger);
+  await page.getByRole("button", { name: /^Anthropic/ }).click();
+  await expect.element(page.getByRole("option", { name: /Claude Opus 5\.5/ })).toBeVisible();
+  await expect
+    .element(page.getByRole("option", { name: /GPT-6\.2 Astra/ }))
+    .not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+
+  await screen.getByRole("button", { name: "Scope B2" }).click();
+  await userEvent.click(trigger);
+  await page.getByRole("button", { name: "Profile", exact: true }).click();
+  await expect.element(page.getByRole("group", { name: "Switch profile" })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+
+  await screen.getByRole("button", { name: "Scope A1" }).click();
+  await userEvent.click(trigger);
+  await expect
+    .element(page.getByRole("button", { name: /^Anthropic/ }))
+    .toHaveAttribute("aria-pressed", "true");
+  await expect
+    .element(page.getByRole("option", { name: /GPT-6\.2 Astra/ }))
+    .not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+
+  await screen.getByRole("button", { name: "Scope A3" }).click();
+  await userEvent.click(trigger);
+  await expect
+    .element(page.getByRole("button", { name: /^Anthropic/ }))
+    .toHaveAttribute("aria-pressed", "true");
+  await userEvent.keyboard("{Escape}");
+
+  await screen.getByRole("button", { name: "Scope B2" }).click();
+  await userEvent.click(trigger);
+  await expect.element(page.getByRole("group", { name: "Switch profile" })).toBeVisible();
+});
+
+it("switches profiles by name in one click, shows active profile name, and opens profile settings", async () => {
+  window.localStorage.removeItem(MODEL_PICKER_MEMORY_STORAGE_KEY);
+  const routingSpy = vi.spyOn(fridayApi, "getModelRouting").mockResolvedValue({
+    activeProfile: "daily-normal",
+    models: [
+      { id: "claude-opus-5-5", provider: "anthropic", name: "Claude Opus 5.5" },
+      { id: "gpt-6.2-astra", provider: "openai", name: "GPT-6.2 Astra" },
+    ],
+    resolvedProfiles: {
+      "daily-normal": {
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+        slug: "anthropic/claude-opus-5-5",
+        name: "Claude Opus 5.5",
+        variant: "medium",
+      },
+      "daily-heavy": {
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+        slug: "anthropic/claude-opus-5-5",
+        name: "Claude Opus 5.5",
+        variant: "high",
+      },
+      "geeky-normal": {
+        provider: "openai",
+        model: "gpt-6.2-astra",
+        slug: "openai/gpt-6.2-astra",
+        name: "GPT-6.2 Astra",
+        variant: "medium",
+      },
+      "geeky-heavy": {
+        provider: "openai",
+        model: "gpt-6.2-astra",
+        slug: "openai/gpt-6.2-astra",
+        name: "GPT-6.2 Astra",
+        variant: "high",
+      },
+    },
+  });
+  using _cleanup = {
+    [Symbol.dispose]() {
+      routingSpy.mockRestore();
+      window.localStorage.removeItem(MODEL_PICKER_MEMORY_STORAGE_KEY);
+    },
+  };
+
+  const omoId = ProviderInstanceId.make("omo");
+  const entries = deriveProviderInstanceEntries([
+    {
+      instanceId: omoId,
+      driver: ProviderDriverKind.make("omo"),
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      subProviders: [{ name: "anthropic" }, { name: "openai" }],
+      models: [
+        {
+          slug: "anthropic/claude-opus-5-5",
+          name: "Claude Opus 5.5",
+          subProvider: "anthropic",
+          isCustom: false,
+          capabilities: {},
+        },
+        {
+          slug: "openai/gpt-6.2-astra",
+          name: "GPT-6.2 Astra",
+          subProvider: "openai",
+          isCustom: false,
+          capabilities: {},
+        },
+      ],
+      slashCommands: [],
+      skills: [],
+    },
+  ]);
+  const options = new Map(entries.map((entry) => [entry.instanceId, entry.models]));
+  const openSettings = vi.fn();
+
+  function ProfilePicker() {
+    const [model, setModel] = useState("anthropic/claude-opus-5-5");
+    const [effort, setEffort] = useState("medium");
+    return (
+      <ProviderModelPicker
+        environmentId={null}
+        activeInstanceId={omoId}
+        model={model}
+        currentEffort={effort}
+        isComposerOwned
+        pickerScope={{ projectKey: "env:p", sessionKey: "env:t" }}
+        lockedProvider={null}
+        instanceEntries={entries}
+        modelOptionsByInstance={options}
+        onOpenProfileSettings={openSettings}
+        onLanePick={(_instanceId, nextModel, nextEffort) => {
+          setModel(nextModel);
+          setEffort(nextEffort);
+        }}
+        onInstanceModelChange={(_instanceId, nextModel) => setModel(nextModel)}
+      />
+    );
+  }
+
+  await using screen = await render(<ProfilePicker />);
+  const trigger = screen.container.querySelector<HTMLButtonElement>(
+    "[data-chat-provider-model-picker]",
+  )!;
+
+  await vi.waitFor(() => {
+    expect(
+      trigger.querySelector("[data-chat-provider-model-picker-profile]")?.textContent,
+    ).toContain("Daily Normal");
+  });
+
+  await userEvent.click(trigger);
+  await page.getByRole("button", { name: "Profile", exact: true }).click();
+  await page.getByRole("button", { name: "Obsessive Heavy", exact: true }).click();
+
+  await vi.waitFor(() => {
+    expect(
+      trigger.querySelector("[data-chat-provider-model-picker-profile]")?.textContent,
+    ).toContain("Obsessive Heavy");
+  });
+
+  await userEvent.click(trigger);
+  await expect.element(page.getByRole("group", { name: "Switch profile" })).toBeVisible();
+  await page.getByRole("button", { name: "Profile settings" }).click();
+  expect(openSettings).toHaveBeenCalledTimes(1);
 });

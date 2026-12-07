@@ -383,6 +383,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
   getModelDisabledReason?: (instanceId: ProviderInstanceId, model: string) => string | null;
   onInstanceModelChange: (instanceId: ProviderInstanceId, model: string) => void;
+  initialProviderTab?: string | null;
+  onProviderTabChange?: (tab: ModelPickerSidebarSelection) => void;
   /** The owning popup moves focus here when it opens (its `initialFocus`). */
   searchInputRef: RefObject<HTMLInputElement | null>;
   /** Sits beside an effort column: fills the shared row, and stacks above it on narrow screens. */
@@ -462,6 +464,46 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       modelOptionsByInstance.get(props.activeInstanceId) ?? [],
     );
   const [selectedInstanceId, setSelectedInstanceId] = useState<ModelPickerSidebarSelection>(() => {
+    const remembered = props.initialProviderTab;
+    if (remembered === "all" || remembered === "favorites") {
+      if (
+        remembered === "favorites" ||
+        props.lockedProvider === null ||
+        engineInstanceId !== null
+      ) {
+        return remembered;
+      }
+    } else if (remembered?.startsWith("sub:")) {
+      if (engineInstanceId !== null) {
+        const subProvider = remembered.slice(4);
+        const hasSubProvider = (modelOptionsByInstance.get(engineInstanceId) ?? []).some(
+          (option) => option.subProvider === subProvider,
+        );
+        if (hasSubProvider) {
+          return `sub:${subProvider}`;
+        }
+      }
+    } else if (remembered && engineInstanceId === null) {
+      const matchedEntry = instanceEntries.find(
+        (entry) =>
+          entry.instanceId === remembered &&
+          (props.lockedProvider === null ||
+            (entry.driverKind === props.lockedProvider &&
+              (!props.lockedContinuationGroupKey ||
+                entry.continuationGroupKey === props.lockedContinuationGroupKey))) &&
+          (isProviderInstancePickerReady(entry) ||
+            (entry.instanceId === props.activeInstanceId &&
+              activeInstanceHasSelectableUnavailableModel) ||
+            (onOpenProviderSetup !== undefined &&
+              shouldOfferModelPickerSetup(
+                entry,
+                modelOptionsByInstance.get(entry.instanceId) ?? [],
+              ))),
+      );
+      if (matchedEntry) {
+        return matchedEntry.instanceId;
+      }
+    }
     if (engineInstanceId !== null) return "all";
     if (
       props.lockedProvider !== null ||
@@ -517,6 +559,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
 
   const handleSelectInstance = (instanceId: ModelPickerSidebarSelection) => {
     setSelectedInstanceId(instanceId);
+    props.onProviderTabChange?.(instanceId);
     // Focusing the search on touch raises the on-screen keyboard on every provider tap.
     if (window.matchMedia("(pointer: coarse)").matches) return;
     window.requestAnimationFrame(() => {

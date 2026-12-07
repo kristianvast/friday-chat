@@ -24,9 +24,11 @@ import {
   FridayLoadingRow,
   FridayReadError,
 } from "../settings/friday/fridayShared";
+import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { DotMatrixDisplay } from "./DotMatrixDisplay";
 import {
+  BUILT_IN_LANE_IDS,
   isBuiltInLaneId,
   LANE_PAD_GEOMETRY,
   laneAtNormalizedPoint,
@@ -62,6 +64,37 @@ const noLanesAtom = Atom.make(null);
 /** Reading the lanes starts omo (about a second), so the composer loads them before the pad opens. */
 export function usePreloadedLanes(enabled: boolean) {
   useAtomMount(enabled ? routingAtom : noLanesAtom);
+}
+
+export const PROFILE_LANE_DISPLAY_NAMES: Readonly<Record<BuiltInLaneId, string>> = {
+  "daily-normal": "Daily Normal",
+  "daily-heavy": "Daily Heavy",
+  "geeky-normal": "Obsessive",
+  "geeky-heavy": "Obsessive Heavy",
+};
+
+export function useActiveProfileLane(input: {
+  readonly enabled: boolean;
+  readonly agent: "complex" | "casual";
+  readonly model: string;
+  readonly effort: string | null;
+  readonly options: ReadonlyArray<ModelEsque>;
+}): BuiltInLaneId | null {
+  const routingResult = useAtomValue(input.enabled ? routingAtom : noLanesAtom);
+  if (!input.enabled || routingResult === null || !AsyncResult.isSuccess(routingResult)) {
+    return null;
+  }
+  const routing = routingResult.value;
+  const lanes = resolveLaneDisplays(routing, input.options);
+  if (!lanes) return null;
+  if (input.agent === "complex" && input.model === "default") {
+    return isBuiltInLaneId(routing.activeProfile) ? routing.activeProfile : "daily-normal";
+  }
+  return matchLaneForConcreteSelection({
+    modelSlug: input.model,
+    effort: input.effort,
+    lanes,
+  });
 }
 
 /**
@@ -209,12 +242,35 @@ function ModelPickerProfilesPad(props: {
   };
 
   return (
-    <div data-model-picker-profiles className="flex w-screen max-w-128 flex-col gap-4 p-3">
+    <div data-model-picker-profiles className="flex w-screen max-w-128 flex-col gap-3 p-3">
       <DotMatrixDisplay
         model={lane.shortName}
         effort={effortLabel(lane.variant)}
         lane={laneNames[shown].display}
       />
+      <div
+        role="group"
+        aria-label={gt("Switch profile")}
+        data-model-picker-profile-names
+        className="flex flex-wrap items-center gap-1"
+      >
+        {BUILT_IN_LANE_IDS.map((id) => {
+          const isCurrent = props.activeLane === id;
+          return (
+            <Button
+              key={id}
+              type="button"
+              size="xs"
+              variant={isCurrent ? "secondary" : "ghost"}
+              aria-pressed={isCurrent}
+              data-model-picker-profile-option={id}
+              onClick={() => pick(id)}
+            >
+              {laneNames[id].display}
+            </Button>
+          );
+        })}
+      </div>
       <div className="flex gap-4 max-sm:flex-col">
         <div className="flex shrink-0 flex-col gap-1.5">
           <div className="flex justify-between pr-0.5 pl-7 text-xs">
@@ -270,7 +326,7 @@ function ModelPickerProfilesPad(props: {
                 setDrag(null);
                 if (!point) return;
                 const target = laneAtNormalizedPoint(point.x, point.y);
-                if (target !== settled) pick(target);
+                if (target !== props.activeLane) pick(target);
               }}
               onPointerCancel={() => setDrag(null)}
               className="relative grid size-46 touch-none grid-cols-2 grid-rows-2 overflow-hidden rounded-xl border border-border/80 bg-muted/30 outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
