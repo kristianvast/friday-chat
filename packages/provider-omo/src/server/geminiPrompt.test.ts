@@ -246,3 +246,49 @@ it("strips Handoff due cues from todo tool results for Gemini 4 while keeping re
     await cleanup();
   }
 });
+
+it("rewrites ultrawork skill handoff rules when read by Gemini 4 while leaving other models intact", async () => {
+  const { mod, cleanup } = await loadEmittedExtension({ mcp: true, geminiPrompt: true });
+  try {
+    const api = makeFakeApi();
+    mod.default(api);
+    const onToolResult = api.handlers.get("tool_result")?.[0]?.handler;
+
+    const ultraworkContent = [
+      {
+        type: "text",
+        text: `<ultrawork-mode>
+Report at handoffs, not between them.
+# Output discipline
+- First line literally: \`ULTRAWORK MODE ENABLED!\`
+- During execution: at every handoff - todo phase change, blocker,
+  plan change, before a long pass - one handoff block composed after
+  weighing what the user asked and needs to know now: Ask / wanted /
+  For you (ledger, evidence paths, PASS/FAIL, reviewer verdict) /
+  Now / Next; nothing between handoffs.
+</ultrawork-mode>`,
+      },
+    ];
+
+    const neonResult = onToolResult?.(
+      { toolName: "read", content: ultraworkContent },
+      { model: { id: "gemini-4-neon" } },
+    ) as { content: Array<{ type: string; text: string }> };
+
+    expect(neonResult.content[0]?.text).not.toContain("nothing between handoffs.");
+    expect(neonResult.content[0]?.text).not.toContain("Report at handoffs, not between them.");
+    expect(neonResult.content[0]?.text).toContain(
+      "do not write Ask / wanted / For you / Now / Next handoff blocks.",
+    );
+    expect(neonResult.content[0]?.text).toContain("ULTRAWORK MODE ENABLED!");
+
+    expect(
+      onToolResult?.(
+        { toolName: "read", content: ultraworkContent },
+        { model: { id: "claude-opus-5-5" } },
+      ),
+    ).toBeUndefined();
+  } finally {
+    await cleanup();
+  }
+});

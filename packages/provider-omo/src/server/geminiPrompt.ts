@@ -15,8 +15,11 @@ const GEMINI_4_ERROR_BULLET =
 const GEMINI_4_UPDATES_SECTION = [
   "## Updates",
   "",
-  "Do not write \`Ask:\` / \`wanted:\` / \`For you:\` / \`Now:\` / \`Next:\` handoff blocks. During a run, after a tool wave that meaningfully changes what you know or finishes a phase, write one concise plain-prose line stating what you found or completed and what you are doing next, in the same response as the next tool calls. Write every reply and todo label in the user's language (named in their instructions, else the one they write in).",
+  "Do not write \`Ask:\` / \`wanted:\` / \`For you:\` / \`Now:\` / \`Next:\` handoff blocks - even if a loaded skill (such as ultrawork) asks for them. During a run, after a tool wave that meaningfully changes what you know or finishes a phase, write one concise plain-prose line stating what you found or completed and what you are doing next, in the same response as the next tool calls. Write every reply and todo label in the user's language (named in their instructions, else the one they write in).",
 ].join("\\n");
+
+const GEMINI_4_ULTRAWORK_EXECUTION_RULE =
+  "- During execution: after a step that meaningfully changes what you know or finishes a phase, write one concise plain-prose line stating what you found or completed and what you are doing next; do not write Ask / wanted / For you / Now / Next handoff blocks.";
 
 const GEMINI_4_FINAL_STYLE =
   "Final message of a change is plain prose for a reader who did not watch: state the outcome first in complete sentences, then how it was verified; keep every required fact, drop detail that does not change what the reader does next.";
@@ -120,6 +123,29 @@ export function stripTodoHandoffCue(content) {
   return changed ? next : undefined;
 }
 
+export function rewriteUltraworkHandoffRule(content) {
+  if (!Array.isArray(content)) return undefined;
+  let changed = false;
+  const next = content.map((part) => {
+    if (!part || part.type !== "text" || typeof part.text !== "string") return part;
+    if (!part.text.includes("ultrawork") && !part.text.includes("ULTRAWORK MODE ENABLED")) {
+      return part;
+    }
+    let text = part.text.replace(
+      /- During execution: at every handoff[\\s\\S]*?nothing between handoffs\\./g,
+      GEMINI_4_ULTRAWORK_EXECUTION_RULE,
+    );
+    text = text.replace(
+      /Report at handoffs, not between them\\./g,
+      "Give brief one-line plain-prose updates after meaningful steps instead of handoff blocks.",
+    );
+    if (text === part.text) return part;
+    changed = true;
+    return { ...part, text };
+  });
+  return changed ? next : undefined;
+}
+
 export function registerGemini4Prompt(api) {
   api.on(
     "before_agent_start",
@@ -139,12 +165,18 @@ export function registerGemini4Prompt(api) {
   api.on(
     "tool_result",
     (event, ctx) => {
-      if (event?.toolName !== "todo" || !isGemini4Model(ctx?.model)) return;
-      const content = stripTodoHandoffCue(event.content);
-      if (!content) return;
-      return { content };
+      if (!isGemini4Model(ctx?.model)) return;
+      if (event?.toolName === "todo") {
+        const content = stripTodoHandoffCue(event.content);
+        return content ? { content } : undefined;
+      }
+      if (event?.toolName === "read") {
+        const content = rewriteUltraworkHandoffRule(event.content);
+        return content ? { content } : undefined;
+      }
+      return;
     },
-    { tools: ["todo"] },
+    { tools: ["todo", "read"] },
   );
 }
 `;
