@@ -5,6 +5,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
+import { buildSessionExtension } from "./geminiPrompt.ts";
+
 export const runtimeModes = ["approval-required", "auto-accept-edits", "full-access"] as const;
 export const presets: Partial<Record<RuntimeMode, string>> = {
   "approval-required": "ask",
@@ -12,11 +14,6 @@ export const presets: Partial<Record<RuntimeMode, string>> = {
   "full-access": "full-access",
 };
 
-// Register the per-thread endpoint in memory; no workspace config or permission hook.
-const bridge = `export default function (api) {
-  api.registerMcpServer("t3-code", { type: "http", url: process.env.T3_MCP_URL,
-    headers: { Authorization: process.env.T3_MCP_AUTH, "t3-tool-exposure": "deferred-proxy" } });
-}`;
 export function sessionLaunchEnv(
   environment: NodeJS.ProcessEnv,
   config: McpProviderSessionConfig | undefined,
@@ -37,11 +34,15 @@ export const sessionLaunch = Effect.fn("Omo.sessionLaunch")(function* (
   config: McpProviderSessionConfig | undefined,
 ) {
   const env = sessionLaunchEnv(environment, config);
-  if (!config) return { env };
+  const geminiPrompt = env["FRIDAY_ENGINE_PLAIN"] !== "1";
+  if (!config && !geminiPrompt) return { env };
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-omo-" });
   const extension = path.join(dir, "t3-mcp.mjs");
-  yield* fs.writeFileString(extension, bridge);
+  yield* fs.writeFileString(
+    extension,
+    buildSessionExtension({ mcp: Boolean(config), geminiPrompt }),
+  );
   return { extension, env };
 });
