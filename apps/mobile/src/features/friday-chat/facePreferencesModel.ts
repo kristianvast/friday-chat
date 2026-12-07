@@ -102,11 +102,8 @@ export function changeFacePreferences(
 export function reconcileFacePreferences(
   local: FacePreferences,
   remote: FacePreferences | null,
-  nowSeconds: number,
 ): { readonly apply?: FacePreferences; readonly push?: FacePreferences } {
-  if (remote === null) {
-    return { push: local.updated === 0 ? { ...local, updated: nowSeconds } : local };
-  }
+  if (remote === null) return local.updated === 0 ? {} : { push: local };
   if (remote.updated > local.updated) return { apply: remote };
   if (local.updated > remote.updated) return { push: local };
   return {};

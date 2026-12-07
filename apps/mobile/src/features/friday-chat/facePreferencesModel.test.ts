@@ -25,23 +25,24 @@ describe("parseFacePreferences", () => {
 
 describe("reconcileFacePreferences", () => {
   it("takes the cloud's settings when the Mac changed them last", () => {
-    expect(reconcileFacePreferences(phone, mac, 500)).toEqual({ apply: mac });
+    expect(reconcileFacePreferences(phone, mac)).toEqual({ apply: mac });
   });
 
   it("sends this phone's settings when it changed them last", () => {
     const newer = { ...phone, updated: 300 };
-    expect(reconcileFacePreferences(newer, mac, 500)).toEqual({ push: newer });
+    expect(reconcileFacePreferences(newer, mac)).toEqual({ push: newer });
   });
 
   it("does nothing when both hold the same change", () => {
-    expect(reconcileFacePreferences(mac, mac, 500)).toEqual({});
+    expect(reconcileFacePreferences(mac, mac)).toEqual({});
   });
 
-  it("seeds the cloud when it holds nothing, dating never-changed defaults now", () => {
-    expect(reconcileFacePreferences(phone, null, 500)).toEqual({ push: phone });
-    expect(reconcileFacePreferences(DEFAULT_FACE_PREFERENCES, null, 500)).toEqual({
-      push: { ...DEFAULT_FACE_PREFERENCES, updated: 500 },
-    });
+  it("seeds the cloud with a choice made on this phone when the cloud holds nothing", () => {
+    expect(reconcileFacePreferences(phone, null)).toEqual({ push: phone });
+  });
+
+  it("never uploads defaults nobody picked, so they cannot outdate the Mac's older choice", () => {
+    expect(reconcileFacePreferences(DEFAULT_FACE_PREFERENCES, null)).toEqual({});
   });
 });
 

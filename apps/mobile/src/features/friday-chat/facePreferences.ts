@@ -75,11 +75,7 @@ export async function syncFacePreferences(): Promise<void> {
     const response = await request("GET");
     if (!response.ok && response.status !== 404) return;
     const remote = response.ok ? parseFacePreferences(await response.json()) : null;
-    const { apply, push: send } = reconcileFacePreferences(
-      getFacePreferences(),
-      remote,
-      nowSeconds(),
-    );
+    const { apply, push: send } = reconcileFacePreferences(getFacePreferences(), remote);
     if (apply) setLocal(apply);
     if (send) {
       if (send.updated !== getFacePreferences().updated) setLocal(send);
