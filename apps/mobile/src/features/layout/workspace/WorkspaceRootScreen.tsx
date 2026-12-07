@@ -5,7 +5,7 @@ import { WORKSPACE_TAB_LABELS, useEnabledNavigationTabs } from "./navigation-tab
 import { WorkspaceExtraTab } from "./WorkspaceExtraTab";
 import { WorkspaceSettingsList } from "../../settings/SettingsRouteScreen";
 import { WorkspaceSectionToolbar } from "./WorkspaceSectionToolbar";
-import { useNavigation } from "@react-navigation/native";
+import { CommonActions, useNavigation } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
 import { use } from "react";
 import { View, useWindowDimensions } from "react-native";
@@ -50,6 +50,7 @@ import {
   useSystemWorkspaceTabBar,
 } from "./useSystemWorkspaceTabBar";
 import { openSettings } from "../../settings/settings-navigation";
+import { withNativeGlassHeaderItem } from "../native-glass-header-items";
 
 const TAB_TITLES = WORKSPACE_TAB_LABELS;
 
@@ -167,7 +168,26 @@ function WorkspaceRootContent() {
             ...(enabled.length === 0
               ? { headerSearchBarOptions: undefined, unstable_headerRightItems: () => [] }
               : {}),
-            unstable_headerLeftItems: () => [],
+            unstable_headerLeftItems: () =>
+              sidebarNavigation
+                ? []
+                : [
+                    withNativeGlassHeaderItem({
+                      accessibilityLabel: gt("Friday"),
+                      icon: { name: "bubble.left.and.bubble.right", type: "sfSymbol" as const },
+                      identifier: "workspace-return-friday",
+                      label: gt("Friday"),
+                      onPress: () => {
+                        navigation.dispatch(
+                          CommonActions.reset({
+                            index: 0,
+                            routes: [{ name: "FridayChat" }],
+                          }),
+                        );
+                      },
+                      type: "button" as const,
+                    }),
+                  ],
             // Beside a detail column the tab bar names the tab and the detail header the page,
             // so the sidebar keeps the brand.
             headerTitle:

@@ -5,6 +5,7 @@ import { fridayCloudAccount } from "../cloud/fridayCloudAccount";
 import { ChatEngine, type ChatEngineSnapshot } from "./chatEngine";
 import { createMemoryChatStorage, type ChatStorageAdapter } from "./chatStore";
 import type { ChatAccount } from "./chatTypes";
+import { installUnpairedAgentDispatchFlush } from "./composerTarget";
 import { ContextClient, ContextTools, PreviewClient } from "./contextClient";
 import { TurnStream } from "./turnStream";
 
@@ -89,6 +90,7 @@ export function getFridayChatEngine(): ChatEngine {
       context: () => (fridayCloudAccount.getSnapshot().signedIn ? context : null),
       persona: fridayChatPersona,
     });
+    installUnpairedAgentDispatchFlush(singletonEngine);
   }
   return singletonEngine;
 }

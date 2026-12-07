@@ -1,52 +1,36 @@
 import { KeyboardAwareLegendList } from "@legendapp/list/keyboard";
-import { useNavigation, useRoute } from "@react-navigation/native";
-import { Image } from "expo-image";
-import { msg, useGT, useMessages } from "gt-react-native";
-import { useEffect, useRef, useState } from "react";
-import {
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  TextInput,
-  View,
-  type TextInputInstance,
-} from "react-native";
-import { useKeyboardState } from "react-native-keyboard-controller";
-import Animated from "react-native-reanimated";
+import { StackActions, useIsFocused, useNavigation, useRoute } from "@react-navigation/native";
+import * as Haptics from "expo-haptics";
+import { useGT } from "gt-react-native";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { AppState, Platform, Pressable, StyleSheet, View, type AppStateStatus } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import {
-  COMPOSER_BOTTOM_GUTTER,
-  ComposerSurface,
-  useCompactComposerEditor,
-  useComposerBottomInset,
-  useComposerChrome,
-  useComposerTextStyle,
-} from "../../components/ComposerSurface";
-import { FridayMark } from "../../components/FridayMark";
-import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
-import { Button } from "../../components/ui/Button";
-import { EmptyState } from "../../components/ui/EmptyState";
-import { IconButton } from "../../components/ui/IconButton";
-import { ListRow } from "../../components/ui/ListRow";
-import { Notice } from "../../components/ui/Notice";
-import { SearchField } from "../../components/ui/SearchField";
-import { Sheet } from "../../components/ui/Sheet";
-import { Toolbar } from "../../components/ui/Toolbar";
-import { useContentTopInset } from "../../components/ui/useBarInset";
-import { tryOpenWebLink } from "../../lib/openExternalUrl";
-import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
-import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
-import { NativeStackScreenOptions } from "../../native/StackHeader";
-import { ComposerEditor as NativeComposerEditor } from "../../native/T3ComposerEditor";
 import { useFridayCloudAccount } from "../cloud/fridayCloudAccount";
-import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
-import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
-import { CollapsibleUserMessageBody } from "../threads/CollapsibleUserMessageBody";
-import type { ChatMessage, ChatQuestionAnswer, PendingChatQuestion } from "./chatTypes";
+import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
+import { shouldStartNewChatOnReturn } from "./backgroundReset";
+import type { ChatAgentDispatch } from "./chatTypes";
+import { flushUnpairedAgentDispatches, useFridayComposerTarget } from "./composerTarget";
+import { FridayChatComposer } from "./FridayChatComposer";
+import {
+  FridayEmptyChatState,
+  FridayMessageRow,
+  FridayPendingQuestionCard,
+} from "./FridayChatMessages";
+import { FridayDrawerContainer } from "./FridayDrawerContainer";
+import { FridayEyeCapsule, type FridayEyePhase } from "./FridayEyeCapsule";
+import { FridayHistoryDrawer } from "./FridayHistoryDrawer";
+import { FridayLivingBackdrop } from "./FridayLivingBackdrop";
+import { FridaySignInView } from "./FridaySignInView";
+import {
+  dotoTextStyle,
+  FRIDAY_ISLAND_COLORS,
+  FRIDAY_ISLAND_RADIUS,
+  useFridayDotoFont,
+} from "./fridayIslandTheme";
 import { getFridayChatEngine, useFridayChat } from "./fridayChatRuntime";
 
 export interface FridayChatRouteParams {
@@ -57,302 +41,80 @@ export interface FridayChatRouteParams {
   readonly shareImages?: ReadonlyArray<string>;
 }
 
-const SUGGESTIONS = [
-  msg("What's on my Today list?"),
-  msg("Summarize my day on the Mac"),
-  msg("Open the ferry timetable on my Mac"),
-] as const;
-
-function ThoughtDisclosure(props: {
-  readonly thought: string;
-  readonly seconds?: number | undefined;
-}) {
-  const gt = useGT();
-  const [open, setOpen] = useState(false);
-  const label =
-    props.seconds !== undefined
-      ? gt("Thought for {seconds}s", { seconds: Math.max(1, Math.round(props.seconds)) })
-      : gt("Thinking");
-  return (
-    <View className="mb-2 rounded-xl border border-border bg-subtle px-3 py-2">
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => setOpen((v) => !v)}
-        className="flex-row items-center justify-between"
-      >
-        <View className="flex-row items-center gap-2">
-          <SymbolView name="brain" size={13} tintColorClassName="accent-foreground-muted" />
-          <Text className="text-xs font-t3-medium text-foreground-muted">{label}</Text>
-        </View>
-        <SymbolView
-          name={open ? "chevron.up" : "chevron.down"}
-          size={12}
-          tintColorClassName="accent-foreground-muted"
-        />
-      </Pressable>
-      {open ? (
-        <Text className="mt-2 text-xs leading-5 text-foreground-muted" selectable>
-          {props.thought}
-        </Text>
-      ) : null}
-    </View>
-  );
-}
-
-function PendingQuestionCard(props: {
-  readonly pending: PendingChatQuestion;
-  readonly onSubmit: (answers: Record<string, ChatQuestionAnswer>, text: string) => void;
-  readonly onCancel: () => void;
-}) {
-  const gt = useGT();
-  const [selected, setSelected] = useState<Record<string, ReadonlyArray<string>>>({});
-  const [note, setNote] = useState("");
-
-  const toggleOption = (qId: string, label: string, multi: boolean) => {
-    setSelected((prev) => {
-      const current = prev[qId] ?? [];
-      if (multi) {
-        return {
-          ...prev,
-          [qId]: current.includes(label) ? current.filter((x) => x !== label) : [...current, label],
-        };
-      }
-      return { ...prev, [qId]: [label] };
-    });
-  };
-
-  const handleSubmit = () => {
-    const trimmedNote = note.trim();
-    const answers: Record<string, ChatQuestionAnswer> = {};
-    for (const q of props.pending.questions) {
-      answers[q.id] = {
-        selected: selected[q.id] ?? [],
-        text: trimmedNote,
-      };
-    }
-    props.onSubmit(answers, trimmedNote);
-  };
-
-  return (
-    <View className="mx-4 mb-3 rounded-2xl border border-border bg-grouped-card p-4">
-      {props.pending.title ? (
-        <Text className="mb-2 text-sm font-t3-bold text-foreground">{props.pending.title}</Text>
-      ) : null}
-      {props.pending.questions.map((q) => {
-        const picked = selected[q.id] ?? [];
-        return (
-          <View key={q.id} className="mb-3 gap-2">
-            <Text className="text-sm font-t3-medium text-foreground">{q.question}</Text>
-            <View className="gap-1.5">
-              {q.options.map((opt) => {
-                const active = picked.includes(opt.label);
-                return (
-                  <Pressable
-                    key={opt.label}
-                    accessibilityRole="button"
-                    onPress={() => toggleOption(q.id, opt.label, q.multiSelect)}
-                    className={
-                      active
-                        ? "rounded-xl border border-primary bg-primary/15 px-3 py-2"
-                        : "rounded-xl border border-border bg-screen px-3 py-2"
-                    }
-                  >
-                    <Text className="text-sm font-t3-medium text-foreground">{opt.label}</Text>
-                    {opt.description ? (
-                      <Text className="text-xs text-foreground-muted">{opt.description}</Text>
-                    ) : null}
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-        );
-      })}
-      <TextInput
-        value={note}
-        onChangeText={setNote}
-        placeholder={gt("Optional note…")}
-        className="mb-3 rounded-xl border border-input-border bg-input px-3 py-2 text-sm text-foreground"
-      />
-      <View className="flex-row justify-end gap-2">
-        <Button label={gt("Skip")} size="compact" tone="secondary" onPress={props.onCancel} />
-        <Button label={gt("Answer")} size="compact" tone="primary" onPress={handleSubmit} />
-      </View>
-    </View>
-  );
-}
-
-function MessageRow(props: {
-  readonly message: ChatMessage;
-  readonly isStreaming: boolean;
-  readonly activeAction: string;
-}) {
-  const gt = useGT();
-  const [expanded, setExpanded] = useState(false);
-  const theme = useUniwindTheme();
-  const markdownStyles = useMarkdownPreviewStyles();
-  const bubbleColor = theme["--color-user-bubble"];
-
-  if (props.message.role === "user") {
-    return (
-      <View className="items-end px-4 py-2">
-        <View className="max-w-[85%] rounded-2xl bg-user-bubble px-3.5 py-2.5">
-          {props.message.images.length > 0 ? (
-            <View className="mb-2 flex-row flex-wrap gap-2">
-              {props.message.images.map((b64, idx) => (
-                <Image
-                  // oxlint-disable-next-line react/no-array-index-key -- a message's images only grow, so the position is the identity
-                  key={`${props.message.id}-img-${idx}`}
-                  source={{ uri: `data:image/jpeg;base64,${b64}` }}
-                  style={{ width: 120, height: 120, borderRadius: 10 }}
-                />
-              ))}
-            </View>
-          ) : null}
-          {props.message.text.length > 0 ? (
-            <CollapsibleUserMessageBody
-              collapsible
-              expanded={expanded}
-              onToggle={() => setExpanded((v) => !v)}
-              bubbleColor={bubbleColor}
-            >
-              <Text className="text-base leading-6 text-user-bubble-foreground" selectable>
-                {props.message.text}
-              </Text>
-            </CollapsibleUserMessageBody>
-          ) : null}
-        </View>
-      </View>
-    );
-  }
-
-  return (
-    <View className="px-4 py-2">
-      {props.message.actions.length > 0 ? (
-        <View className="mb-2 flex-row flex-wrap gap-1.5">
-          {props.message.actions.map((act) => (
-            <View
-              key={act}
-              className="flex-row items-center gap-1.5 rounded-full border border-border bg-subtle px-2.5 py-1"
-            >
-              {props.isStreaming && props.activeAction === act ? (
-                <AppActivityIndicator size="small" colorClassName="accent-primary-text" />
-              ) : (
-                <SymbolView
-                  name="checkmark.circle.fill"
-                  size={12}
-                  tintColorClassName="accent-primary-text"
-                />
-              )}
-              <Text className="text-xs font-t3-medium text-foreground-muted">{act}</Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
-
-      {props.message.thought.length > 0 ? (
-        <ThoughtDisclosure thought={props.message.thought} seconds={props.message.thoughtSeconds} />
-      ) : null}
-
-      {props.message.text.length > 0 ? (
-        <SelectableMarkdownText
-          markdown={props.message.text}
-          textStyle={markdownStyles.nativeTextStyle}
-          onLinkPress={(href) => {
-            void tryOpenWebLink(href);
-          }}
-        />
-      ) : props.isStreaming ? (
-        <View className="flex-row items-center gap-2 py-2">
-          <AppActivityIndicator size="small" colorClassName="accent-foreground-muted" />
-          <Text className="text-sm text-foreground-muted">
-            {props.activeAction || gt("Thinking…")}
-          </Text>
-        </View>
-      ) : null}
-
-      {props.message.images.length > 0 ? (
-        <View className="mt-2 gap-2">
-          {props.message.images.map((b64, idx) => (
-            <Image
-              // oxlint-disable-next-line react/no-array-index-key -- a message's images only grow, so the position is the identity
-              key={`${props.message.id}-gen-${idx}`}
-              source={{ uri: `data:image/jpeg;base64,${b64}` }}
-              style={{ width: 240, height: 240, borderRadius: 14 }}
-            />
-          ))}
-        </View>
-      ) : null}
-
-      {props.message.sources.length > 0 ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mt-2">
-          <View className="flex-row gap-2">
-            {props.message.sources.map((src) => (
-              <Pressable
-                key={src.url}
-                accessibilityRole="link"
-                onPress={() => {
-                  void tryOpenWebLink(src.url);
-                }}
-                className="flex-row items-center gap-1.5 rounded-full border border-border bg-subtle px-3 py-1 active:opacity-70"
-              >
-                <SymbolView name="link" size={11} tintColorClassName="accent-foreground-muted" />
-                <Text className="max-w-[180px] text-xs text-foreground-muted" numberOfLines={1}>
-                  {src.site || src.title}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        </ScrollView>
-      ) : null}
-    </View>
-  );
-}
+const HEADER_BAR_HEIGHT = 48;
 
 export function FridayChatRouteScreen() {
   const gt = useGT();
-  const messages = useMessages();
   const navigation = useNavigation();
   const route = useRoute();
+  const isFocused = useIsFocused();
+  const insets = useSafeAreaInsets();
   const params = route.params as FridayChatRouteParams | undefined;
   const account = useFridayCloudAccount();
   const engine = getFridayChatEngine();
   const snapshot = useFridayChat();
-  const contentTopInset = useContentTopInset();
-  const composerChrome = useComposerChrome();
-  const bottomInset = useComposerBottomInset();
-  const keyboardHeight = useKeyboardState((state) => state.height);
-  const bodyRole = useScaledTextRole("body");
-  const editorTextStyle = useComposerTextStyle(bodyRole);
+  const selectWorkspaceTab = useSelectWorkspaceTab();
+  const dotoLoaded = useFridayDotoFont();
+  const [composerTarget, setComposerTarget] = useFridayComposerTarget();
   const [draft, setDraft] = useState("");
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-  const searchInputRef = useRef<TextInputInstance | null>(null);
+  const [composerFocused, setComposerFocused] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
   const handledParamRef = useRef<string | null>(null);
-  const compact = useCompactComposerEditor(bodyRole, draft, true);
+  const backgroundedAtRef = useRef<number | null>(null);
 
   const nav = navigation as unknown as {
     navigate: (name: string, params?: Record<string, unknown>) => void;
   };
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the chat list in step with the Friday Cloud sign-in
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps chat history synchronized with Friday Cloud sign-in
   useEffect(() => {
     if (account.signedIn) {
       void engine.refresh();
     }
   }, [account.signedIn, engine]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- acts once on route parameters from deep links, shares and Siri
+  const onAppStateChange = useEffectEvent((nextState: AppStateStatus) => {
+    if (nextState === "background") {
+      if (backgroundedAtRef.current === null) backgroundedAtRef.current = Date.now();
+      return;
+    }
+    if (nextState !== "active") return;
+    const backgroundedAtMs = backgroundedAtRef.current;
+    backgroundedAtRef.current = null;
+    const current = engine.getSnapshot();
+    if (
+      shouldStartNewChatOnReturn({
+        backgroundedAtMs,
+        returnedAtMs: Date.now(),
+        replying: current.replying,
+        draft,
+        hasMessages: current.chat.messages.length > 0,
+      })
+    ) {
+      engine.newChat();
+    }
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks AppState background duration for the 60s new-chat rule
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", onAppStateChange);
+    return () => subscription.remove();
+  }, []);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- acts once on route parameters from deep links, launch arguments, shares, and Siri
   useEffect(() => {
     if (!account.signedIn) return;
     if (params?.chatId && handledParamRef.current !== `chat:${params.chatId}`) {
       handledParamRef.current = `chat:${params.chatId}`;
+      setDrawerOpen(false);
       void engine.open(params.chatId);
       return;
     }
     const askPrompt = params?.ask ?? params?.text;
     if (askPrompt && handledParamRef.current !== `ask:${askPrompt}`) {
       handledParamRef.current = `ask:${askPrompt}`;
+      setDrawerOpen(false);
       engine.newChat();
       engine.send(askPrompt);
       return;
@@ -361,6 +123,7 @@ export function FridayChatRouteScreen() {
       const shareKey = `share:${params.shareText ?? ""}:${params.shareImages?.length ?? 0}`;
       if (handledParamRef.current !== shareKey) {
         handledParamRef.current = shareKey;
+        setDrawerOpen(false);
         engine.newChat();
         engine.send(params.shareText ?? "", params.shareImages ?? []);
       }
@@ -375,89 +138,90 @@ export function FridayChatRouteScreen() {
     params?.shareText,
   ]);
 
+  if (!account.signedIn) {
+    if (!account.hydrated) {
+      return (
+        <View className="flex-1" style={{ backgroundColor: FRIDAY_ISLAND_COLORS.background }}>
+          <FridayLivingBackdrop />
+        </View>
+      );
+    }
+    return <FridaySignInView />;
+  }
+
   const handleSend = () => {
     const trimmed = draft.trim();
     if (!trimmed) return;
     setDraft("");
-    engine.send(trimmed);
+
+    if (composerTarget === "friday") {
+      engine.send(trimmed);
+      return;
+    }
+
+    const appended = engine.appendUserMessage(trimmed, {
+      agentDispatch: {
+        mode: composerTarget,
+        initialStatus: "queued",
+      },
+    });
+    if (!appended) return;
+
+    void flushUnpairedAgentDispatches(engine);
   };
 
-  const hasDraft = draft.trim().length > 0;
-  const hasSearchQuery = searchQuery.trim().length > 0;
-  const searchHits = hasSearchQuery ? engine.search(searchQuery) : [];
+  const handleOpenAgentThread = (dispatch: ChatAgentDispatch) => {
+    if (dispatch.environmentId && dispatch.threadId) {
+      navigation.dispatch(
+        StackActions.push("Thread", {
+          environmentId: dispatch.environmentId,
+          threadId: dispatch.threadId,
+        }),
+      );
+      return;
+    }
+    nav.navigate("Connections");
+  };
+
+  const titleEyePhase: FridayEyePhase = snapshot.replying
+    ? snapshot.action.toLowerCase().includes("search")
+      ? "searching"
+      : "speaking"
+    : snapshot.failure
+      ? "error"
+      : "idle";
+
+  const isEmptyChat = snapshot.chat.messages.length === 0;
+  const headerTopPadding = Math.max(insets.top, 14) + 4;
+  const listHeaderSpacer = headerTopPadding + HEADER_BAR_HEIGHT + 12;
 
   return (
-    <View className="flex-1 bg-screen">
-      <NativeStackScreenOptions options={{ title: gt("Friday"), headerShown: true }} />
-      <Toolbar placement="right">
-        <Toolbar.Button
-          accessibilityLabel={gt("Context")}
-          icon="brain"
-          onPress={() => nav.navigate("FridayContext")}
+    <FridayDrawerContainer
+      open={drawerOpen}
+      onOpenChange={setDrawerOpen}
+      gestureEnabled={isFocused}
+      drawer={
+        <FridayHistoryDrawer
+          snapshot={snapshot}
+          onClose={() => setDrawerOpen(false)}
+          onSelectWorkspaceTab={(tab) => selectWorkspaceTab(tab)}
+          onOpenContext={() => nav.navigate("FridayContext")}
+          onOpenSettings={() => nav.navigate("Settings")}
         />
-        <Toolbar.Button
-          accessibilityLabel={gt("History")}
-          icon="clock"
-          onPress={() => setHistoryOpen(true)}
-        />
-        <Toolbar.Button
-          accessibilityLabel={gt("New chat")}
-          icon="square.and.pencil"
-          disabled={snapshot.replying}
-          onPress={() => engine.newChat()}
-        />
-      </Toolbar>
+      }
+    >
+      <View className="flex-1" style={{ backgroundColor: FRIDAY_ISLAND_COLORS.background }}>
+        {isEmptyChat ? <FridayLivingBackdrop /> : null}
 
-      {!account.signedIn ? (
-        <View className="flex-1 items-center justify-center px-8">
-          <FridayMark size={56} />
-          <View className="mt-4 w-full max-w-[360px]">
-            <EmptyState
-              variant="plain"
-              title={gt("Sign in to Friday Cloud")}
-              detail={gt(
-                "Sign in to chat with Friday, use voice mode, and read your Mac's context.",
-              )}
-              actionLabel={gt("Sign in")}
-              onAction={() => nav.navigate("SettingsFridayAccount")}
-            />
-          </View>
-        </View>
-      ) : (
         <View className="flex-1">
-          {snapshot.failure ? (
-            <View className="px-4 pt-2" style={{ marginTop: contentTopInset }}>
-              <Notice tone="danger" icon="exclamationmark.triangle" message={snapshot.failure} />
+          {isEmptyChat ? (
+            <View className="flex-1" style={{ paddingTop: listHeaderSpacer }}>
+              <FridayEmptyChatState
+                waitlisted={account.waitlisted}
+                draftLength={draft.length}
+                composerFocused={composerFocused}
+              />
             </View>
-          ) : null}
-
-          {snapshot.chat.messages.length === 0 ? (
-            <ScrollView
-              contentContainerClassName="flex-grow items-center justify-center gap-5 px-6 pb-8"
-              style={{ paddingTop: contentTopInset }}
-              keyboardShouldPersistTaps="handled"
-            >
-              <FridayMark size={52} />
-              <Text className="text-2xl font-t3-bold text-foreground">{gt("Friday")}</Text>
-              <Text className="text-center text-sm text-foreground-muted">
-                {gt("Your Mac's memory, on your phone.")}
-              </Text>
-              <View className="w-full max-w-[360px] gap-2">
-                {SUGGESTIONS.map((suggestion) => {
-                  const prompt = messages(suggestion);
-                  return (
-                    <Pressable
-                      key={suggestion}
-                      accessibilityRole="button"
-                      onPress={() => engine.send(prompt)}
-                      className="rounded-2xl border border-border bg-grouped-card px-4 py-3 active:opacity-70"
-                    >
-                      <Text className="text-sm text-foreground">{prompt}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </ScrollView>
           ) : (
             // oxlint-disable-next-line t3code/require-registered-list-scroll -- NativeScrollView is passed through the iOS-only spread below; the prop rejects undefined.
             <KeyboardAwareLegendList
@@ -469,179 +233,185 @@ export function FridayChatRouteScreen() {
               maintainScrollAtEndThreshold={0.2}
               style={{ flex: 1 }}
               contentInsetAdjustmentBehavior="never"
-              ListHeaderComponent={<View style={{ height: contentTopInset + 8 }} />}
+              ListHeaderComponent={<View style={{ height: listHeaderSpacer }} />}
+              ListFooterComponent={
+                snapshot.failure ? (
+                  <View
+                    style={{
+                      marginHorizontal: 16,
+                      marginTop: 8,
+                      padding: 12,
+                      borderRadius: FRIDAY_ISLAND_RADIUS.card,
+                      backgroundColor: FRIDAY_ISLAND_COLORS.dangerSoft,
+                      borderWidth: StyleSheet.hairlineWidth,
+                      borderColor: FRIDAY_ISLAND_COLORS.dangerBorder,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 10,
+                    }}
+                  >
+                    <FridayEyeCapsule width={32} height={20} phase="error" />
+                    <Text
+                      style={{
+                        flex: 1,
+                        color: FRIDAY_ISLAND_COLORS.danger,
+                        fontSize: 14,
+                        lineHeight: 19,
+                      }}
+                    >
+                      {snapshot.failure}
+                    </Text>
+                  </View>
+                ) : null
+              }
               contentContainerStyle={{ paddingBottom: 16 }}
               renderItem={({ item }) => (
-                <MessageRow
+                <FridayMessageRow
                   message={item}
                   isStreaming={snapshot.replying && snapshot.replyID === item.id}
                   activeAction={snapshot.action}
+                  onOpenAgentThread={handleOpenAgentThread}
                 />
               )}
             />
           )}
 
           {snapshot.pendingQuestion ? (
-            <PendingQuestionCard
+            <FridayPendingQuestionCard
               pending={snapshot.pendingQuestion}
               onSubmit={(answers, text) => engine.submitQuestionAnswer(answers, text)}
               onCancel={() => engine.cancelQuestion()}
             />
           ) : null}
 
-          <View
-            className="px-3"
-            style={{
-              paddingBottom:
-                (keyboardHeight > 0 ? keyboardHeight : bottomInset) + COMPOSER_BOTTOM_GUTTER,
-            }}
-          >
-            <ComposerSurface
-              style={{
-                borderRadius: composerChrome.borderRadius,
-                borderCurve: "continuous",
-                paddingHorizontal: 8,
-                paddingVertical: composerChrome.paddingVertical,
-              }}
-            >
-              <Animated.View
-                onLayout={compact.onRowLayout}
-                style={[compact.containerStyle, { justifyContent: "flex-end" }]}
-              >
-                <Animated.View style={compact.editorStyle}>
-                  <NativeComposerEditor
-                    {...compact.editorProps}
-                    value={draft}
-                    onChangeText={setDraft}
-                    placeholder={gt("Ask Friday…")}
-                    textStyle={editorTextStyle}
-                    onSubmit={handleSend}
-                  />
-                </Animated.View>
-
-                <View className="flex-row items-center justify-between gap-1">
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={gt("Toggle chat mode")}
-                    onPress={() =>
-                      engine.setMode(snapshot.mode === "thinking" ? "fast" : "thinking")
-                    }
-                    className="h-9 flex-row items-center gap-1 rounded-full bg-subtle px-2.5 active:opacity-70"
-                  >
-                    <SymbolView
-                      name={snapshot.mode === "thinking" ? "brain" : "bolt.circle"}
-                      size={13}
-                      tintColorClassName="accent-primary-text"
-                    />
-                    <Text className="text-xs font-t3-medium text-foreground">
-                      {snapshot.mode === "thinking" ? gt("Thinking") : gt("Fast")}
-                    </Text>
-                  </Pressable>
-
-                  <View
-                    pointerEvents="none"
-                    onLayout={compact.onEditorLayout}
-                    style={{ flex: 1, height: 36 }}
-                  />
-
-                  <View className="flex-row items-center gap-1">
-                    {!hasDraft && !snapshot.replying ? (
-                      <IconButton
-                        accessibilityLabel={gt("Voice mode")}
-                        icon="mic"
-                        variant="tonal"
-                        onPress={() => nav.navigate("FridayVoice")}
-                      />
-                    ) : null}
-                    {snapshot.replying ? (
-                      <IconButton
-                        accessibilityLabel={gt("Stop")}
-                        icon="stop.fill"
-                        variant="danger"
-                        onPress={() => engine.stop()}
-                      />
-                    ) : (
-                      <IconButton
-                        accessibilityLabel={gt("Send")}
-                        icon="arrow.up"
-                        variant="primary"
-                        disabled={!hasDraft}
-                        onPress={handleSend}
-                      />
-                    )}
-                  </View>
-                </View>
-              </Animated.View>
-            </ComposerSurface>
-          </View>
+          <FridayChatComposer
+            draft={draft}
+            onChangeDraft={setDraft}
+            onFocusChange={setComposerFocused}
+            replying={snapshot.replying}
+            target={composerTarget}
+            onSelectTarget={setComposerTarget}
+            onSend={handleSend}
+            onStop={() => engine.stop()}
+            onOpenVoice={() => nav.navigate("FridayVoice")}
+          />
         </View>
-      )}
 
-      <Modal
-        visible={historyOpen}
-        animationType="slide"
-        presentationStyle="pageSheet"
-        onRequestClose={() => setHistoryOpen(false)}
-      >
-        <Sheet title={gt("Friday Chats")} onClose={() => setHistoryOpen(false)}>
-          <View className="flex-1 bg-screen px-4 pt-2">
-            <View className="mb-3 flex-row items-center gap-2">
-              <SearchField
-                inputRef={searchInputRef}
-                autoFocus={false}
-                accessibilityLabel={gt("Search chats")}
-                clearAccessibilityLabel={gt("Clear search")}
-                placeholder={gt("Search chats")}
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-              />
-            </View>
-            <ScrollView className="flex-1" contentContainerClassName="gap-2 pb-10">
-              {hasSearchQuery ? (
-                searchHits.length === 0 ? (
-                  <EmptyState
-                    variant="plain"
-                    title={gt("No matching chats")}
-                    detail={gt("Try a different search term.")}
-                  />
-                ) : (
-                  searchHits.map((hit) => (
-                    <ListRow
-                      key={hit.id}
-                      icon="bubble.left"
-                      label={hit.title || gt("Untitled chat")}
-                      description={hit.excerpt}
-                      onPress={() => {
-                        setHistoryOpen(false);
-                        void engine.open(hit.chat);
-                      }}
-                    />
-                  ))
-                )
-              ) : snapshot.summaries.length === 0 ? (
-                <EmptyState
-                  variant="plain"
-                  title={gt("No chats yet")}
-                  detail={gt("Start a conversation with Friday and it will appear here.")}
-                />
-              ) : (
-                snapshot.summaries.map((item) => (
-                  <ListRow
-                    key={item.id}
-                    icon={item.pinned ? "pin" : "bubble.left"}
-                    label={item.title || gt("Untitled chat")}
-                    selected={item.id === snapshot.chat.id}
-                    onPress={() => {
-                      setHistoryOpen(false);
-                      void engine.open(item.id);
-                    }}
-                  />
-                ))
-              )}
-            </ScrollView>
-          </View>
-        </Sheet>
-      </Modal>
-    </View>
+        <View
+          pointerEvents="box-none"
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            paddingTop: headerTopPadding,
+            paddingHorizontal: 14,
+            height: headerTopPadding + HEADER_BAR_HEIGHT,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <Pressable
+            testID="friday-drawer-button"
+            accessibilityRole="button"
+            accessibilityLabel={gt("History")}
+            onPress={() => {
+              void Haptics.selectionAsync();
+              setDrawerOpen((open) => !open);
+            }}
+            style={({ pressed }) => ({
+              width: 40,
+              height: 40,
+              borderRadius: 20,
+              backgroundColor: FRIDAY_ISLAND_COLORS.glassFill,
+              borderWidth: StyleSheet.hairlineWidth,
+              borderColor: FRIDAY_ISLAND_COLORS.hairline,
+              alignItems: "center",
+              justifyContent: "center",
+              opacity: pressed ? 0.72 : 1,
+            })}
+          >
+            <SymbolView
+              name="line.3.horizontal"
+              size={17}
+              tintColor={FRIDAY_ISLAND_COLORS.inkPrimary}
+            />
+          </Pressable>
+
+          <Pressable
+            testID="friday-mode-pill"
+            accessibilityRole="button"
+            accessibilityLabel={gt("Toggle chat mode")}
+            onPress={() => {
+              void Haptics.selectionAsync();
+              engine.setMode(snapshot.mode === "thinking" ? "fast" : "thinking");
+            }}
+            style={({ pressed }) => ({
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              paddingHorizontal: 12,
+              height: 38,
+              borderRadius: FRIDAY_ISLAND_RADIUS.pill,
+              backgroundColor: FRIDAY_ISLAND_COLORS.glassFill,
+              borderWidth: StyleSheet.hairlineWidth,
+              borderColor: snapshot.replying
+                ? FRIDAY_ISLAND_COLORS.hairlineStrong
+                : FRIDAY_ISLAND_COLORS.hairline,
+              opacity: pressed ? 0.78 : 1,
+            })}
+          >
+            <FridayEyeCapsule
+              width={28}
+              height={17}
+              phase={titleEyePhase}
+              glow={snapshot.replying}
+            />
+            <Text
+              style={[
+                dotoTextStyle(dotoLoaded, 16, "800"),
+                { color: FRIDAY_ISLAND_COLORS.inkPrimary },
+              ]}
+            >
+              {gt("Friday")}
+            </Text>
+            <Text
+              style={[dotoTextStyle(dotoLoaded, 12, "800"), { color: FRIDAY_ISLAND_COLORS.mint }]}
+            >
+              {snapshot.mode === "thinking" ? gt("Thinking") : gt("Fast")}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            testID="friday-new-chat-button"
+            accessibilityRole="button"
+            accessibilityLabel={gt("New chat")}
+            disabled={snapshot.replying}
+            onPress={() => {
+              void Haptics.selectionAsync();
+              engine.newChat();
+            }}
+            style={({ pressed }) => ({
+              width: 40,
+              height: 40,
+              borderRadius: 20,
+              backgroundColor: FRIDAY_ISLAND_COLORS.glassFill,
+              borderWidth: StyleSheet.hairlineWidth,
+              borderColor: FRIDAY_ISLAND_COLORS.hairline,
+              alignItems: "center",
+              justifyContent: "center",
+              opacity: snapshot.replying ? 0.45 : pressed ? 0.72 : 1,
+            })}
+          >
+            <SymbolView
+              name="square.and.pencil"
+              size={16}
+              tintColor={FRIDAY_ISLAND_COLORS.inkPrimary}
+            />
+          </Pressable>
+        </View>
+      </View>
+    </FridayDrawerContainer>
   );
 }

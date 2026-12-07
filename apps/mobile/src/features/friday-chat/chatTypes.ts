@@ -38,6 +38,14 @@ export interface ChatFile {
   readonly data: string;
 }
 
+export interface ChatAgentDispatch {
+  readonly mode: "casual" | "complex";
+  readonly environmentId?: string | undefined;
+  readonly threadId?: string | undefined;
+  readonly messageId?: string | undefined;
+  readonly initialStatus: "sent" | "queued";
+}
+
 export interface ChatMessage {
   readonly id: string;
   readonly role: "user" | "friday";
@@ -53,6 +61,7 @@ export interface ChatMessage {
   readonly files: ReadonlyArray<ChatFile>;
   readonly feedback: number;
   readonly mode?: ChatMode | undefined;
+  readonly agentDispatch?: ChatAgentDispatch | undefined;
   readonly versions: ReadonlyArray<ChatMessage>;
   readonly version: number;
 }
@@ -164,6 +173,7 @@ export function createMessage(
     readonly files?: ReadonlyArray<ChatFile>;
     readonly at?: number;
     readonly mode?: ChatMode;
+    readonly agentDispatch?: ChatAgentDispatch;
   },
 ): ChatMessage {
   return {
@@ -180,6 +190,7 @@ export function createMessage(
     files: options?.files ? [...options.files] : [],
     feedback: 0,
     mode: options?.mode,
+    agentDispatch: options?.agentDispatch,
     versions: [],
     version: 0,
   };
@@ -281,12 +292,26 @@ function normalizeMessage(raw: Record<string, unknown>): ChatMessage {
       : [],
     feedback: typeof raw.feedback === "number" ? raw.feedback : 0,
     mode: raw.mode === "fast" || raw.mode === "thinking" ? raw.mode : undefined,
+    agentDispatch: normalizeAgentDispatch(raw.agentDispatch),
     versions: Array.isArray(raw.versions)
       ? raw.versions
           .filter((v): v is Record<string, unknown> => typeof v === "object" && v !== null)
           .map(normalizeMessage)
       : [],
     version: typeof raw.version === "number" ? raw.version : 0,
+  };
+}
+
+function normalizeAgentDispatch(raw: unknown): ChatAgentDispatch | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const value = raw as Record<string, unknown>;
+  if (value.mode !== "casual" && value.mode !== "complex") return undefined;
+  return {
+    mode: value.mode,
+    environmentId: typeof value.environmentId === "string" ? value.environmentId : undefined,
+    threadId: typeof value.threadId === "string" ? value.threadId : undefined,
+    messageId: typeof value.messageId === "string" ? value.messageId : undefined,
+    initialStatus: value.initialStatus === "sent" ? "sent" : "queued",
   };
 }
 

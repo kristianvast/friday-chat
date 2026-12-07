@@ -20,6 +20,7 @@ import {
   keepingImagesOf,
   mergeChats,
   type Chat,
+  type ChatAgentDispatch,
   type ChatCitation,
   type ChatFile,
   type ChatMessage,
@@ -233,6 +234,97 @@ export class ChatEngine {
     if (this.#snapshot.mode === mode) return;
     this.#emit({ mode });
     this.#onModeChange?.(mode);
+  }
+
+  appendUserMessage(
+    rawText: string,
+    options?: {
+      readonly agentDispatch?: ChatAgentDispatch;
+    },
+  ): ChatMessage | null {
+    const text = rawText.trim();
+    if (!text) return null;
+    const userMsg = createMessage("user", text, {
+      agentDispatch: options?.agentDispatch,
+    });
+    const current = this.#snapshot.chat;
+    const title = current.title.length > 0 ? current.title : text.slice(0, 60);
+    const updatedChat: Chat = {
+      ...current,
+      title,
+      updated: Date.now() / 1000,
+      messages: [...current.messages, userMsg],
+    };
+    this.#store.put(updatedChat, this.#store.entries[updatedChat.id]?.base ?? null, true);
+    this.#emit({ chat: updatedChat });
+    this.#relist();
+    return userMsg;
+  }
+
+  updateMessageAgentDispatch(id: string, dispatch: ChatAgentDispatch, chatId?: string): void {
+    const targetChatId = chatId ?? this.#snapshot.chat.id;
+    const isCurrent = targetChatId === this.#snapshot.chat.id;
+    const targetChat = isCurrent ? this.#snapshot.chat : this.#store.chat(targetChatId);
+    if (!targetChat) return;
+    const index = targetChat.messages.findIndex((m) => m.id === id);
+    if (index < 0) return;
+    const next = [...targetChat.messages];
+    next[index] = { ...targetChat.messages[index]!, agentDispatch: dispatch };
+    const updatedChat: Chat = {
+      ...targetChat,
+      messages: next,
+      updated: Date.now() / 1000,
+    };
+    this.#store.put(updatedChat, this.#store.entries[updatedChat.id]?.base ?? null, true);
+    if (isCurrent) {
+      this.#emit({ chat: updatedChat });
+    }
+    this.#relist();
+  }
+
+  listUnpairedAgentDispatches(): ReadonlyArray<{
+    readonly chatId: string;
+    readonly chatMessageId: string;
+    readonly text: string;
+    readonly mode: "casual" | "complex";
+  }> {
+    const results: Array<{
+      readonly chatId: string;
+      readonly chatMessageId: string;
+      readonly text: string;
+      readonly mode: "casual" | "complex";
+    }> = [];
+    const visitedChatIds = new Set<string>();
+
+    const collectFromChat = (chat: Chat) => {
+      if (visitedChatIds.has(chat.id)) return;
+      visitedChatIds.add(chat.id);
+      for (const message of chat.messages) {
+        const dispatch = message.agentDispatch;
+        if (
+          message.role === "user" &&
+          dispatch &&
+          (!dispatch.environmentId || !dispatch.threadId) &&
+          message.text.trim().length > 0
+        ) {
+          results.push({
+            chatId: chat.id,
+            chatMessageId: message.id,
+            text: message.text,
+            mode: dispatch.mode,
+          });
+        }
+      }
+    };
+
+    collectFromChat(this.#snapshot.chat);
+    for (const id of Object.keys(this.#store.entries)) {
+      if (visitedChatIds.has(id)) continue;
+      const stored = this.#store.chat(id);
+      if (stored) collectFromChat(stored);
+    }
+
+    return results;
   }
 
   send(

@@ -595,7 +595,7 @@ function NotFoundScreen() {
 }
 
 const RootStackConfig = createWorkspaceStackNavigator({
-  initialRouteName: "Home",
+  initialRouteName: "FridayChat",
   UNSTABLE_router: workspaceDetailRouter,
   // React Navigation calls layouts inline; compiled components would share the navigator's memo cache.
   layout: (props) => <RootStackLayout {...props} />,
@@ -626,7 +626,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
     FridayChat: createNativeStackScreen({
       screen: FridayChatRouteScreen,
       linking: { path: "ask", alias: ["friday-chat"] },
-      options: pageRoute({ duoMinimize: "onScrollUp" }),
+      options: {
+        headerShown: false,
+        statusBarStyle: "light",
+        contentStyle: { backgroundColor: "#08090B" },
+      },
     }),
     FridayVoice: createNativeStackScreen({
       screen: FridayVoiceRouteScreen,

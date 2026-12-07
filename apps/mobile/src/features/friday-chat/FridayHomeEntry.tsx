@@ -1,4 +1,4 @@
-import { useNavigation } from "@react-navigation/native";
+import { CommonActions, useNavigation } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
 import { Pressable, View } from "react-native";
 
@@ -23,7 +23,16 @@ export function FridayHomeEntry() {
     : gt("Sign in to Friday Cloud");
 
   const openFridayChat = () => {
-    nav.navigate(account.signedIn ? "FridayChat" : "SettingsFridayAccount");
+    if (!account.signedIn) {
+      nav.navigate("SettingsFridayAccount");
+      return;
+    }
+    navigation.dispatch(
+      CommonActions.reset({
+        index: 0,
+        routes: [{ name: "FridayChat" }],
+      }),
+    );
   };
 
   return (

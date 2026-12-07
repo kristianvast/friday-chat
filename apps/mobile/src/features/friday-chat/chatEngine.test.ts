@@ -393,4 +393,43 @@ describe("Friday ChatEngine & TurnStream", () => {
     expect(clean.sources[0]!.image).toBe("https://swift.org/og.png");
     expect(clean.citations).toEqual([{ text: "Swift 6.1 shipped.", sources: [0] }]);
   });
+
+  it("appends Mac agent user messages without invoking Gemini turns and updates dispatch metadata", () => {
+    const turns = new ScriptedTurns([]);
+    const engine = new ChatEngine({
+      storage: createMemoryChatStorage(),
+      turns,
+      tools: noTools,
+      context: () => null,
+      persona: () => "You are Friday.",
+      flushIntervalMs: 0,
+    });
+
+    const appended = engine.appendUserMessage("Refactor the router", {
+      agentDispatch: { mode: "complex", initialStatus: "queued" },
+    });
+    expect(appended).not.toBeNull();
+    expect(turns.calls).toHaveLength(0);
+    expect(engine.getSnapshot().replying).toBe(false);
+    expect(engine.getSnapshot().chat.messages).toHaveLength(1);
+    expect(engine.getSnapshot().chat.messages[0]!.agentDispatch).toEqual({
+      mode: "complex",
+      initialStatus: "queued",
+    });
+
+    engine.updateMessageAgentDispatch(appended!.id, {
+      mode: "complex",
+      environmentId: "env-1",
+      threadId: "thread-1",
+      messageId: "msg-1",
+      initialStatus: "sent",
+    });
+    expect(engine.getSnapshot().chat.messages[0]!.agentDispatch).toEqual({
+      mode: "complex",
+      environmentId: "env-1",
+      threadId: "thread-1",
+      messageId: "msg-1",
+      initialStatus: "sent",
+    });
+  });
 });
