@@ -29,7 +29,7 @@ const call = (toolCallId: string, toolName: string) => [
 
 function finalAnswers(events: ReadonlyArray<Record<string, unknown>>, interrupted = false) {
   const published: Adapter.ProviderAdapterV2Event[] = [];
-  const active = activeTurn(input, turn, (e) => published.push(e), noDialogs);
+  const active = activeTurn(input, turn, (e) => published.push(e), noDialogs, new Map());
   for (const e of events) active.handle(e);
   if (interrupted) active.interrupt();
   active.finish();
@@ -67,7 +67,7 @@ describe("omo turn answer", () => {
 describe("omo tool output", () => {
   const toolOutput = (content: ReadonlyArray<Record<string, unknown>>) => {
     const published: Adapter.ProviderAdapterV2Event[] = [];
-    const active = activeTurn(input, turn, (e) => published.push(e), noDialogs);
+    const active = activeTurn(input, turn, (e) => published.push(e), noDialogs, new Map());
     active.handle({ type: "tool_execution_start", toolCallId: "t1", toolName: "read", args: {} });
     active.handle({
       type: "tool_execution_end",
@@ -96,7 +96,7 @@ describe("omo tool output", () => {
 
   it("titles a tool row with the summary the agent wrote, else the tool name", () => {
     const published: Adapter.ProviderAdapterV2Event[] = [];
-    const active = activeTurn(input, turn, (e) => published.push(e), noDialogs);
+    const active = activeTurn(input, turn, (e) => published.push(e), noDialogs, new Map());
     const args = { code: "1", summary: "Reading the config" };
     active.handle({ type: "tool_execution_start", toolCallId: "t1", toolName: "eval", args });
     active.handle({ type: "tool_execution_start", toolCallId: "t2", toolName: "lsp", args: {} });
@@ -110,10 +110,49 @@ describe("omo tool output", () => {
   });
 });
 
+describe("omo task snapshots", () => {
+  it("keeps a task on the row of the turn that first reported it", () => {
+    const published: Adapter.ProviderAdapterV2Event[] = [];
+    const taskRows = new Map();
+    const snapshot = (tasks: ReadonlyArray<[string, string]>) => ({
+      type: "extension_event",
+      name: "omo.task.updated",
+      data: { tasks: tasks.map(([task_id, status]) => ({ task_id, status })) },
+    });
+    const first = activeTurn(input, turn, (e) => published.push(e), noDialogs, taskRows);
+    first.handle(snapshot([["st_a", "running"]]));
+    first.finish();
+    const next = activeTurn(
+      { ...input, runId: "run-2" } as Adapter.ProviderAdapterV2TurnInput,
+      { ...turn, id: "turn-2" } as OrchestrationV2ProviderTurn,
+      (e) => published.push(e),
+      noDialogs,
+      taskRows,
+    );
+    next.handle(
+      snapshot([
+        ["st_a", "completed"],
+        ["st_b", "running"],
+      ]),
+    );
+    expect(
+      published.flatMap((e) =>
+        e.type === "turn_item.updated" && e.turnItem.type === "subagent"
+          ? [[e.turnItem.subagentId, e.turnItem.runId, e.turnItem.status]]
+          : [],
+      ),
+    ).toEqual([
+      ["turn-1:st_a", "run-1", "running"],
+      ["turn-1:st_a", "run-1", "completed"],
+      ["turn-2:st_b", "run-2", "running"],
+    ]);
+  });
+});
+
 describe("omo wakes during a turn", () => {
   it("shows each wake OmO receives as a notification, but not the context it adds", () => {
     const published: Adapter.ProviderAdapterV2Event[] = [];
-    const active = activeTurn(input, turn, (e) => published.push(e), noDialogs);
+    const active = activeTurn(input, turn, (e) => published.push(e), noDialogs, new Map());
     const custom = (customType: string, content: string) => ({
       type: "message_start",
       message: { role: "custom", customType, content, details: {} },
@@ -134,7 +173,7 @@ describe("omo wakes during a turn", () => {
 describe("omo model fallback notices", () => {
   it("emits a warning system_notice for each retry_fallback_applied event", () => {
     const published: Adapter.ProviderAdapterV2Event[] = [];
-    const active = activeTurn(input, turn, (e) => published.push(e), noDialogs);
+    const active = activeTurn(input, turn, (e) => published.push(e), noDialogs, new Map());
     active.handle({
       type: "retry_fallback_applied",
       from: "friday-cloud/gemini-4-neon",
@@ -197,7 +236,7 @@ describe("omo questions", () => {
       (id, response) => sent.push([id, response]),
       () => session,
     );
-    const active = activeTurn(input, turn, (e) => published.push(e), dialogs);
+    const active = activeTurn(input, turn, (e) => published.push(e), dialogs, new Map());
     const requests = () =>
       published.flatMap((e) => (e.type === "runtime_request.updated" ? [e.runtimeRequest] : []));
     return { dialogs, active, sent, requests };

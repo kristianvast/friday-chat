@@ -45,6 +45,9 @@ export const contentText = (v: unknown, kind = "text") =>
 
 export type Publish = (e: Adapter.ProviderAdapterV2Event) => void;
 
+/** Each OmO task's row from the turn that first reported it; every snapshot repeats the whole list. */
+export type TaskRows = Map<string, Extract<OrchestrationV2TurnItem, { type: "subagent" }>>;
+
 // Calls that only record progress; text the agent writes around them still belongs to its answer.
 const BOOKKEEPING_TOOLS = new Set(["todo", "create_goal", "update_goal", "memory"]);
 
@@ -52,6 +55,7 @@ export function turnContext(
   input: Adapter.ProviderAdapterV2TurnInput,
   turn: OrchestrationV2ProviderTurn,
   publish: Publish,
+  taskRows: TaskRows,
 ) {
   const items = new Map<string, { ordinal: number; startedAt: DateTime.Utc }>();
   const base = (id: string) => {
@@ -80,7 +84,7 @@ export function turnContext(
     for (const message of answer.values())
       item({ ...message, phase: "final_answer", updatedAt: now() });
   };
-  return { input, turn, publish, base, item, answer, markAnswer };
+  return { input, turn, publish, base, item, answer, markAnswer, taskRows };
 }
 
 export type TurnContext = ReturnType<typeof turnContext>;
@@ -253,7 +257,8 @@ export function nativeActivity(ctx: TurnContext) {
       return;
     }
     for (const { key, title, status, entry } of omoTasks(e) ?? []) {
-      const row = ctx.base(key);
+      const first = ctx.taskRows.get(key);
+      const row = first ? { ...first, updatedAt: now() } : ctx.base(key);
       const subagentId = NodeId.make(row.id);
       const agent = string(entry.category) ?? string(entry.agent_type);
       const chosen = record(entry.effective_model ?? entry.resolved_model);
@@ -293,21 +298,23 @@ export function nativeActivity(ctx: TurnContext) {
           updatedAt: row.updatedAt,
         },
       });
-      ctx.item({
+      const turnItem = {
         ...row,
-        type: "subagent",
+        type: "subagent" as const,
         status,
         title,
         completedAt,
         subagentId,
-        origin: "provider_native",
+        origin: "provider_native" as const,
         driver,
         providerInstanceId: ctx.input.providerThread.providerInstanceId,
         childThreadId: null,
         prompt,
         result,
         progress,
-      });
+      };
+      ctx.taskRows.set(key, turnItem);
+      ctx.item(turnItem);
     }
   };
 }

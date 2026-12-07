@@ -6,7 +6,15 @@ import { OMO_PROVIDER as driver } from "./capabilities.ts";
 import { wakeNotification } from "./background.ts";
 import type { DialogRouter } from "./dialogs.ts";
 import { record, string } from "./rpc.ts";
-import { nativeActivity, now, ref, turnContext, turnStream, type Publish } from "./turn.ts";
+import {
+  nativeActivity,
+  now,
+  ref,
+  turnContext,
+  turnStream,
+  type Publish,
+  type TaskRows,
+} from "./turn.ts";
 const tokens = (v: unknown) =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined;
 
@@ -57,8 +65,9 @@ export function activeTurn(
   initial: OrchestrationV2ProviderTurn,
   publish: Publish,
   dialogs: DialogRouter,
+  taskRows: TaskRows,
 ) {
-  const ctx = turnContext(input, initial, publish),
+  const ctx = turnContext(input, initial, publish, taskRows),
     stream = turnStream(ctx),
     activity = nativeActivity(ctx);
   let turn = initial,

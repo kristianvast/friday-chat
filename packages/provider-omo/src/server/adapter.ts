@@ -37,7 +37,7 @@ import {
   terminalHoldsSession,
 } from "./rpc.ts";
 
-import { now, omoTasks, ref } from "./turn.ts";
+import { now, omoTasks, ref, type TaskRows } from "./turn.ts";
 import { activeTurn } from "./activeTurn.ts";
 import { dialogRouter, isAsyncQuestion, isResolvedDialog } from "./dialogs.ts";
 import { pendingWork, samePendingWork, wakeNotification } from "./background.ts";
@@ -170,6 +170,7 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
         let waitingWork: OrchestrationV2PendingBackgroundTask[] = [];
         let lifecycle: unknown;
         const knownTasks = new Map<string, { title: string; running: boolean }>();
+        const taskRows: TaskRows = new Map();
         const dialogs = dialogRouter(
           publish,
           (id, response) => rpc.respond(id, response),
@@ -477,7 +478,7 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
               startedAt: now(),
               completedAt: null,
             };
-            const active = activeTurn(turnInput, turn, publish, dialogs);
+            const active = activeTurn(turnInput, turn, publish, dialogs, taskRows);
             const payload = continuation
               ? undefined
               : yield* promptPayload(turnInput.message.text, turnInput.message.attachments).pipe(
