@@ -500,6 +500,25 @@ describe("applyOrchestrationV2ProjectionEvent", () => {
         expect(next).toBe(projection);
       }
     });
+
+    it("keeps a runless question whose ordinal is below the window", () => {
+      const first = runItem("item-first", steerRunId, 3_000_001);
+      const projection = windowOf([run, steerRun], [first]);
+      const question = {
+        ...runItem("item-question", steerRunId, 8),
+        runId: null,
+        type: "user_input_request",
+        requestId: "request-late",
+        questions: [],
+      } as unknown as OrchestrationV2TurnItem;
+
+      const next = applyOrchestrationV2ProjectionEvent(projection, itemEvent(question), {
+        partialTimeline: true,
+        latestLocalTurnOrdinal: first.ordinal,
+      });
+
+      expect(next?.turnItems.map((item) => item.id)).toEqual([first.id, question.id]);
+    });
   });
 
   it("hides a steer that fell back to the queue until its run starts", () => {

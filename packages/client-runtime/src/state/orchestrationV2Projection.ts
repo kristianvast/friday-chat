@@ -153,6 +153,8 @@ function shouldDropMissingPartialTurnItem(
   if (projection.visibleTurnItems.some((row) => row.sourceItemId === item.id)) {
     return false;
   }
+  // A question that outlives its turn is runless and keeps a session ordinal far below the window.
+  if (item.type === "user_input_request") return false;
   if (item.runId === null) {
     return isBelowPartialWindow(projection, item, latestLocalTurnOrdinal);
   }
