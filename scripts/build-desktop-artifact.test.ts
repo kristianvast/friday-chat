@@ -38,6 +38,7 @@ import {
   MissingMacPasskeyProvisioningProfileError,
   packWindowsServerAsar,
   preflightWindowsDesktopBuild,
+  renderMacBaseEntitlements,
   renderMacPasskeyEntitlements,
   resolveMacFileExclusions,
   resolveMacWebAuthnEntitlements,
@@ -1613,6 +1614,35 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     assert.notInclude(entitlements, "keychain-access-groups");
     assert.notInclude(entitlements, "com.apple.developer.web-browser.public-key-credential");
   });
+
+  it.effect(
+    "renders and attaches base hardened-runtime media entitlements for signed macOS builds without a provisioning profile",
+    () =>
+      Effect.gen(function* () {
+        const entitlements = renderMacBaseEntitlements();
+        assert.match(entitlements, /<key>com\.apple\.security\.cs\.allow-jit<\/key>\s*<true\/>/u);
+        assert.match(
+          entitlements,
+          /<key>com\.apple\.security\.automation\.apple-events<\/key>\s*<true\/>/u,
+        );
+        assert.match(entitlements, /<key>com\.apple\.security\.device\.camera<\/key>\s*<true\/>/u);
+        assert.match(
+          entitlements,
+          /<key>com\.apple\.security\.device\.audio-input<\/key>\s*<true\/>/u,
+        );
+        assert.notInclude(entitlements, "com.apple.application-identifier");
+        assert.notInclude(entitlements, "com.apple.developer.associated-domains");
+
+        const config = yield* createBuildConfig("mac", "dir", "0.1.0", true, false, undefined, {
+          entitlementsPath: "/tmp/entitlements.mac.plist",
+          entitlementsInheritPath: "/tmp/entitlements.mac.inherit.plist",
+        });
+        const mac = config.mac as Record<string, unknown>;
+        assert.strictEqual(mac.entitlements, "/tmp/entitlements.mac.plist");
+        assert.strictEqual(mac.entitlementsInherit, "/tmp/entitlements.mac.inherit.plist");
+        assert.notProperty(mac, "provisioningProfile");
+      }),
+  );
 
   it("grants in-app browser passkey entitlements only when the provisioning profile does", () => {
     const configuration = { appId: "com.t3tools.t3code", teamId: "ABC1234567" };
