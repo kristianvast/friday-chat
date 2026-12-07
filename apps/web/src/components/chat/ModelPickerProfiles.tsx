@@ -1,4 +1,4 @@
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { useAtomMount, useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type { ProviderInstanceId } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import * as Effect from "effect/Effect";
@@ -57,6 +57,12 @@ const routingAtom = Atom.make(
     catch: (cause) => new FridayReadError({ detail: errorMessage(cause, "") }),
   }),
 ).pipe(Atom.keepAlive);
+const noLanesAtom = Atom.make(null);
+
+/** Reading the lanes starts omo (about a second), so the composer loads them before the pad opens. */
+export function usePreloadedLanes(enabled: boolean) {
+  useAtomMount(enabled ? routingAtom : noLanesAtom);
+}
 
 /**
  * A lane pick sets this thread's concrete model and effort, so it applies at once and only here.

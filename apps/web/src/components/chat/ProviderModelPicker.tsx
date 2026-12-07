@@ -38,7 +38,7 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
-import { ModelPickerProfiles } from "./ModelPickerProfiles";
+import { ModelPickerProfiles, usePreloadedLanes } from "./ModelPickerProfiles";
 
 const COMPLEX_INSTANCE_ID = defaultInstanceIdForDriver(ProviderDriverKinds.make("omo"));
 
@@ -176,6 +176,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     props.onLanePick !== undefined &&
     (props.activeInstanceId === COMPLEX_INSTANCE_ID ||
       props.activeInstanceId === CASUAL_PROVIDER_INSTANCE_ID);
+  usePreloadedLanes(offersProfiles);
   const [pickMode, setPickMode] = useState<"profile" | "model">(() =>
     props.model === "default" ? "profile" : "model",
   );
