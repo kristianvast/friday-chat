@@ -567,6 +567,13 @@ function SubagentTimelineLink(props: {
           {statusLabel}
         </span>
       ) : null}
+      {agent?.toolCalls ? (
+        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+          {gt("{count, plural, one {{count} tool} other {{count} tools}}", {
+            count: agent.toolCalls,
+          })}
+        </span>
+      ) : null}
       <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
         {props.event ? props.event.timestamp : <SubagentElapsed agent={timing} />}
       </span>

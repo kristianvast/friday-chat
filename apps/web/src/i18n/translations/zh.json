@@ -4693,6 +4693,7 @@
   "717498f2abb43bfe": "打开原对话",
   "81cbd4ade23efc77": "打开分叉",
   "c026ded437a942ee": "位于 {environment}",
+  "67bbfc0dbbdadbc8": "{count, plural, other {{count} 个工具}}",
   "29b99b6828ed8295": "全新上下文",
   "42606de8b5a5e786": "上下文交接待处理",
   "4d765811334b8edf": "上下文交接",

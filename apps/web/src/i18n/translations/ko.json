@@ -4674,6 +4674,7 @@
   "717498f2abb43bfe": "원본 대화 열기",
   "81cbd4ade23efc77": "포크 열기",
   "c026ded437a942ee": "{environment}에서",
+  "67bbfc0dbbdadbc8": "{count, plural, other {도구 {count}개}}",
   "29b99b6828ed8295": "새 세션",
   "42606de8b5a5e786": "컨텍스트 인계 대기 중",
   "4d765811334b8edf": "컨텍스트 인계",

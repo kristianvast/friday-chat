@@ -147,6 +147,29 @@ describe("omo task snapshots", () => {
       ["turn-2:st_b", "run-2", "running"],
     ]);
   });
+
+  it("reports the tool calls a task has made", () => {
+    const published: Adapter.ProviderAdapterV2Event[] = [];
+    const active = activeTurn(input, turn, (e) => published.push(e), noDialogs, new Map());
+    active.handle({
+      type: "extension_event",
+      name: "omo.task.updated",
+      data: {
+        tasks: [
+          { task_id: "st_a", status: "running", run_stats: { tool_calls: 12 } },
+          { task_id: "st_b", status: "running" },
+        ],
+      },
+    });
+    expect(
+      published.flatMap((e) =>
+        e.type === "subagent.updated" ? [[e.subagent.title, e.subagent.toolCalls]] : [],
+      ),
+    ).toEqual([
+      ["st_a", 12],
+      ["st_b", undefined],
+    ]);
+  });
 });
 
 describe("omo wakes during a turn", () => {

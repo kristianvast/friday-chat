@@ -4690,6 +4690,7 @@
   "717498f2abb43bfe": "Quellunterhaltung öffnen",
   "81cbd4ade23efc77": "Fork öffnen",
   "c026ded437a942ee": "auf {environment}",
+  "67bbfc0dbbdadbc8": "{count, plural, one {{count} Tool} other {{count} Tools}}",
   "29b99b6828ed8295": "Neue Sitzung",
   "42606de8b5a5e786": "Kontextübergabe ausstehend",
   "4d765811334b8edf": "Kontextübergabe",

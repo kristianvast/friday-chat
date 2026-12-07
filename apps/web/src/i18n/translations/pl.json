@@ -4689,6 +4689,7 @@
   "717498f2abb43bfe": "Otwórz rozmowę źródłową",
   "81cbd4ade23efc77": "Otwórz fork",
   "c026ded437a942ee": "na {environment}",
+  "67bbfc0dbbdadbc8": "{count, plural, one {{count} narzędzie} few {{count} narzędzia} many {{count} narzędzi} other {{count} narzędzia}}",
   "29b99b6828ed8295": "Nowa sesja",
   "42606de8b5a5e786": "Przekazanie kontekstu oczekuje",
   "4d765811334b8edf": "Przekazanie kontekstu",

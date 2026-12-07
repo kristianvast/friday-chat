@@ -269,6 +269,7 @@ export function nativeActivity(ctx: TurnContext) {
       const progress =
         string(entry.progress) ??
         (entry.counts ? JSON.stringify(entry.counts) : String(entry.status ?? "running"));
+      const toolCalls = num(record(entry.run_stats).tool_calls);
       const completedAt = status === "running" ? null : row.updatedAt;
       ctx.publish({
         type: "subagent.updated",
@@ -292,6 +293,7 @@ export function nativeActivity(ctx: TurnContext) {
           model: provider && modelId ? `${provider}/${modelId}` : (string(entry.model) ?? null),
           status,
           progress,
+          ...(toolCalls === undefined ? {} : { toolCalls }),
           result,
           startedAt: row.startedAt,
           completedAt,

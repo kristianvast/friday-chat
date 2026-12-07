@@ -4689,6 +4689,7 @@
   "717498f2abb43bfe": "Open source conversation",
   "81cbd4ade23efc77": "Open fork",
   "c026ded437a942ee": "on {environment}",
+  "67bbfc0dbbdadbc8": "{count, plural, one {{count} tool} other {{count} tools}}",
   "29b99b6828ed8295": "New session",
   "42606de8b5a5e786": "Context handoff pending",
   "4d765811334b8edf": "Context handoff",

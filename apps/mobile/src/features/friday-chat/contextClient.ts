@@ -17,6 +17,20 @@ import {
   type ChatTools,
 } from "./chatTypes";
 
+export const SAVED_FILE_ID = /^file:[0-9a-f]{64}$/;
+
+async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  const subtle = globalThis.crypto?.subtle;
+  let digest: ArrayBuffer;
+  if (subtle) {
+    digest = await subtle.digest("SHA-256", bytes);
+  } else {
+    const ExpoCrypto = await import("expo-crypto");
+    digest = await ExpoCrypto.digest(ExpoCrypto.CryptoDigestAlgorithm.SHA256, bytes);
+  }
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 export class ContextClient {
   readonly #account: ChatAccount;
   readonly #fetchImpl: typeof globalThis.fetch;
@@ -108,6 +122,33 @@ export class ContextClient {
 
   async delete(id: string): Promise<void> {
     await this.#checked(`chats/${encodeURIComponent(id)}`, "DELETE");
+  }
+
+  async file(
+    id: string,
+  ): Promise<{ readonly mime: string; readonly bytes: Uint8Array<ArrayBuffer> }> {
+    const response = await this.#send(`files/${id}`);
+    if (!response.ok) {
+      const err = extractHttpError(response.status, await response.text(), "Friday's context");
+      if (err) throw err;
+    }
+    const mime =
+      response.headers.get("content-type")?.split(";", 1)[0]?.trim() || "application/octet-stream";
+    return { mime, bytes: new Uint8Array(await response.arrayBuffer()) };
+  }
+
+  async upload(bytes: Uint8Array<ArrayBuffer>, mime: string): Promise<string> {
+    const id = `file:${await sha256Hex(bytes)}`;
+    const token = await this.#account.getIdToken();
+    const url = `${this.#account.contextURL.replace(/\/+$/, "")}/v1/context/files/${id}`;
+    const response = await this.#fetchImpl(url, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": mime },
+      body: bytes,
+    });
+    const err = extractHttpError(response.status, await response.text(), "Friday's context");
+    if (err) throw err;
+    return id;
   }
 
   async task(text: string): Promise<void> {

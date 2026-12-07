@@ -4687,6 +4687,7 @@
   "717498f2abb43bfe": "Abrir la conversación original",
   "81cbd4ade23efc77": "Abrir bifurcación",
   "c026ded437a942ee": "en {environment}",
+  "67bbfc0dbbdadbc8": "{count, plural, one {{count} herramienta} other {{count} herramientas}}",
   "29b99b6828ed8295": "Sesión nueva",
   "42606de8b5a5e786": "Traspaso de contexto pendiente",
   "4d765811334b8edf": "Traspaso de contexto",

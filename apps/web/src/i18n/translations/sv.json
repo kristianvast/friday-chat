@@ -4688,6 +4688,7 @@
   "717498f2abb43bfe": "Öppna källkonversation",
   "81cbd4ade23efc77": "Öppna fork",
   "c026ded437a942ee": "på {environment}",
+  "67bbfc0dbbdadbc8": "{count, plural, one {{count} verktyg} other {{count} verktyg}}",
   "29b99b6828ed8295": "Ny session",
   "42606de8b5a5e786": "Kontextöverlämning väntar",
   "4d765811334b8edf": "Kontextöverlämning",

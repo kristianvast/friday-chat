@@ -4688,6 +4688,7 @@
   "717498f2abb43bfe": "Ouvrir la conversation source",
   "81cbd4ade23efc77": "Ouvrir le fork",
   "c026ded437a942ee": "sur {environment}",
+  "67bbfc0dbbdadbc8": "{count, plural, one {{count} outil} other {{count} outils}}",
   "29b99b6828ed8295": "Nouvelle session",
   "42606de8b5a5e786": "Transfert de contexte en attente",
   "4d765811334b8edf": "Transfert de contexte",
