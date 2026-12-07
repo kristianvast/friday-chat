@@ -2,16 +2,36 @@ import { useId } from "react";
 
 import { cn } from "../../lib/utils";
 
+const EYES = [
+  "............####...",
+  "...........######..",
+  "..####.....###...#.",
+  ".######....###...#.",
+  ".####..#..####...##",
+  ".###...#..#####..##",
+  "####...#...########",
+  "#####..##..########",
+  ".########..########",
+  ".########...#######",
+  ".########...######.",
+  ".########....####..",
+  "..######...........",
+  "...#####...........",
+  ".....#.............",
+];
+
+const DOTS = EYES.flatMap((row, y) =>
+  [...row].flatMap((cell, x) => (cell === "#" ? [{ x: x + 0.5, y: y + 0.5 }] : [])),
+);
+
 export interface FridayBrandMarkProps {
   readonly showWordmark?: boolean;
-  readonly onBackdrop?: boolean;
   readonly size?: "sm" | "md";
   readonly className?: string;
 }
 
 export function FridayBrandMark({
   showWordmark = false,
-  onBackdrop = false,
   size = "md",
   className,
 }: FridayBrandMarkProps) {
@@ -21,45 +41,28 @@ export function FridayBrandMark({
   return (
     <span className={cn("inline-flex min-w-0 items-center gap-2", className)}>
       <svg
-        viewBox="0 0 28 20"
+        viewBox="-1 -1 21 17"
         fill="none"
         aria-hidden="true"
         className={cn(dimensions, "shrink-0")}
       >
         <defs>
-          <filter id={glowId} x="-45%" y="-45%" width="190%" height="190%">
-            <feGaussianBlur stdDeviation="1.15" result="blur" />
+          <filter id={glowId} x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="0.6" result="blur" />
             <feMerge>
               <feMergeNode in="blur" />
               <feMergeNode in="SourceGraphic" />
             </feMerge>
           </filter>
         </defs>
-        <rect
-          x="0.75"
-          y="0.75"
-          width="26.5"
-          height="18.5"
-          rx="6.25"
-          className={
-            onBackdrop
-              ? "fill-black/75 stroke-white/25"
-              : "fill-foreground stroke-primary/35 dark:fill-background dark:stroke-primary/45"
-          }
-          strokeWidth="1.25"
-        />
-        <g filter={`url(#${glowId})`} className="text-primary">
-          <rect x="8.2" y="5.7" width="4.1" height="8.6" rx="2.05" fill="currentColor" />
-          <rect x="15.7" y="4.9" width="4.1" height="8.2" rx="2.05" fill="currentColor" />
+        <g filter={`url(#${glowId})`} className="text-primary" fill="currentColor">
+          {DOTS.map(({ x, y }) => (
+            <circle key={`${x}-${y}`} cx={x} cy={y} r="0.42" />
+          ))}
         </g>
       </svg>
       {showWordmark ? (
-        <span
-          className={cn(
-            "truncate text-sm font-semibold tracking-tight",
-            onBackdrop ? "text-white" : "text-foreground",
-          )}
-        >
+        <span className="truncate text-sm font-semibold tracking-tight text-foreground">
           {"Friday"}
         </span>
       ) : null}
