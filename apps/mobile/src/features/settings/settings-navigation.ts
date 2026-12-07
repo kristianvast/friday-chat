@@ -76,7 +76,8 @@ export function settingsNavigationState<State extends { readonly routes: readonl
   params?: object,
   key?: string,
 ) {
-  const home = state.routes.find((route) => route.name === "Home") ?? { name: "Home" };
+  const root = state.routes.find((route) => route.name === "Home") ??
+    state.routes.find((route) => route.name === "FridayChat") ?? { name: "Home" };
   const list = state.routes.find((route) => route.name === "Settings") ?? { name: "Settings" };
   const current = page
     ? state.routes.find(
@@ -84,7 +85,7 @@ export function settingsNavigationState<State extends { readonly routes: readonl
       )
     : undefined;
   const routes = [
-    home,
+    root,
     list,
     ...(page ? [current ?? (key ? { key, name: page, params } : { name: page, params })] : []),
   ];

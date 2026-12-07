@@ -266,4 +266,22 @@ describe("Settings links", () => {
     const state = { routes: [{ name: "Home" }, { name: "SettingsAuth" }] };
     expect(restoreSettingsLinkState(state, "SettingsAppearance")).toBe(state);
   });
+
+  it("keeps FridayChat as the root when opening Settings links on a phone stack", () => {
+    const screens = {
+      FridayChat: "",
+      Settings: "settings",
+      SettingsUsage: "settings/usage",
+    };
+    const router = StackRouter({});
+    const options = { routeNames: Object.keys(screens), routeParamList: {}, routeGetIdList: {} };
+    const open = router.getRehydratedState(
+      { index: 1, routes: [{ name: "FridayChat" }, { name: "Settings" }] },
+      options,
+    );
+    const link = getStateFromPath("settings/usage", { initialRouteName: "FridayChat", screens })!;
+    const action = settingsLinkAction(link, open)!;
+    const next = router.getStateForAction(open, action, options)!;
+    expect(names(next)).toEqual(["FridayChat", "Settings", "SettingsUsage"]);
+  });
 });

@@ -34,6 +34,7 @@ import {
   subscribeToHardwareKeyboardCommandRegistrations,
   type HardwareKeyboardCommand,
 } from "./hardwareKeyboardCommands";
+import { isPhoneFridayMode } from "../friday-chat/phoneFridayMode";
 import { selectWorkspaceDetail } from "../layout/workspace/workspace-detail-selection";
 
 const EMPTY_COPY_FEEDBACK: GitActionProgress = {
@@ -171,7 +172,7 @@ export function HardwareKeyboardCommandProvider({
         if (navigation.canGoBack()) {
           navigation.goBack();
         } else {
-          navigation.dispatch(StackActions.replace("Home"));
+          navigation.dispatch(StackActions.replace(isPhoneFridayMode() ? "FridayChat" : "Home"));
         }
         return;
       }

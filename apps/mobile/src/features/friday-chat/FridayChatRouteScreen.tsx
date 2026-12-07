@@ -11,7 +11,6 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useFridayCloudAccount } from "../cloud/fridayCloudAccount";
 import { syncFridayPushRegistration } from "../cloud/fridayPush";
-import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { shouldStartNewChatOnReturn } from "./backgroundReset";
 import type { ChatAgentDispatch } from "./chatTypes";
 import { flushUnpairedAgentDispatches, useFridayComposerTarget } from "./composerTarget";
@@ -23,7 +22,7 @@ import {
 } from "./FridayChatMessages";
 import { FridayDrawerContainer } from "./FridayDrawerContainer";
 import { FridayEyeCapsule, type FridayEyePhase } from "./FridayEyeCapsule";
-import { FridayHistoryDrawer } from "./FridayHistoryDrawer";
+import { FridayHistoryDrawer, type DrawerWorkspacePageTab } from "./FridayHistoryDrawer";
 import { FridayLivingBackdrop } from "./FridayLivingBackdrop";
 import { FridaySignInView } from "./FridaySignInView";
 import {
@@ -55,7 +54,6 @@ export function FridayChatRouteScreen() {
   const account = useFridayCloudAccount();
   const engine = getFridayChatEngine();
   const snapshot = useFridayChat();
-  const selectWorkspaceTab = useSelectWorkspaceTab();
   const dotoLoaded = useFridayDotoFont();
   const [composerTarget, setComposerTarget] = useFridayComposerTarget();
   const [draft, setDraft] = useState("");
@@ -186,6 +184,22 @@ export function FridayChatRouteScreen() {
     nav.navigate("Connections");
   };
 
+  const handleOpenDrawerAgentThread = (environmentId: string, threadId: string) => {
+    navigation.dispatch(StackActions.push("Thread", { environmentId, threadId }));
+  };
+
+  const handleOpenWorkspacePage = (tab: DrawerWorkspacePageTab) => {
+    const routeName =
+      tab === "pullRequests"
+        ? "FridayPullRequests"
+        : tab === "issues"
+          ? "FridayIssues"
+          : tab === "workflows"
+            ? "FridayWorkflows"
+            : "SettingsUsage";
+    navigation.dispatch(StackActions.push(routeName));
+  };
+
   const titleEyePhase: FridayEyePhase = snapshot.replying
     ? snapshot.action.toLowerCase().includes("search")
       ? "searching"
@@ -207,7 +221,8 @@ export function FridayChatRouteScreen() {
         <FridayHistoryDrawer
           snapshot={snapshot}
           onClose={() => setDrawerOpen(false)}
-          onSelectWorkspaceTab={(tab) => selectWorkspaceTab(tab)}
+          onOpenAgentThread={handleOpenDrawerAgentThread}
+          onOpenWorkspacePage={handleOpenWorkspacePage}
           onOpenContext={() => nav.navigate("FridayContext")}
           onOpenSettings={() => nav.navigate("Settings")}
         />

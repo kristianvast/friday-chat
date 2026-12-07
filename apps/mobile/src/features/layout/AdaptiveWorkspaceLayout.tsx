@@ -4,6 +4,7 @@ import {
   WorkspacePresentationHostContext,
   WorkspaceVisibleRouteContext,
 } from "./workspace-presentation-context";
+import { isPhoneFridayMode } from "../friday-chat/phoneFridayMode";
 import { useAndroidFloatingTabs } from "../settings/appearance/AppearancePreferencesProvider";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -21,6 +22,7 @@ import {
   CommonActions,
   NavigationContext,
   NavigationRouteContext,
+  StackActions,
   useNavigation,
 } from "@react-navigation/native";
 import {
@@ -560,6 +562,24 @@ function AdaptiveWorkspaceLayoutContent(
     tab: WorkspaceTab | "settings",
     options?: { readonly columns?: boolean },
   ) => {
+    if (isPhoneFridayMode() && !(options?.columns ?? layout.usesSplitView)) {
+      if (tab === "threads") {
+        navigation.dispatch(CommonActions.reset({ index: 0, routes: [{ name: "FridayChat" }] }));
+        return;
+      }
+      const routeName =
+        tab === "settings"
+          ? "Settings"
+          : tab === "pullRequests"
+            ? "FridayPullRequests"
+            : tab === "issues"
+              ? "FridayIssues"
+              : tab === "workflows"
+                ? "FridayWorkflows"
+                : "SettingsUsage";
+      navigation.dispatch(StackActions.push(routeName));
+      return;
+    }
     const state = rootStackState(navigation);
     if (!state) return;
     const { workspace, overlays } = workspaceRoutesOf(state.routes.slice(0, state.index + 1));

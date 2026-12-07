@@ -74,6 +74,26 @@ function workspaceDetailState<
   const { workspace } = workspaceRoutesOf(state.routes.slice(0, state.index + 1));
   const leaving = workspace.findIndex((route) => route.key !== undefined && route.key === popping);
   const live = leaving < 0 ? workspace : workspace.slice(0, leaving);
+  const hasHome = live.some((route) => route.name === "Home");
+  const fridayIndex = live.findIndex((route) => route.name === "FridayChat");
+  if (!hasHome && fridayIndex >= 0) {
+    const top = live.at(-1);
+    const keepList =
+      top !== undefined &&
+      ((detail.name === "PullRequest" && top.name === "FridayPullRequests") ||
+        (detail.name === "Issue" && top.name === "FridayIssues"));
+    const base = keepList ? live : live.slice(0, fridayIndex + 1);
+    const existing = base.at(-1);
+    const reuseTop = existing !== undefined && showsDetail(existing, detail);
+    const routes = [
+      ...(reuseTop ? base.slice(0, -1) : base),
+      reuseTop
+        ? { ...existing, params: detail.params }
+        : { name: detail.name, params: detail.params },
+      ...(sheet ? [sheet] : []),
+    ];
+    return { ...state, index: routes.length - 1, routes };
+  }
   const home = live.find((route) => route.name === "Home") ?? { name: "Home" };
   const page = live.find((route) => route.name !== "Home" && route.name !== "Settings");
   const reused =
@@ -108,7 +128,9 @@ export function workspaceDetailRouter<Action extends NavigationAction>(
 export function workspaceDetailLinkAction(
   state: PartialState<NavigationState> | NavigationState,
 ): SelectWorkspaceDetailAction | undefined {
-  const pages = state.routes.filter((route) => route.name !== "Home");
+  const pages = state.routes.filter(
+    (route) => route.name !== "Home" && route.name !== "FridayChat",
+  );
   const [page] = pages;
   if (pages.length !== 1 || !page || page.state) return undefined;
   if (page.name !== "Thread" && page.name !== "PullRequest" && page.name !== "Issue")

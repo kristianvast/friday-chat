@@ -25,10 +25,14 @@ const router = { ...base, ...workspaceDetailRouter(base) };
 const options = {
   routeNames: [
     "Home",
+    "FridayChat",
+    "FridayPullRequests",
+    "FridayIssues",
     "Thread",
     "ThreadFiles",
     "PullRequest",
     "PullRequestReviewers",
+    "Issue",
     "Settings",
     "SettingsAppearance",
     "GitOverview",
@@ -122,11 +126,44 @@ describe("selectWorkspaceDetail", () => {
       setNativelyPoppingWorkspaceRoute(null);
     }
   });
+
+  it("keeps FridayChat and pushed list pages underneath detail routes instead of inserting Home", () => {
+    const fridayRoot = apply(home(), {
+      type: "RESET",
+      payload: { index: 0, routes: [{ name: "FridayChat" }] },
+    });
+    const fromPrList = select(push(fridayRoot, "FridayPullRequests"), pullRequest);
+    expect(page(fromPrList)).toEqual({
+      names: ["FridayChat", "FridayPullRequests", "PullRequest"],
+      index: 2,
+    });
+
+    const fromIssueList = select(push(fridayRoot, "FridayIssues"), {
+      name: "Issue",
+      params: {
+        environmentId: "env",
+        projectId: "p",
+        tracker: "github",
+        scope: "o/r",
+        issueKey: "12",
+      },
+    });
+    expect(page(fromIssueList)).toEqual({
+      names: ["FridayChat", "FridayIssues", "Issue"],
+      index: 2,
+    });
+
+    const fromChat = select(fridayRoot, threadA);
+    expect(page(fromChat)).toEqual({ names: ["FridayChat", "Thread"], index: 1 });
+  });
 });
 
 describe("workspaceDetailLinkAction", () => {
   it("selects a linked thread or pull request, and leaves other links alone", () => {
     expect(workspaceDetailLinkAction({ routes: [{ name: "Home" }, threadA] })).toEqual(
+      selectWorkspaceDetail(threadA),
+    );
+    expect(workspaceDetailLinkAction({ routes: [{ name: "FridayChat" }, threadA] })).toEqual(
       selectWorkspaceDetail(threadA),
     );
     expect(workspaceDetailLinkAction({ routes: [pullRequest] })).toEqual(

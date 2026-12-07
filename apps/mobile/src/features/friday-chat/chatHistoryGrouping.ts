@@ -1,12 +1,49 @@
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import {
+  resolveThreadActivityTimestamp,
+  toSortableTimestamp,
+} from "@t3tools/client-runtime/state/thread-sort";
+import { isListedThreadLineage } from "@t3tools/contracts";
 import { msg } from "gt-react-native";
 
 import { m } from "../../i18n/messages";
 import type { ChatSummary } from "./chatTypes";
 
-export interface ChatHistorySection {
+export type DrawerThreadLike = Pick<
+  EnvironmentThreadShell,
+  | "environmentId"
+  | "id"
+  | "title"
+  | "archivedAt"
+  | "deletedAt"
+  | "lineage"
+  | "pinnedAt"
+  | "updatedAt"
+  | "createdAt"
+  | "latestUserMessageAt"
+  | "latestRun"
+>;
+
+export type ChatHistoryItem<T extends DrawerThreadLike = EnvironmentThreadShell> =
+  | {
+      readonly kind: "friday";
+      readonly key: string;
+      readonly updatedMs: number;
+      readonly pinned: boolean;
+      readonly summary: ChatSummary;
+    }
+  | {
+      readonly kind: "thread";
+      readonly key: string;
+      readonly updatedMs: number;
+      readonly pinned: boolean;
+      readonly thread: T;
+    };
+
+export interface ChatHistorySection<T extends DrawerThreadLike = EnvironmentThreadShell> {
   readonly id: string;
   readonly title: string;
-  readonly items: ReadonlyArray<ChatSummary>;
+  readonly items: ReadonlyArray<ChatHistoryItem<T>>;
 }
 
 function startOfLocalDayMs(date: Date): number {
@@ -23,15 +60,69 @@ function formatMonthYear(date: Date): string {
   return date.toLocaleDateString(undefined, { month: "long", year: "numeric" });
 }
 
-export function groupChatHistorySections(
-  summaries: ReadonlyArray<ChatSummary>,
-  now: Date = new Date(),
-): ReadonlyArray<ChatHistorySection> {
-  const active = summaries.filter((item) => !item.archived);
-  const pinned = active.filter((item) => item.pinned).sort((a, b) => b.updated - a.updated);
-  const unpinned = active.filter((item) => !item.pinned).sort((a, b) => b.updated - a.updated);
+function foldSearchText(input: string): string {
+  return input
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
 
-  const sections: ChatHistorySection[] = [];
+function isActiveDrawerThread(thread: DrawerThreadLike): boolean {
+  return (
+    thread.archivedAt === null && thread.deletedAt === null && isListedThreadLineage(thread.lineage)
+  );
+}
+
+export function drawerThreadUpdatedMs(thread: DrawerThreadLike): number {
+  return (
+    toSortableTimestamp(resolveThreadActivityTimestamp(thread) ?? undefined) ??
+    toSortableTimestamp(thread.createdAt) ??
+    0
+  );
+}
+
+export function searchDrawerThreads<T extends DrawerThreadLike>(
+  threads: ReadonlyArray<T>,
+  query: string,
+): ReadonlyArray<T> {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+  const needle = foldSearchText(trimmed);
+  return threads
+    .filter(
+      (thread) => isActiveDrawerThread(thread) && foldSearchText(thread.title).includes(needle),
+    )
+    .sort((a, b) => drawerThreadUpdatedMs(b) - drawerThreadUpdatedMs(a));
+}
+
+export function groupChatHistorySections<T extends DrawerThreadLike = EnvironmentThreadShell>(
+  summaries: ReadonlyArray<ChatSummary>,
+  threads: ReadonlyArray<T> = [],
+  now: Date = new Date(),
+): ReadonlyArray<ChatHistorySection<T>> {
+  const merged: ChatHistoryItem<T>[] = [
+    ...summaries
+      .filter((item) => !item.archived)
+      .map((summary): ChatHistoryItem<T> => ({
+        kind: "friday",
+        key: `friday:${summary.id}`,
+        updatedMs: summary.updated * 1000,
+        pinned: summary.pinned,
+        summary,
+      })),
+    ...threads.filter(isActiveDrawerThread).map((thread): ChatHistoryItem<T> => ({
+      kind: "thread",
+      key: `thread:${thread.environmentId}:${thread.id}`,
+      updatedMs: drawerThreadUpdatedMs(thread),
+      pinned: thread.pinnedAt !== null,
+      thread,
+    })),
+  ];
+
+  const pinned = merged.filter((item) => item.pinned).sort((a, b) => b.updatedMs - a.updatedMs);
+  const unpinned = merged.filter((item) => !item.pinned).sort((a, b) => b.updatedMs - a.updatedMs);
+
+  const sections: ChatHistorySection<T>[] = [];
   if (pinned.length > 0) {
     sections.push({ id: "pinned", title: m(msg("Pinned")), items: pinned });
   }
@@ -41,15 +132,15 @@ export function groupChatHistorySections(
   const startOf7Days = addLocalDaysMs(startOfToday, -7);
   const startOf30Days = addLocalDaysMs(startOfToday, -30);
 
-  const today: ChatSummary[] = [];
-  const yesterday: ChatSummary[] = [];
-  const prev7: ChatSummary[] = [];
-  const prev30: ChatSummary[] = [];
+  const today: ChatHistoryItem<T>[] = [];
+  const yesterday: ChatHistoryItem<T>[] = [];
+  const prev7: ChatHistoryItem<T>[] = [];
+  const prev30: ChatHistoryItem<T>[] = [];
   const monthOrder: string[] = [];
-  const byMonth = new Map<string, ChatSummary[]>();
+  const byMonth = new Map<string, ChatHistoryItem<T>[]>();
 
   for (const item of unpinned) {
-    const ms = item.updated * 1000;
+    const ms = item.updatedMs;
     if (ms >= startOfToday) {
       today.push(item);
     } else if (ms >= startOfYesterday) {

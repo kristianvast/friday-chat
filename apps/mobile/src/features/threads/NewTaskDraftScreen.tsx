@@ -10,6 +10,7 @@ import { submittedThreadParams } from "./thread-route-state";
 import { ThreadScreenBinding, ThreadScreenFallback } from "./ThreadScreenHost";
 import { draftThreadShell } from "./draft-thread-shell";
 import { useRememberThreadProject } from "./useRememberThreadProject";
+import { isPhoneFridayMode } from "../friday-chat/phoneFridayMode";
 import { scopedProjectKey } from "../../lib/scopedEntities";
 import { connectionTone } from "../connection/connectionTone";
 import { runtimeConnectionErrorText } from "../connection/environmentStatusText";
@@ -257,7 +258,7 @@ export function NewTaskDraftScreen(props: {
       return;
     }
     if (flow.getSelectedProjectKey() === scopedProjectKey(removed.environmentId, removed.id)) {
-      navigation.dispatch(StackActions.replace("Home"));
+      navigation.dispatch(StackActions.replace(isPhoneFridayMode() ? "FridayChat" : "Home"));
     }
   };
   const uploadStates = useAtomValue(composerAttachmentUploadsAtom);

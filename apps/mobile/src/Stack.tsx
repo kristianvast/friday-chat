@@ -110,6 +110,12 @@ import { SettingsAddonsRouteScreen } from "./features/settings/SettingsAddonsRou
 import { SettingsAuthRouteScreen } from "./features/settings/SettingsAuthRouteScreen";
 import { SettingsFridayAccountRouteScreen } from "./features/settings/SettingsFridayAccountRouteScreen";
 import { FridayChatRouteScreen } from "./features/friday-chat/FridayChatRouteScreen";
+import {
+  FridayIssuesRouteScreen,
+  FridayPullRequestsRouteScreen,
+  FridayWorkflowsRouteScreen,
+} from "./features/friday-chat/FridayWorkspacePageScreen";
+import { isPhoneFridayMode } from "./features/friday-chat/phoneFridayMode";
 import { useFridayIslandColors } from "./features/friday-chat/fridayIslandTheme";
 import { FridayVoiceRouteScreen } from "./features/voice/FridayVoiceRouteScreen";
 import { FridayContextRouteScreen } from "./features/context/FridayContextRouteScreen";
@@ -180,6 +186,9 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   Settings: msg("Settings"),
   SettingsFridayAccount: msg("Friday Cloud"),
   FridayChat: msg("Friday"),
+  FridayPullRequests: msg("PRs", { $context: "navigation tab, pull requests" }),
+  FridayIssues: msg("Issues", { $context: "navigation tab, issues from an issue tracker" }),
+  FridayWorkflows: msg("Workflows", { $context: "navigation tab, durable workflow runs" }),
   FridayVoice: msg("Voice"),
   FridayContext: msg("Context"),
   FridayWidgetPreview: msg("Today Widget"),
@@ -256,7 +265,7 @@ const SETTINGS_SCREENS = {
     screen: SettingsRouteScreen,
     linking: "settings",
     options: {
-      ...pageRoute({ itemStyle: "standard", root: true }),
+      ...pageRoute({ itemStyle: "standard", root: !isPhoneFridayMode() }),
       ...(Platform.OS === "android" ? { animation: "none" as const } : {}),
     },
   }),
@@ -585,7 +594,9 @@ function NotFoundScreen() {
       </Text>
       <Pressable
         style={returnHomeButtonStyle}
-        onPress={() => navigation.dispatch(StackActions.replace("Home"))}
+        onPress={() =>
+          navigation.dispatch(StackActions.replace(isPhoneFridayMode() ? "FridayChat" : "Home"))
+        }
       >
         <Text className="text-base font-t3-bold text-primary-foreground">
           <T>Return home</T>
@@ -612,7 +623,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
       : {}),
     Home: createNativeStackScreen({
       screen: WorkspaceRootScreen,
-      linking: "",
+      ...(isPhoneFridayMode() ? {} : { linking: "" }),
       listeners: ({ navigation }) => ({
         transitionStart: ({ data }) => recordHomeTransitionStart(data.closing),
         transitionEnd: ({ data }) => recordHomeTransitionEnd(data.closing, navigation.isFocused()),
@@ -626,10 +637,27 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     FridayChat: createNativeStackScreen({
       screen: FridayChatRouteScreen,
-      linking: { path: "ask", alias: ["friday-chat"] },
+      linking: isPhoneFridayMode()
+        ? { path: "", alias: ["ask", "friday-chat"] }
+        : { path: "ask", alias: ["friday-chat"] },
       options: {
         headerShown: false,
       },
+    }),
+    FridayPullRequests: createNativeStackScreen({
+      screen: FridayPullRequestsRouteScreen,
+      linking: "pull-requests",
+      options: pageRoute({ duoMinimize: "never" }),
+    }),
+    FridayIssues: createNativeStackScreen({
+      screen: FridayIssuesRouteScreen,
+      linking: "issues",
+      options: pageRoute({ duoMinimize: "never" }),
+    }),
+    FridayWorkflows: createNativeStackScreen({
+      screen: FridayWorkflowsRouteScreen,
+      linking: "workflows",
+      options: pageRoute(),
     }),
     FridayVoice: createNativeStackScreen({
       screen: FridayVoiceRouteScreen,
@@ -958,17 +986,21 @@ function GuardedScreenLayout(props: {
 function ScreenRenderFallback(props: RenderFailureProps & { readonly routeName: string }) {
   const navigation = useNavigation();
   const gt = useGT();
+  const phoneFriday = isPhoneFridayMode();
+  const rootRoute = phoneFriday ? "FridayChat" : "Home";
   const exit = navigation.canGoBack()
     ? { label: gt("Go back"), onPress: () => navigation.goBack() }
-    : props.routeName === "Home"
-      ? // Home itself failed, and the Settings list renders inside it; open a Settings page.
-        {
+    : props.routeName === rootRoute
+      ? {
           label: gt("Open settings"),
-          onPress: () => openSettings(navigation, DEFAULT_SETTINGS_PAGE),
+          onPress: () =>
+            phoneFriday
+              ? navigation.dispatch(StackActions.push("Settings"))
+              : openSettings(navigation, DEFAULT_SETTINGS_PAGE),
         }
       : {
           label: gt("Return home"),
-          onPress: () => navigation.dispatch(StackActions.replace("Home")),
+          onPress: () => navigation.dispatch(StackActions.replace(rootRoute)),
         };
 
   return <RenderFailureView {...props} exit={exit} />;

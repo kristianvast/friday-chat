@@ -27,6 +27,7 @@ import { ThreadArrangementHost } from "./features/threads/ThreadArrangementSheet
 import * as Dialog from "./components/ui/Dialog";
 import { CloudAuthProvider } from "./features/cloud/CloudAuthProvider";
 import { FridayLaunchCoordinator } from "./features/friday-chat/FridayLaunchCoordinator";
+import { isPhoneFridayMode } from "./features/friday-chat/phoneFridayMode";
 import { prepareNativeShowcaseCapture } from "./features/showcase/nativeShowcaseScene";
 import { installShowcaseCapture } from "./features/showcase/ShowcaseCaptureCoordinator";
 import {
@@ -120,9 +121,13 @@ if (process.env.EXPO_PUBLIC_SHOWCASE === "1") {
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 void hydrateWorkspaceSelections();
 
+const LINKING_INITIAL_ROUTE = isPhoneFridayMode() ? "FridayChat" : "Home";
+
 const linkingConfig = {
-  initialRouteName: "Home",
-  screens: createPathConfigForStaticNavigation(RootStack, { initialRouteName: "Home" }) ?? {},
+  initialRouteName: LINKING_INITIAL_ROUTE,
+  screens:
+    createPathConfigForStaticNavigation(RootStack, { initialRouteName: LINKING_INITIAL_ROUTE }) ??
+    {},
 } as const;
 
 function getAppStateFromPath(path: string, options: Parameters<typeof getStateFromPath>[1]) {
@@ -140,7 +145,7 @@ function getAppStateFromPath(path: string, options: Parameters<typeof getStateFr
 
 const appLinking = {
   prefixes: [Linking.createURL("/"), "friday://", "friday-dev://", "friday-preview://"],
-  config: { initialRouteName: "Home" },
+  config: { initialRouteName: LINKING_INITIAL_ROUTE },
   filter: (url: string) => shouldHandleAppLink(url, hasCloudPublicConfig()),
   getInitialURL: async () => (await Linking.getInitialURL()) ?? (await launchWorkspaceURL()),
   getActionFromState: (
