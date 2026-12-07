@@ -131,6 +131,50 @@ describe("omo wakes during a turn", () => {
   });
 });
 
+describe("omo model fallback notices", () => {
+  it("emits a warning system_notice for each retry_fallback_applied event", () => {
+    const published: Adapter.ProviderAdapterV2Event[] = [];
+    const active = activeTurn(input, turn, (e) => published.push(e), noDialogs);
+    active.handle({
+      type: "retry_fallback_applied",
+      from: "friday-cloud/gemini-4-neon",
+      to: "anthropic-subscription/claude-sonnet-4-6",
+      chainKey: "friday-cloud/gemini-4-neon",
+      reason: "billing",
+      scope: "turn",
+    });
+    active.handle({
+      type: "retry_fallback_applied",
+      from: "anthropic-subscription/claude-sonnet-4-6",
+      to: "openai/gpt-5.4",
+      chainKey: "friday-cloud/gemini-4-neon",
+      reason: "transient",
+      scope: "turn",
+    });
+    active.handle({ type: "retry_fallback_applied", from: "openai/gpt-5.4" });
+
+    const notices = published.flatMap((e) =>
+      e.type === "turn_item.updated" && e.turnItem.type === "system_notice"
+        ? [{ id: e.turnItem.id, level: e.turnItem.level, message: e.turnItem.message }]
+        : [],
+    );
+    expect(notices).toEqual([
+      {
+        id: "turn-1:fallback:1",
+        level: "warning",
+        message:
+          "Switched from Gemini 4 Neon (Friday Cloud) to claude-sonnet-4-6 (Anthropic) - the model's budget or usage limit is used up",
+      },
+      {
+        id: "turn-1:fallback:2",
+        level: "warning",
+        message:
+          "Switched from claude-sonnet-4-6 (Anthropic) to gpt-5.4 (OpenAI) - temporary provider error",
+      },
+    ]);
+  });
+});
+
 describe("omo questions", () => {
   const session = {
     threadId: "thread-1",

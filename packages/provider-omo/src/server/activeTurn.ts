@@ -1,5 +1,6 @@
 import type { OrchestrationV2ProviderTurn } from "@t3tools/contracts";
 import type * as Adapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { subProviderDisplayName } from "@t3tools/shared/fridayModelLanes";
 import * as DateTime from "effect/DateTime";
 import { OMO_PROVIDER as driver } from "./capabilities.ts";
 import { wakeNotification } from "./background.ts";
@@ -8,6 +9,49 @@ import { record, string } from "./rpc.ts";
 import { nativeActivity, now, ref, turnContext, turnStream, type Publish } from "./turn.ts";
 const tokens = (v: unknown) =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined;
+
+const KNOWN_MODEL_LABELS: Readonly<Record<string, string>> = {
+  "gemini-4-neon": "Gemini 4 Neon",
+  "gemini-4-hydrogen": "Gemini 4 Hydrogen",
+};
+
+function formatModelSelector(selector: string): string {
+  const slash = selector.indexOf("/");
+  if (slash <= 0) return KNOWN_MODEL_LABELS[selector] ?? selector;
+  const provider = selector.slice(0, slash);
+  const rest = selector.slice(slash + 1);
+  if (!rest) return selector;
+  const colon = rest.indexOf(":");
+  const modelId = colon > 0 ? rest.slice(0, colon) : rest;
+  const suffix = colon > 0 ? rest.slice(colon) : "";
+  const modelLabel = KNOWN_MODEL_LABELS[modelId] ?? modelId;
+  return `${modelLabel}${suffix} (${subProviderDisplayName(provider)})`;
+}
+
+function fallbackReasonText(reason: string | undefined): string | undefined {
+  switch (reason) {
+    case "billing":
+      return "the model's budget or usage limit is used up";
+    case "transient":
+      return "temporary provider error";
+    case "hard-error":
+      return "provider error";
+    default:
+      return undefined;
+  }
+}
+
+function fallbackNoticeMessage(e: Record<string, unknown>): string | undefined {
+  if (e.type !== "retry_fallback_applied") return undefined;
+  const to = string(e.to);
+  if (!to) return undefined;
+  const from = string(e.from);
+  const reason = fallbackReasonText(string(e.reason));
+  const head = from
+    ? `Switched from ${formatModelSelector(from)} to ${formatModelSelector(to)}`
+    : `Switched to ${formatModelSelector(to)}`;
+  return reason ? `${head} - ${reason}` : head;
+}
 export function activeTurn(
   input: Adapter.ProviderAdapterV2TurnInput,
   initial: OrchestrationV2ProviderTurn,
@@ -21,6 +65,7 @@ export function activeTurn(
     stop: unknown,
     interrupted = false,
     wakes = 0,
+    fallbacks = 0,
     max: number | undefined;
   const report = () =>
     publish({
@@ -84,6 +129,19 @@ export function activeTurn(
           title: null,
           completedAt: row.updatedAt,
           ...notification,
+        });
+      }
+      const fallback = fallbackNoticeMessage(e);
+      if (fallback) {
+        const row = ctx.base(`fallback:${++fallbacks}`);
+        ctx.item({
+          ...row,
+          type: "system_notice",
+          status: "completed",
+          title: null,
+          completedAt: row.updatedAt,
+          level: "warning",
+          message: fallback,
         });
       }
       if (e.type === "entry_appended") {
