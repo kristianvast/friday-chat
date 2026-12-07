@@ -4274,6 +4274,7 @@
   "ce0545a76897e406": "{usedTokens} tokenów w użyciu",
   "7c1d4c58aeb9e1b3": "Kontekst: {used}% w użyciu",
   "4214d97447ddd9e9": "Kontekst: {usedTokens} tokenów w użyciu",
+  "47233ef369410b52": "Compact context",
   "66be4fb43249bbd2": "{used} z {max} tokenów",
   "1b16346722b65812": "pozostało {timeLeft}% okna",
   "728c6cc1431e76c8": "Reset za {duration} · {time}",

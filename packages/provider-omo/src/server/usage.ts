@@ -8,6 +8,8 @@ import {
   tokenCount,
   type SelectedFields,
 } from "@t3tools/provider-core/server/usage";
+import { withOmoAgentDirectory } from "../binary.ts";
+import type { OmoSettings } from "../settings.ts";
 import { record, string } from "./rpc.ts";
 
 const ScanState = Schema.Struct({ sessionId: Schema.mutableKey(Schema.String) });
@@ -95,15 +97,17 @@ export const omoUsageReader = {
   },
   rateModel: (model: string) => model.slice(model.indexOf("/") + 1),
   directories: Effect.fn("omoUsageReader.directories")(function* ({
+    config,
     environment,
   }: {
+    readonly config: OmoSettings | undefined;
     readonly environment: NodeJS.ProcessEnv;
   }) {
     const path = yield* Path.Path;
     const home = environment["HOME"] || NodeOS.homedir();
+    // Casual and Complex are separate instances, each with its own agent folder.
     const agent =
-      environment["OMO_AGENT_DIR"]?.trim() ||
-      environment["OMO_CODING_AGENT_DIR"]?.trim() ||
+      withOmoAgentDirectory(environment, config, home)["OMO_CODING_AGENT_DIR"] ||
       environment["SENPI_CODING_AGENT_DIR"]?.trim() ||
       environment["PI_CODING_AGENT_DIR"]?.trim() ||
       path.join(home, ".omo", "agent");

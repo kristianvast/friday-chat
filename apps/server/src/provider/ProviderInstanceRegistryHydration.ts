@@ -8,6 +8,7 @@ import {
   type ProviderInstanceConfig,
   type ProviderInstanceConfigMap,
   ServerSettings,
+  withProviderUsageAccess,
 } from "@t3tools/contracts";
 import * as NodeUtil from "node:util";
 
@@ -150,6 +151,26 @@ export const seedCasualInstance = Effect.fn("ProviderInstanceRegistryHydration.s
   },
 );
 
+// Casual and Complex are Friday's own engine, so their usage counts without asking; a later "denied" stays.
+export const allowFridayEngineUsage = Effect.fn(
+  "ProviderInstanceRegistryHydration.allowFridayEngineUsage",
+)(function* () {
+  const serverSettings = yield* Settings.ServerSettingsService;
+  const settings = yield* serverSettings.getSettings;
+  for (const [instanceId, instance] of Object.entries(deriveProviderInstanceConfigMap(settings))) {
+    if (instance.driver !== FRIDAY_ENGINE_DRIVER || instance.usageAccess !== undefined) continue;
+    yield* serverSettings.updateProviderInstance({
+      operation: "upsert",
+      instanceId: ProviderInstanceId.make(instanceId),
+      instance: withProviderUsageAccess(
+        settings.providerInstances[instanceId],
+        FRIDAY_ENGINE_DRIVER,
+        "allowed",
+      ),
+    });
+  }
+});
+
 // A label is display-only, so only kind and config can change what a vault returns.
 const vaultConfigs = (settings: ServerSettings) =>
   Object.entries(settings.secretProviders).map(([id, { kind, config }]) => [id, kind, config]);
@@ -207,6 +228,9 @@ export const layer: Layer.Layer<
     );
     yield* seedCasualInstance().pipe(
       Effect.catchCause((cause) => Effect.logWarning("Casual agent unavailable", cause)),
+    );
+    yield* allowFridayEngineUsage().pipe(
+      Effect.catchCause((cause) => Effect.logWarning("Friday engine usage access unset", cause)),
     );
     // Subscribe before the seed read so saves during registry construction are queued.
     const settingsChanges = yield* serverSettings.subscribeChanges;

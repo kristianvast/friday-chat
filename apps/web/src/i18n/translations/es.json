@@ -4272,6 +4272,7 @@
   "ce0545a76897e406": "{usedTokens} tokens usados",
   "7c1d4c58aeb9e1b3": "Contexto: {used} % usado",
   "4214d97447ddd9e9": "Contexto: {usedTokens} tokens usados",
+  "47233ef369410b52": "Compact context",
   "66be4fb43249bbd2": "{used} de {max} tokens",
   "1b16346722b65812": "Queda un {timeLeft}% de la ventana",
   "728c6cc1431e76c8": "Se restablece en {duration} · {time}",

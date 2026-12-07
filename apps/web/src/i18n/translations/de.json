@@ -4275,6 +4275,7 @@
   "ce0545a76897e406": "{usedTokens} Tokens genutzt",
   "7c1d4c58aeb9e1b3": "Kontext: {used} % genutzt",
   "4214d97447ddd9e9": "Kontext: {usedTokens} Tokens genutzt",
+  "47233ef369410b52": "Compact context",
   "66be4fb43249bbd2": "{used} von {max} Tokens",
   "1b16346722b65812": "{timeLeft} % des Zeitfensters übrig",
   "728c6cc1431e76c8": "Wird in {duration} zurückgesetzt · {time}",

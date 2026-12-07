@@ -15,8 +15,8 @@ routing, and `environment:maintain` for tools, engine, memory and computer use.
 The provider package exposes `omoClient` from `./client`, `OmoSettings` from
 `./settings`, `OmoDriver`, `OmoAdapterV2Driver`, `OMO_PROVIDER`, and type
 `OmoDriverEnv` from `./server`, and `omoUsageReader` from `./server/usage`.
-The shared usage registry must admit the `omo` kind before that reader can be
-registered. Do not register it as `pi`; the two engines have separate histories.
+The reader is registered under the `omo` kind and reads each instance's agent
+folder. Do not register it as `pi`; the two engines have separate histories.
 
 ## Credentials and servers
 

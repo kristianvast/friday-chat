@@ -24,6 +24,7 @@ import * as ServerConfig from "../config.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import {
+  allowFridayEngineUsage,
   DEV_REPLAY_INSTANCE_ID,
   deriveProviderInstanceConfigMap,
   layerSettingsWatcher,
@@ -194,6 +195,43 @@ describe("seedCasualInstance", () => {
     seed({
       [CASUAL_PROVIDER_INSTANCE_ID]: { driver: ProviderDriverKind.make("omo"), enabled: false },
     }).pipe(Effect.map((instance) => expect(instance).toEqual({ driver: "omo", enabled: false }))),
+  );
+});
+
+describe("allowFridayEngineUsage", () => {
+  effectIt.effect(
+    "allows usage for unanswered Friday engine instances and keeps other answers",
+    () =>
+      Effect.gen(function* () {
+        yield* allowFridayEngineUsage();
+        const settings = yield* ServerSettingsService;
+        return (yield* settings.getSettings).providerInstances;
+      }).pipe(
+        Effect.provide(
+          ServerSettingsService.layerTest({
+            providerInstances: {
+              [CASUAL_PROVIDER_INSTANCE_ID]: { driver: ProviderDriverKind.make("omo") },
+              [ProviderInstanceId.make("omo_denied")]: {
+                driver: ProviderDriverKind.make("omo"),
+                usageAccess: "denied",
+              },
+              [instanceId]: { driver: ProviderDriverKind.make("codex") },
+            },
+          }).pipe(Layer.provideMerge(NodeServices.layer)),
+        ),
+        Effect.map((instances) =>
+          expect(
+            Object.fromEntries(
+              Object.entries(instances).map(([id, instance]) => [id, instance.usageAccess]),
+            ),
+          ).toEqual({
+            [CASUAL_PROVIDER_INSTANCE_ID]: "allowed",
+            omo: "allowed",
+            omo_denied: "denied",
+            [instanceId]: undefined,
+          }),
+        ),
+      ),
   );
 });
 
