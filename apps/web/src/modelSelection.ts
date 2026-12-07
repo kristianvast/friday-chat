@@ -114,6 +114,33 @@ function toAppModelOption(
   return option;
 }
 
+/**
+ * An alias such as omo's Default follows the shared default model, so a thread on it would change
+ * whenever that setting does. A send pins it to the model and thinking level it runs now, which the
+ * thread then keeps as its own.
+ */
+export function pinDefaultModelSelection(
+  selection: ModelSelection,
+  models: ReadonlyArray<ServerProvider["models"][number]>,
+): ModelSelection {
+  const resolvesTo = models.find((model) => model.slug === selection.model)?.resolvesTo;
+  const target = resolvesTo ? models.find((model) => model.slug === resolvesTo) : undefined;
+  if (!target) return selection;
+  const options = selection.options ?? [];
+  const thinking = target.capabilities?.optionDescriptors?.find(
+    (descriptor) => descriptor.id === "thinking",
+  );
+  const level =
+    thinking?.type === "select" && !options.some((option) => option.id === "thinking")
+      ? thinking.options.find((option) => option.isDefault)?.id
+      : undefined;
+  return createModelSelection(
+    selection.instanceId,
+    target.slug,
+    level ? [...options, { id: "thinking", value: level }] : options,
+  );
+}
+
 function readInstanceModelPreferences(
   settings: UnifiedSettings,
   instanceId: ProviderInstanceId,

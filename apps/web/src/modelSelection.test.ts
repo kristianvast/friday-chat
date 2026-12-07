@@ -28,6 +28,7 @@ import {
   getAppModelOptionsForInstance,
   getCustomModelOptionsByInstance,
   getTextGenerationModelOptionsByInstance,
+  pinDefaultModelSelection,
   resolveAppModelSelectionForInstance,
   resolveAppModelSelectionState,
   resolveEffectiveDefaultModelSelection,
@@ -1567,5 +1568,54 @@ describe("composer fallback to another instance of the same driver", () => {
 
     expect(selectedInstanceId).toBe(ProviderInstanceId.make("codex"));
     expect(state.modelOptions?.[selectedInstanceId]).toBeUndefined();
+  });
+});
+
+describe("pinDefaultModelSelection", () => {
+  const complex = ProviderInstanceId.make("omo");
+  const models: ServerProvider["models"] = [
+    {
+      slug: "default",
+      name: "Default",
+      isCustom: false,
+      resolvesTo: "anthropic/opus",
+      capabilities: null,
+    },
+    {
+      slug: "anthropic/opus",
+      name: "Opus",
+      isCustom: false,
+      capabilities: {
+        optionDescriptors: [
+          {
+            id: "thinking",
+            label: "Thinking",
+            type: "select",
+            options: [
+              { id: "medium", label: "Medium" },
+              { id: "high", label: "High", isDefault: true },
+            ],
+          },
+        ],
+      },
+    },
+  ];
+
+  it("sends Default as the model and thinking level it runs now", () => {
+    expect(pinDefaultModelSelection(createModelSelection(complex, "default"), models)).toEqual(
+      createModelSelection(complex, "anthropic/opus", [{ id: "thinking", value: "high" }]),
+    );
+  });
+
+  it("keeps a thinking level the user picked", () => {
+    const picked = createModelSelection(complex, "default", [{ id: "thinking", value: "medium" }]);
+    expect(pinDefaultModelSelection(picked, models)).toEqual(
+      createModelSelection(complex, "anthropic/opus", [{ id: "thinking", value: "medium" }]),
+    );
+  });
+
+  it("leaves a concrete model alone", () => {
+    const concrete = createModelSelection(complex, "anthropic/opus");
+    expect(pinDefaultModelSelection(concrete, models)).toBe(concrete);
   });
 });
