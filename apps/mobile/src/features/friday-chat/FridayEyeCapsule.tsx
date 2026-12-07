@@ -1,17 +1,28 @@
 import { View, type ViewStyle } from "react-native";
 
-import { FridayFace } from "./FridayFace";
-import type { FacePhase } from "./facePose";
+import { FridayFace, type FaceGaze } from "./FridayFace";
+import type { FaceBrain, FaceInputs } from "./facePose";
 import { FRIDAY_ISLAND_RADIUS, useFridayIslandColors } from "./fridayIslandTheme";
 
-export type FridayEyePhase = "idle" | "thinking" | "speaking" | "searching" | "error";
+export type FridayEyePhase =
+  | "idle"
+  | "resting"
+  | "listening"
+  | "thinking"
+  | "speaking"
+  | "searching"
+  | "acting"
+  | "error";
 
-const FACE_PHASE: Record<FridayEyePhase, FacePhase> = {
-  idle: "awake",
-  thinking: "thinking",
-  speaking: "speaking",
-  searching: "connecting",
-  error: "error",
+const FACE: Record<FridayEyePhase, FaceInputs> = {
+  idle: { phase: "idle", awake: true, startAwake: true },
+  resting: { phase: "idle" },
+  listening: { phase: "listening", startAwake: true },
+  thinking: { phase: "thinking", startAwake: true },
+  speaking: { phase: "speaking", startAwake: true },
+  searching: { phase: "searching", startAwake: true },
+  acting: { phase: "acting", startAwake: true },
+  error: { phase: "error", startAwake: true },
 };
 
 export interface FridayEyeCapsuleProps {
@@ -19,8 +30,8 @@ export interface FridayEyeCapsuleProps {
   readonly height?: number;
   readonly phase?: FridayEyePhase;
   readonly glow?: boolean;
-  readonly lookX?: number;
-  readonly lookY?: number;
+  readonly gaze?: FaceGaze;
+  readonly brain?: FaceBrain;
   readonly paddingHorizontal?: number;
   readonly paddingVertical?: number;
   readonly style?: ViewStyle;
@@ -31,8 +42,8 @@ export function FridayEyeCapsule({
   height = 22,
   phase = "idle",
   glow = false,
-  lookX,
-  lookY,
+  gaze,
+  brain,
   paddingHorizontal = 0,
   paddingVertical = 0,
   style,
@@ -65,12 +76,11 @@ export function FridayEyeCapsule({
       <FridayFace
         width={width}
         height={height}
-        phase={FACE_PHASE[phase]}
+        face={FACE[phase]}
         tint={isError ? colors.danger : colors.eye}
         ink={colors.eyeInk}
-        gaze={
-          lookX === undefined && lookY === undefined ? undefined : { x: lookX ?? 0, y: lookY ?? 0 }
-        }
+        gaze={gaze}
+        brain={brain}
       />
     </View>
   );

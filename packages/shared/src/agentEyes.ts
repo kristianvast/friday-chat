@@ -46,7 +46,7 @@ const DARTS: ReadonlyArray<AgentEyesLook> = [
 
 const frac = (v: number) => v - Math.floor(v);
 
-function gaze(action: AgentEyesAction, t: number, cursor: AgentEyesLook) {
+export function agentEyesGaze(action: AgentEyesAction, t: number, cursor: AgentEyesLook = CENTER) {
   switch (action) {
     case "thinking":
       return {
@@ -105,7 +105,7 @@ export function agentEyes(
   size: number,
   cursor: AgentEyesLook = CENTER,
 ): readonly [AgentEye, AgentEye] {
-  const { look, open: wide, pupil } = gaze(action, t, cursor);
+  const { look, open: wide, pupil } = agentEyesGaze(action, t, cursor);
   const sinceBlink = frac(t / 3.9) * 3.9;
   const blink = sinceBlink < 0.16 ? 1 - Math.sin((sinceBlink / 0.16) * Math.PI) : 1;
   const open = wide * blink;

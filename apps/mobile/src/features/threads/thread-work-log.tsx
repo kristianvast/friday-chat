@@ -62,6 +62,7 @@ import { environmentThreadDetails, threadEnvironment } from "../../state/threads
 import { useAtomCommand } from "../../state/use-atom-command";
 import { toolActivityFaviconUrl } from "@t3tools/shared/favicon";
 import { agentEyesAction } from "@t3tools/shared/agentEyes";
+import { FaceBrain } from "../friday-chat/facePose";
 import { AgentEyes } from "./AgentEyes";
 import { useMarkdownCodeHighlight } from "./markdownCodeHighlightState";
 import { highlightCommand, type HighlightedLines, withTokenStarts } from "../../lib/highlights";
@@ -286,9 +287,11 @@ export function ShimmeringWorkContent(props: {
 }) {
   const [availableWidth, setAvailableWidth] = useState(0);
   const [textWidth, setTextWidth] = useState(0);
+  const [eyesBrain] = useState(() => new FaceBrain());
   const iconNode = props.iconNode ?? (
     <AgentEyes
       action={agentEyesAction(typeof props.icon === "string" ? props.icon : props.icon.ios)}
+      brain={eyesBrain}
     />
   );
   const appIsActive = useAppActive();

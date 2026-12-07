@@ -1,26 +1,35 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { eyeDrawing, FaceBrain, faceDrawing, lidPath, type EyePose } from "./facePose";
+import {
+  eyeDrawing,
+  FaceBrain,
+  faceDrawing,
+  lidPath,
+  type EyePose,
+  type FaceInputs,
+} from "./facePose";
 
 const still = { x: 0, y: 0 };
 const open: EyePose = { open: 1, look: still, shape: "open", pupil: 1 };
 
-function settle(brain: FaceBrain, phase: Parameters<FaceBrain["pose"]>[1], seconds: number) {
-  let pose = brain.pose(1, phase, still, "calm");
-  for (let t = 1; t <= 1 + seconds; t += 1 / 30) pose = brain.pose(t, phase, still, "calm");
+const awake: FaceInputs = { phase: "idle", awake: true, startAwake: true };
+
+function settle(brain: FaceBrain, face: FaceInputs, seconds: number) {
+  let pose = brain.pose(1, face, still, "calm");
+  for (let t = 1; t <= 1 + seconds; t += 1 / 30) pose = brain.pose(t, face, still, "calm");
   return pose;
 }
 
 describe("FaceBrain", () => {
   it("shows crossed eyes on an error and never blinks them", () => {
-    const pose = settle(new FaceBrain(() => 0), "error", 4);
+    const pose = settle(new FaceBrain(() => 0), { phase: "error" }, 4);
     expect(pose.left.shape).toBe("cross");
     expect(pose.right.shape).toBe("cross");
   });
 
   it("looks up and to the side while thinking, with the eyes a little narrowed", () => {
     const brain = new FaceBrain(() => 1);
-    const pose = settle(brain, "thinking", 1.2);
+    const pose = settle(brain, { phase: "thinking" }, 1.2);
     expect(pose.left.look.x).toBeGreaterThan(0.3);
     expect(pose.left.look.y).toBeLessThan(-0.3);
     expect(pose.left.open).toBeLessThan(0.95);
@@ -29,8 +38,7 @@ describe("FaceBrain", () => {
   it("blinks: the eyes close for a moment and open again", () => {
     const brain = new FaceBrain(() => 0);
     const opens: Array<number> = [];
-    for (let t = 1; t < 3.2; t += 1 / 60)
-      opens.push(brain.pose(t, "awake", still, "calm").left.open);
+    for (let t = 1; t < 4.6; t += 1 / 60) opens.push(brain.pose(t, awake, still, "calm").left.open);
     expect(Math.min(...opens)).toBeLessThan(0.16);
     expect(opens.at(-1)).toBeGreaterThan(0.9);
   });
@@ -41,10 +49,30 @@ describe("FaceBrain", () => {
     let wide = 0;
     let narrow = 0;
     for (let t = 1; t < 2; t += 1 / 30) {
-      wide = playful.pose(t, "awake", still, "playful").left.open;
-      narrow = sassy.pose(t, "awake", still, "sassy").left.open;
+      wide = playful.pose(t, awake, still, "playful").left.open;
+      narrow = sassy.pose(t, awake, still, "sassy").left.open;
     }
     expect(wide).toBeGreaterThan(narrow + 0.2);
+  });
+
+  it("sleeps with closed eyes when idle and not awake, then plays one of its mood's tricks", () => {
+    const brain = new FaceBrain(() => 0.2);
+    const asleep: FaceInputs = { phase: "idle" };
+    let closed = 1;
+    const shapes = new Set<string>();
+    for (let t = 1; t < 6; t += 1 / 30) {
+      const pose = brain.pose(t, asleep, still, "happy");
+      if (t < 3.9) closed = pose.left.open;
+      shapes.add(pose.left.shape);
+    }
+    expect(closed).toBeLessThan(0.16);
+    expect(shapes).toContain("heart");
+  });
+
+  it("gives every copy that shares a brain the same pose for the same moment", () => {
+    const brain = new FaceBrain();
+    brain.pose(1, awake, still, "calm");
+    expect(brain.pose(2, awake, still, "calm")).toBe(brain.pose(2, awake, still, "calm"));
   });
 });
 
@@ -68,7 +96,7 @@ describe("eye drawing", () => {
     expect(parts("sparkle").inside.map((part) => part.fill)).toEqual(["ink", "shine", "shineSoft"]);
     expect(parts("glow").halo).not.toBeNull();
     expect(parts("glow").inside).toEqual([]);
-    expect(parts("beads").over.map((part) => part.fill)).toEqual(["shineSoft"]);
+    expect(parts("beads").over.map((part) => part.fill)).toEqual(["shineDim"]);
     expect(parts("pixel").body).toBe("M 16 15 H 24 V 25 H 16 Z");
   });
 
@@ -85,8 +113,8 @@ describe("eye drawing", () => {
   });
 
   it("places the two eyes side by side around the middle of the face", () => {
-    const pose = { left: open, right: open, offset: still, stretch: 1 };
-    const [left, right] = faceDrawing(pose, 34, 22, "pixel", "calm");
+    const pose = { left: open, right: open, offset: still, stretch: 1, snore: 0 };
+    const { left, right } = faceDrawing(pose, 0, 34, 22, "pixel", "calm");
     if (left.kind !== "eye" || right.kind !== "eye") throw new Error("expected open eyes");
     const x = (body: string) => Number(body.split(" ")[1]);
     expect(x(left.body)).toBeLessThan(17);

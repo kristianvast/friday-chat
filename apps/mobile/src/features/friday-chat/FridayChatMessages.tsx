@@ -65,8 +65,7 @@ export function FridayEmptyChatState(props: {
           height={60}
           paddingHorizontal={14}
           paddingVertical={8}
-          lookX={lookX}
-          lookY={lookY}
+          gaze={{ x: lookX, y: lookY }}
           glow
         />
       </View>
