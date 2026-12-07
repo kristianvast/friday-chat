@@ -9,7 +9,7 @@ import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { type AppModelOption } from "../../modelSelection";
 import { useGT, useMessages } from "gt-react";
-import { ChevronDownIcon, CircleAlertIcon } from "lucide-react";
+import { CircleAlertIcon } from "lucide-react";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
 import { ComposerAgentSwitch } from "./ComposerAgentSwitch";
 import { ComposerControl } from "./ComposerControl";
@@ -18,8 +18,6 @@ import {
   ComposerModelPicker,
   type RuntimeModeOption,
 } from "./ComposerFooterControls";
-import { markOpenToEffort } from "./composerEventScope";
-import { EffortGlyph } from "./EffortGlyph";
 import {
   type EnvironmentId,
   type ModelSelection,
@@ -236,46 +234,6 @@ export function ComposerControlsBar(props: {
         },
       ]
     : [];
-  const showSeparateEffortTrigger =
-    !composerControlsCollapsed &&
-    (effort.reasoningLabel !== null || effort.reasoningGlyph !== null);
-  const effortTrigger = showSeparateEffortTrigger ? (
-    <ComposerControl
-      type="button"
-      size={controlSize}
-      disabled={providerCatalogPending || isSendBusy}
-      aria-label={
-        effort.reasoningLabel
-          ? gt("Reasoning effort: {level}", { level: effort.reasoningLabel })
-          : gt("Reasoning effort")
-      }
-      onClick={(event) => {
-        const trigger = event.currentTarget
-          .closest("[data-chat-composer-controls]")
-          ?.querySelector<HTMLElement>("[data-chat-provider-model-picker]");
-        if (trigger) markOpenToEffort(trigger);
-        onModelPickerOpenChange(true);
-      }}
-      className="shrink-0 text-muted-foreground hover:text-foreground"
-    >
-      {effort.reasoningLabel ? (
-        <span data-composer-control-label className="max-w-24 truncate">
-          {effort.reasoningLabel}
-        </span>
-      ) : effort.reasoningGlyph ? (
-        <EffortGlyph
-          count={effort.reasoningGlyph.count}
-          filled={effort.reasoningGlyph.filled}
-          size={controlSize}
-        />
-      ) : null}
-      <ChevronDownIcon
-        aria-hidden="true"
-        data-composer-control-chevron
-        className="size-3 shrink-0 text-muted-foreground"
-      />
-    </ComposerControl>
-  ) : null;
   // Its own element, so typing (which rebuilds the controls around it) leaves it cached.
   const composerModelPicker = (
     <ComposerModelPicker
@@ -314,7 +272,7 @@ export function ComposerControlsBar(props: {
         MODEL_TRIGGER_STATES,
         composerControlsCollapsed ? "min-w-13 shrink text-xs!" : "min-w-13",
       )}
-      triggerSuffix={showSeparateEffortTrigger ? effort.modelExtrasSuffix : effort.suffix}
+      triggerSuffix={effort.suffix}
       triggerDetail={effort.detail}
       triggerShortcuts={
         pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
@@ -405,7 +363,6 @@ export function ComposerControlsBar(props: {
       {!composerControlsCollapsed ? <div className="min-w-0 flex-1" aria-hidden="true" /> : null}
       {!composerControlsCollapsed && multipleModelSelections === null ? agentSwitch : null}
       {composerModelPicker}
-      {effortTrigger}
     </>
   );
 }

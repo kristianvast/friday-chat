@@ -91,27 +91,10 @@ export function describeComposerEffort(
 ): {
   suffix: ReactNode;
   detail: string | null;
-  reasoningLabel: string | null;
-  reasoningGlyph: ReturnType<typeof resolveEffortGlyph>;
-  modelExtrasSuffix: ReactNode;
 } {
-  if (!traits)
-    return {
-      suffix: null,
-      detail: null,
-      reasoningLabel: null,
-      reasoningGlyph: null,
-      modelExtrasSuffix: null,
-    };
+  if (!traits) return { suffix: null, detail: null };
   const visibility = getTraitsSectionVisibility({ ...traits, resolve });
-  if (!visibility.hasAnyControls)
-    return {
-      suffix: null,
-      detail: null,
-      reasoningLabel: null,
-      reasoningGlyph: null,
-      modelExtrasSuffix: null,
-    };
+  if (!visibility.hasAnyControls) return { suffix: null, detail: null };
   const modelSelection =
     traits.instanceId && traits.model
       ? { instanceId: traits.instanceId, model: traits.model, options: traits.modelOptions ?? [] }
@@ -167,17 +150,9 @@ export function describeComposerEffort(
       traits.reportedModelSelection,
     );
   if (!word && !glyph && !fast && !display.ultracode && !contextWindow)
-    return {
-      suffix: null,
-      detail: display.label,
-      reasoningLabel: null,
-      reasoningGlyph: null,
-      modelExtrasSuffix: null,
-    };
+    return { suffix: null, detail: display.label };
   return {
     detail: display.label,
-    reasoningLabel: word,
-    reasoningGlyph: glyph,
     suffix: (
       <span
         className={cn(
@@ -209,24 +184,6 @@ export function describeComposerEffort(
         ) : null}
       </span>
     ),
-    modelExtrasSuffix:
-      fast || display.ultracode || contextWindow ? (
-        <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground group-hover/model-trigger:text-foreground group-data-pressed/model-trigger:text-foreground group-data-popup-open/model-trigger:text-foreground">
-          {fast ? <FastBolt ultra={display.speedLabel === "Ultrafast"} /> : null}
-          {display.ultracode ? (
-            <WorkflowIcon aria-hidden="true" data-composer-control-icon className="size-3" />
-          ) : null}
-          {contextWindow ? (
-            <span
-              data-composer-control-label
-              data-composer-secondary-trait
-              className="max-w-24 truncate text-xs"
-            >
-              {contextWindow}
-            </span>
-          ) : null}
-        </span>
-      ) : null,
   };
 }
 
