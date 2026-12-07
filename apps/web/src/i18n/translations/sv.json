@@ -5920,6 +5920,7 @@
   "b923ddc935ea2555": "Kunde inte slutföra konfigurationen",
   "152184c4aefef5d1": "Dina inställningar kunde inte sparas. Försök igen.",
   "23ec0110d2170502": "Välkommen",
+  "bb163275927201f4": "Stora jobb",
   "fd8f75f97a5c0e6d": "Importerar…",
   "cd609620fafff02b": "{count, plural, one {Importera {count} projekt och starta} other {Importera {count} projekt och starta}}",
   "99decfb4ea686b61": "Importera trådar och starta",
@@ -5952,6 +5953,21 @@
       }
     },
     "."
+  ],
+  "586acdc248def748": [
+    "Börja ett meddelande med ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ulw"
+    },
+    " så planerar Complex arbetet, gör det och kontrollerar det tills det är klart. Till exempel:",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "ulw add dark mode to settings"
+    }
   ],
   "216ab7514aea1d61": "Starta utan agent",
   "501ce2d99da8bfd1": "Konfigurera en agent för att starta.",

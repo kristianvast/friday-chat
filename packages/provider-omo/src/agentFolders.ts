@@ -45,6 +45,8 @@ const COMPLEX_RULES = `${COMPLEX_START}
 Before editing, look through the relevant code and files first, then use the question tool to ask about the choices that are still open.
 
 When the user asks something, in a question's free-text answer or in a prompt, answer it at the top of your next question in the question tool, so the answer shows on the card. If no question is left, answer in plain text.
+
+When the user asks you to build something and you find an existing app, site or tool that already does much of it, name it and ask in the question tool whether to reverse engineer it with REA and build from what you learn, or to build from scratch. If they choose REA and its tools are missing, install everything it needs yourself: \`npm install -g rea-agents\`, then add \`"rea": { "type": "stdio", "command": "<full path from command -v rea>", "args": ["mcp"], "exposure": "search" }\` to \`mcpServers\` in \`~/.omo/agent/mcp.json\`, run \`rea doctor\` and install the engines it reports for that target. Until a new session loads the server, use the \`rea\` CLI (\`rea --llms\` lists its commands).
 ${COMPLEX_END}`;
 
 const exists = (path: string) => NodeFS.lstatSync(path, { throwIfNoEntry: false }) !== undefined;

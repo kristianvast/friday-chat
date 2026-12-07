@@ -5921,6 +5921,7 @@
   "b923ddc935ea2555": "Nie udało się ukończyć konfiguracji",
   "152184c4aefef5d1": "Nie udało się zapisać ustawień. Spróbuj ponownie.",
   "23ec0110d2170502": "Witamy",
+  "bb163275927201f4": "Duże zadania",
   "fd8f75f97a5c0e6d": "Importowanie…",
   "cd609620fafff02b": "{count, plural, one {Zaimportuj {count} projekt i rozpocznij} few {Zaimportuj {count} projekty i rozpocznij} many {Zaimportuj {count} projektów i rozpocznij} other {Zaimportuj {count} projektów i rozpocznij}}",
   "99decfb4ea686b61": "Zaimportuj wątki i rozpocznij",
@@ -5953,6 +5954,21 @@
       }
     },
     "."
+  ],
+  "586acdc248def748": [
+    "Zacznij wiadomość od ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ulw"
+    },
+    " a Complex zaplanuje pracę, wykona ją i będzie sprawdzać, aż będzie gotowa. Na przykład:",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "ulw add dark mode to settings"
+    }
   ],
   "216ab7514aea1d61": "Rozpocznij bez agenta",
   "501ce2d99da8bfd1": "Aby rozpocząć, skonfiguruj jednego agenta.",

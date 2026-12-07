@@ -232,6 +232,15 @@ export function WelcomePage({
               <WelcomeSection title={gt("Providers")}>
                 <OmoProvidersSection state={omoProviders} />
               </WelcomeSection>
+              <WelcomeSection title={gt("Big jobs")}>
+                <p className="py-2.5 text-sm text-muted-foreground">
+                  <T>
+                    Start a message with <code className="font-mono text-foreground">ulw</code> and
+                    Complex plans the work, does it and checks it until it is done. For example:{" "}
+                    <code className="font-mono text-foreground">ulw add dark mode to settings</code>
+                  </T>
+                </p>
+              </WelcomeSection>
               <div id={`projects:${environmentId}`}>
                 {scanRequested ? (
                   <ProjectsSection

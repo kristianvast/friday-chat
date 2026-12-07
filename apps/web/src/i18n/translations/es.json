@@ -5919,6 +5919,7 @@
   "b923ddc935ea2555": "No se pudo terminar la configuración",
   "152184c4aefef5d1": "No se pudieron guardar tus ajustes. Vuelve a intentarlo.",
   "23ec0110d2170502": "Te damos la bienvenida",
+  "bb163275927201f4": "Trabajos grandes",
   "fd8f75f97a5c0e6d": "Importando…",
   "cd609620fafff02b": "{count, plural, one {Importar {count} proyecto y empezar} other {Importar {count} proyectos y empezar}}",
   "99decfb4ea686b61": "Importar hilos y empezar",
@@ -5951,6 +5952,21 @@
       }
     },
     "."
+  ],
+  "586acdc248def748": [
+    "Empieza un mensaje con ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ulw"
+    },
+    " y Complex planifica el trabajo, lo hace y lo comprueba hasta terminarlo. Por ejemplo:",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "ulw add dark mode to settings"
+    }
   ],
   "216ab7514aea1d61": "Empezar sin agente",
   "501ce2d99da8bfd1": "Configura un agente para empezar.",

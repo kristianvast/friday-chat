@@ -5921,6 +5921,7 @@
   "b923ddc935ea2555": "Einrichtung konnte nicht abgeschlossen werden",
   "152184c4aefef5d1": "Deine Einstellungen konnten nicht gespeichert werden. Versuche es erneut.",
   "23ec0110d2170502": "Willkommen",
+  "bb163275927201f4": "Große Aufgaben",
   "fd8f75f97a5c0e6d": "Wird importiert…",
   "cd609620fafff02b": "{count, plural, one {{count} Projekt importieren und starten} other {{count} Projekte importieren und starten}}",
   "99decfb4ea686b61": "Threads importieren und starten",
@@ -5951,6 +5952,21 @@
       }
     },
     " wird eingerichtet."
+  ],
+  "586acdc248def748": [
+    "Beginne eine Nachricht mit ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ulw"
+    },
+    " und Complex plant die Arbeit, erledigt sie und prüft sie, bis sie fertig ist. Zum Beispiel:",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "ulw add dark mode to settings"
+    }
   ],
   "216ab7514aea1d61": "Ohne Agenten starten",
   "501ce2d99da8bfd1": "Richte einen Agenten ein, um zu starten.",

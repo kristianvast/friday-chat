@@ -5920,6 +5920,7 @@
   "b923ddc935ea2555": "Impossible de terminer la configuration",
   "152184c4aefef5d1": "Impossible d’enregistrer vos paramètres. Réessayez.",
   "23ec0110d2170502": "Bienvenue",
+  "bb163275927201f4": "Gros travaux",
   "fd8f75f97a5c0e6d": "Import…",
   "cd609620fafff02b": "{count, plural, one {Importer {count} projet et commencer} other {Importer {count} projets et commencer}}",
   "99decfb4ea686b61": "Importer les fils et commencer",
@@ -5952,6 +5953,21 @@
       }
     },
     "."
+  ],
+  "586acdc248def748": [
+    "Commencez un message par ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ulw"
+    },
+    " et Complex planifie le travail, le réalise et le vérifie jusqu’à ce qu’il soit terminé. Par exemple :",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "ulw add dark mode to settings"
+    }
   ],
   "216ab7514aea1d61": "Commencer sans agent",
   "501ce2d99da8bfd1": "Configurez un agent pour commencer.",

@@ -5919,6 +5919,7 @@
   "b923ddc935ea2555": "Não foi possível concluir a configuração",
   "152184c4aefef5d1": "Não foi possível salvar suas configurações. Tente novamente.",
   "23ec0110d2170502": "Boas-vindas",
+  "bb163275927201f4": "Trabalhos grandes",
   "fd8f75f97a5c0e6d": "Importando…",
   "cd609620fafff02b": "{count, plural, one {Importar {count} projeto e começar} other {Importar {count} projetos e começar}}",
   "99decfb4ea686b61": "Importar threads e começar",
@@ -5951,6 +5952,21 @@
       }
     },
     "."
+  ],
+  "586acdc248def748": [
+    "Comece uma mensagem com ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ulw"
+    },
+    " e o Complex planeja o trabalho, faz e verifica até terminar. Por exemplo:",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "ulw add dark mode to settings"
+    }
   ],
   "216ab7514aea1d61": "Começar sem agente",
   "501ce2d99da8bfd1": "Configure um agente para começar.",

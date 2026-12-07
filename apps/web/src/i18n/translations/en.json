@@ -5921,6 +5921,7 @@
   "b923ddc935ea2555": "Could not finish setup",
   "152184c4aefef5d1": "Your settings could not be saved. Try again.",
   "23ec0110d2170502": "Welcome",
+  "bb163275927201f4": "Big jobs",
   "fd8f75f97a5c0e6d": "Importing…",
   "cd609620fafff02b": "{count, plural, one {Import {count} project and start} other {Import {count} projects and start}}",
   "99decfb4ea686b61": "Import threads and start",
@@ -5953,6 +5954,21 @@
       }
     },
     "."
+  ],
+  "586acdc248def748": [
+    "Start a message with ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ulw"
+    },
+    " and Complex plans the work, does it and checks it until it is done. For example:",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "ulw add dark mode to settings"
+    }
   ],
   "216ab7514aea1d61": "Start without an agent",
   "501ce2d99da8bfd1": "Set up one agent to start.",
