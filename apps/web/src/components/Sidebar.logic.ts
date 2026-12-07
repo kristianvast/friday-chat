@@ -1009,7 +1009,10 @@ export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): Si
     return "working";
   }
   if (thread.runtime?.status === "idle") {
-    return "waiting";
+    // The agent resumes by itself when work it waits on ends, so it is still working.
+    return backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])
+      ? "working"
+      : "waiting";
   }
   if (thread.remoteWorking) return "working";
   if (thread.runtime?.status === "failed") {
@@ -1302,17 +1305,18 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
+  const working = {
+    label: msg("Working"),
+    colorClass: "text-sky-600 dark:text-sky-300/80",
+    dotClass: "bg-sky-500 dark:bg-sky-300/80",
+    pulse: true,
+  };
   if (
     thread.remoteWorking ||
     (thread.runtime?.status === "running" && thread.blockedOnThreadWait !== true) ||
     thread.runtime?.status === "waiting"
   ) {
-    return {
-      label: msg("Working"),
-      colorClass: "text-sky-600 dark:text-sky-300/80",
-      dotClass: "bg-sky-500 dark:bg-sky-300/80",
-      pulse: true,
-    };
+    return working;
   }
 
   if (
@@ -1346,7 +1350,7 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
-  if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])) return waiting;
+  if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])) return working;
 
   const hasPlanReadyPrompt =
     !thread.hasPendingUserInput &&

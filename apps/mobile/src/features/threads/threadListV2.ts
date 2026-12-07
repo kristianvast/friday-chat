@@ -22,6 +22,7 @@ import {
   threadSearchMatchKey,
   threadSearchSubject,
 } from "@t3tools/client-runtime/state/thread-search";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@t3tools/shared/paletteSearch";
 import {
   createInboxReturnTracker,
@@ -334,7 +335,10 @@ export function resolveThreadListV2Status(
     return "working";
   }
   if (thread.runtime?.status === "idle") {
-    return "waiting";
+    // The agent resumes by itself when work it waits on ends, so it is still working.
+    return backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])
+      ? "working"
+      : "waiting";
   }
   if (thread.remoteWorking) return "working";
   if (thread.runtime?.status === "failed") {
