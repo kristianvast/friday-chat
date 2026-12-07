@@ -11,6 +11,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import type * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
@@ -39,6 +40,7 @@ import {
 
 import { now, omoTasks, ref, type TaskRows } from "./turn.ts";
 import { activeTurn } from "./activeTurn.ts";
+import { parseOmoCompactCommand } from "./commands.ts";
 import { dialogRouter, isAsyncQuestion, isResolvedDialog } from "./dialogs.ts";
 import { pendingWork, samePendingWork, wakeNotification } from "./background.ts";
 import { history, invalid } from "./history.ts";
@@ -56,6 +58,7 @@ const CANCELLED_UI_METHODS: ReadonlySet<unknown> = new Set([
   "editor",
   "question",
 ]);
+const COMPACT_TIMEOUT_MS = 15 * 60_000;
 const decodeOmoSettings = Schema.decodeSync(OmoSettings);
 export const defaultOmoSettings = (): OmoSettings => ({
   ...decodeOmoSettings({}),
@@ -165,6 +168,7 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
           lastError: null,
         };
         let current: ReturnType<typeof activeTurn> | undefined, recent: typeof current;
+        let compactFiber: Fiber.Fiber<void, never> | undefined;
         let boundThread: OrchestrationV2ProviderThread | undefined;
         let contextWindow: number | undefined;
         let waitingWork: OrchestrationV2PendingBackgroundTask[] = [];
@@ -262,6 +266,10 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
               preset,
               ...(input.initialNativeThreadId ? { sessionFile: input.initialNativeThreadId } : {}),
               onExit() {
+                if (compactFiber) {
+                  runFork(Fiber.interrupt(compactFiber));
+                  compactFiber = undefined;
+                }
                 current?.finish(true);
                 current = undefined;
                 dialogs.close();
@@ -451,6 +459,11 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
             selection.model === (current?.input.modelSelection.model ?? input.modelSelection.model)
               ? contextWindow
               : undefined,
+          compactThread: (turnInput) =>
+            runtime.startTurn({
+              ...turnInput,
+              message: { ...turnInput.message, text: "/compact" },
+            }),
           startTurn: Effect.fn("OmoAdapter.startTurn")(function* (turnInput) {
             if (current) return yield* invalid("An OmO turn is already running");
             const continuation =
@@ -479,13 +492,21 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
               completedAt: null,
             };
             const active = activeTurn(turnInput, turn, publish, dialogs, taskRows);
-            const payload = continuation
-              ? undefined
-              : yield* promptPayload(turnInput.message.text, turnInput.message.attachments).pipe(
-                  Effect.mapError(() => invalid("Could not read the attachments")),
-                );
+            const compactCommand =
+              continuation || turnInput.message.attachments.length > 0
+                ? null
+                : parseOmoCompactCommand(turnInput.message.text);
+            const payload =
+              continuation || compactCommand !== null
+                ? undefined
+                : yield* promptPayload(turnInput.message.text, turnInput.message.attachments).pipe(
+                    Effect.mapError(() => invalid("Could not read the attachments")),
+                  );
             const held = wake;
             if (held) {
+              if (compactCommand !== null) {
+                return yield* invalid("Wait for the active OmO turn to finish before compacting.");
+              }
               publish({
                 type: "provider_turn.updated",
                 driver: OMO_PROVIDER,
@@ -535,13 +556,76 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
             }
             const rawContextWindow = record(state.model).contextWindow;
             contextWindow = typeof rawContextWindow === "number" ? rawContextWindow : undefined;
-            active.state(state);
+            active.state(state, compactCommand === null);
             publish({
               type: "provider_turn.updated",
               driver: OMO_PROVIDER,
               threadId: turnInput.threadId,
               providerTurn: turn,
             });
+            if (compactCommand !== null) {
+              const command =
+                compactCommand.customInstructions === undefined
+                  ? { type: "compact" }
+                  : { type: "compact", customInstructions: compactCommand.customInstructions };
+              const fiber = runFork(
+                Effect.tryPromise({
+                  try: (signal) => rpc.request(command, signal, COMPACT_TIMEOUT_MS),
+                  catch: (error) =>
+                    invalid(
+                      error instanceof Error && error.message.length > 0
+                        ? error.message
+                        : "OmO context compaction failed.",
+                    ),
+                }).pipe(
+                  Effect.flatMap((data) =>
+                    Effect.gen(function* () {
+                      if (current !== active) return;
+                      active.completeCompaction(data);
+                      const entries = yield* Effect.tryPromise({
+                        try: (signal) => rpc.request({ type: "get_entries", tail: 1 }, signal),
+                        catch: () => invalid("Could not read OmO entries"),
+                      }).pipe(Effect.orElseSucceed(() => undefined));
+                      const leaf = string(record(entries).leafId);
+                      if (current === active && leaf) active.checkpoint(leaf);
+                      if (current === active) {
+                        active.finish();
+                        recent = active;
+                        current = undefined;
+                      }
+                    }),
+                  ),
+                  Effect.catch((error) =>
+                    Effect.sync(() => {
+                      if (current !== active) return;
+                      const aborted = active.wasAborted();
+                      const message = error.detail || "OmO context compaction failed.";
+                      active.failCompaction(message, aborted);
+                      if (aborted) active.finish(false, false);
+                      else active.finish(false, true, message);
+                      recent = active;
+                      current = undefined;
+                    }),
+                  ),
+                  Effect.onInterrupt(() =>
+                    Effect.sync(() => {
+                      if (current !== active) return;
+                      active.failCompaction("OmO context compaction stopped.", true);
+                      active.finish(false, false);
+                      recent = active;
+                      current = undefined;
+                    }),
+                  ),
+                  Effect.ensuring(
+                    Effect.sync(() => {
+                      if (compactFiber === fiber) compactFiber = undefined;
+                    }),
+                  ),
+                ),
+              );
+              compactFiber = fiber;
+              return;
+            }
             yield* invoke(
               (signal) => rpc.request({ type: "prompt", ...payload }, signal),
               "OmO did not accept the prompt",
@@ -580,6 +664,10 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
           interruptTurn: Effect.fn("OmoAdapter.interruptTurn")(function* ({ providerTurnId }) {
             if (!current || current.turn.id !== providerTurnId) return;
             current.interrupt();
+            if (compactFiber) {
+              runFork(Fiber.interrupt(compactFiber));
+              compactFiber = undefined;
+            }
             yield* invoke(
               (s) => rpc.request({ type: "clear_queue" }, s),
               "Could not clear OmO queue",

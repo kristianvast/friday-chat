@@ -1,6 +1,7 @@
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import { useGT } from "gt-react";
 import { Minimize2Icon } from "lucide-react";
+import { useState } from "react";
 
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { Button } from "../ui/button";
@@ -18,6 +19,7 @@ export function ContextWindowMeter(props: {
   compactDisabled: boolean;
 }) {
   const gt = useGT();
+  const [open, setOpen] = useState(false);
   const { usage } = props;
   const used =
     usage.maxTokens != null && usage.usedPercentage !== null
@@ -30,7 +32,7 @@ export function ContextWindowMeter(props: {
   const usedTokens = formatContextWindowTokens(usage.usedTokens);
 
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         openOnHover
         delay={150}
@@ -86,7 +88,10 @@ export function ContextWindowMeter(props: {
               variant="outline"
               className="w-full justify-center"
               disabled={props.compactDisabled}
-              onClick={props.onCompact}
+              onClick={() => {
+                setOpen(false);
+                props.onCompact();
+              }}
             >
               <Minimize2Icon aria-hidden="true" />
               {gt("Compact context")}

@@ -1,6 +1,10 @@
 import type { ServerProviderModel } from "@t3tools/contracts";
 import { connectOmo, record, string } from "./rpc.ts";
-import { parseOmoDiscoveredCommands, type OmoDiscoveredCommands } from "./commands.ts";
+import {
+  parseOmoDiscoveredCommands,
+  withOmoBuiltinSlashCommands,
+  type OmoDiscoveredCommands,
+} from "./commands.ts";
 import { omoModelCapabilities } from "./modelCapabilities.ts";
 
 // selectModel sends no set_model for a slug without "/", so this runs on OmO's own default.
@@ -55,10 +59,12 @@ export async function discoverOmo(input: {
     const running = record(stateRecord.model);
     const resolvesTo =
       string(running.provider) && string(running.id) ? `${running.provider}/${running.id}` : null;
+    const discovered = parseOmoDiscoveredCommands(commands);
     return {
       models: [resolvesTo ? { ...OMO_DEFAULT_MODEL, resolvesTo } : OMO_DEFAULT_MODEL, ...models],
       subProviders,
-      ...parseOmoDiscoveredCommands(commands),
+      slashCommands: withOmoBuiltinSlashCommands(discovered.slashCommands),
+      skills: discovered.skills,
     };
   } finally {
     rpc.close();
@@ -81,7 +87,11 @@ export async function discoverOmoCommandsForCwd(input: {
   try {
     const commands = await rpc.request({ type: "get_commands" }, input.signal);
     if (!Array.isArray(record(commands).commands)) throw new Error("Invalid OmO commands");
-    return parseOmoDiscoveredCommands(commands);
+    const discovered = parseOmoDiscoveredCommands(commands);
+    return {
+      slashCommands: withOmoBuiltinSlashCommands(discovered.slashCommands),
+      skills: discovered.skills,
+    };
   } finally {
     rpc.close();
   }

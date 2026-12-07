@@ -4,6 +4,7 @@ import { subProviderDisplayName } from "@t3tools/shared/fridayModelLanes";
 import * as DateTime from "effect/DateTime";
 import { OMO_PROVIDER as driver } from "./capabilities.ts";
 import { wakeNotification } from "./background.ts";
+import { turnCompaction } from "./compaction.ts";
 import type { DialogRouter } from "./dialogs.ts";
 import { record, string } from "./rpc.ts";
 import {
@@ -69,7 +70,8 @@ export function activeTurn(
 ) {
   const ctx = turnContext(input, initial, publish, taskRows),
     stream = turnStream(ctx),
-    activity = nativeActivity(ctx);
+    activity = nativeActivity(ctx),
+    compaction = turnCompaction(ctx);
   let turn = initial,
     stop: unknown,
     interrupted = false,
@@ -115,11 +117,20 @@ export function activeTurn(
     interrupt() {
       interrupted = true;
     },
-    state(data: unknown) {
+    wasAborted() {
+      return interrupted || compaction.wasAborted();
+    },
+    completeCompaction(data: unknown) {
+      compaction.complete(data);
+    },
+    failCompaction(message: string, aborted = false) {
+      compaction.fail(message, aborted);
+    },
+    state(data: unknown, publishUsage = true) {
       const s = record(data),
         u = record(s.contextUsage);
       max = tokens(u.contextWindow) ?? tokens(record(s.model).contextWindow);
-      usage({}, u.tokens);
+      if (publishUsage) usage({}, u.tokens);
     },
     handle(e: Record<string, unknown>) {
       stream.handle(e);
@@ -153,6 +164,7 @@ export function activeTurn(
           message: fallback,
         });
       }
+      compaction.handle(e);
       if (e.type === "entry_appended") {
         const id = string(record(e.entry).id);
         if (id) checkpoint(id);
@@ -166,7 +178,7 @@ export function activeTurn(
       }
     },
     checkpoint,
-    finish(broken = false, failed = false) {
+    finish(broken = false, failed = false, failureMessage?: string) {
       stream.end({});
       dialogs.closeTurn();
       const base = {
@@ -184,13 +196,15 @@ export function activeTurn(
           failureItemOrdinal: ctx.base("failure").ordinal,
           failure: {
             class: broken ? "transport_error" : "provider_error",
-            message: broken ? "OmO RPC process exited." : "OmO could not complete the response.",
+            message: broken
+              ? "OmO RPC process exited."
+              : (failureMessage ?? "OmO could not complete the response."),
             code: null,
             retryable: null,
           },
         });
       else {
-        const completed = !interrupted && stop !== "aborted";
+        const completed = !interrupted && !compaction.wasAborted() && stop !== "aborted";
         if (completed) ctx.markAnswer();
         publish({ ...base, status: completed ? "completed" : "interrupted", failure: null });
       }

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
-import { parseOmoDiscoveredCommands } from "./commands.ts";
+import {
+  parseOmoCompactCommand,
+  parseOmoDiscoveredCommands,
+  withOmoBuiltinSlashCommands,
+} from "./commands.ts";
 import { OMO_CAPABILITIES } from "./capabilities.ts";
 import { presets, runtimeModes } from "./launch.ts";
 
@@ -53,5 +57,22 @@ describe("provider-omo rich RPC parity", () => {
       { name: "bun", scope: "user" },
       { name: "frontend", scope: "project" },
     ]);
+  });
+
+  it("advertises builtin /compact even when OmO get_commands omits it", () => {
+    const withBuiltin = withOmoBuiltinSlashCommands([{ name: "ulw" }]);
+    expect(withBuiltin.map((c) => c.name)).toEqual(["compact", "ulw"]);
+
+    const deduped = withOmoBuiltinSlashCommands([{ name: "ulw" }, { name: "compact" }]);
+    expect(deduped.map((c) => c.name)).toEqual(["compact", "ulw"]);
+  });
+
+  it("parses bare /compact and /compact with custom instructions only", () => {
+    expect(parseOmoCompactCommand("/compact")).toEqual({});
+    expect(parseOmoCompactCommand("  /compact   keep notes  ")).toEqual({
+      customInstructions: "keep notes",
+    });
+    expect(parseOmoCompactCommand("/compactify")).toBeNull();
+    expect(parseOmoCompactCommand("please /compact")).toBeNull();
   });
 });

@@ -302,3 +302,70 @@ describe("omo questions", () => {
     expect(dialogs.hasOpenQuestions()).toBe(false);
   });
 });
+
+describe("omo compaction", () => {
+  it("emits running and completed compaction items with token counts", () => {
+    const published: Adapter.ProviderAdapterV2Event[] = [];
+    const active = activeTurn(input, turn, (e) => published.push(e), noDialogs, new Map());
+    active.handle({ type: "compaction_start", reason: "manual" });
+    active.handle({
+      type: "compaction_end",
+      reason: "manual",
+      aborted: false,
+      result: {
+        summary: "Condensed history",
+        tokensBefore: 120_000,
+        estimatedTokensAfter: 18_000,
+      },
+    });
+    active.finish();
+    const items = published.flatMap((e) =>
+      e.type === "turn_item.updated" && e.turnItem.type === "compaction" ? [e.turnItem] : [],
+    );
+    expect(items.map((item) => [item.status, item.beforeTokenCount, item.afterTokenCount])).toEqual(
+      [
+        ["running", undefined, undefined],
+        ["completed", 120_000, 18_000],
+      ],
+    );
+    expect(items[1]?.summary).toBe("Condensed history");
+  });
+
+  it("emits failed compaction item and propagates failure message", () => {
+    const published: Adapter.ProviderAdapterV2Event[] = [];
+    const active = activeTurn(input, turn, (e) => published.push(e), noDialogs, new Map());
+    active.handle({ type: "compaction_start", reason: "manual" });
+    active.handle({
+      type: "compaction_end",
+      reason: "manual",
+      aborted: false,
+      result: null,
+      errorMessage: "Nothing to compact (session too small)",
+    });
+    active.finish(false, true, "Nothing to compact (session too small)");
+    const compaction = published.findLast(
+      (e) => e.type === "turn_item.updated" && e.turnItem.type === "compaction",
+    );
+    expect(compaction?.type === "turn_item.updated" && compaction.turnItem.status).toBe("failed");
+    const terminal = published.findLast((e) => e.type === "turn.terminal");
+    expect(terminal?.type === "turn.terminal" && terminal.failure?.message).toBe(
+      "Nothing to compact (session too small)",
+    );
+  });
+
+  it("marks aborted compaction cancelled and finishes turn interrupted", () => {
+    const published: Adapter.ProviderAdapterV2Event[] = [];
+    const active = activeTurn(input, turn, (e) => published.push(e), noDialogs, new Map());
+    active.handle({ type: "compaction_start", reason: "manual" });
+    active.handle({ type: "compaction_end", reason: "manual", aborted: true, result: null });
+    active.finish();
+    const compaction = published.findLast(
+      (e) => e.type === "turn_item.updated" && e.turnItem.type === "compaction",
+    );
+    expect(compaction?.type === "turn_item.updated" && compaction.turnItem.status).toBe(
+      "cancelled",
+    );
+    const terminal = published.findLast((e) => e.type === "turn.terminal");
+    expect(terminal?.type === "turn.terminal" && terminal.status).toBe("interrupted");
+  });
+});
