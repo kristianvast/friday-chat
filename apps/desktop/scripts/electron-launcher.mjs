@@ -13,7 +13,7 @@ const repoRoot = NodePath.resolve(desktopDir, "..", "..");
 const devBundleIdSuffix = NodePath.basename(repoRoot)
   .toLowerCase()
   .replaceAll(/[^a-z0-9]+/g, "");
-const APP_DISPLAY_NAME = isDevelopment ? "Friday Agents Chat (Dev)" : "Friday Agents Chat";
+const APP_DISPLAY_NAME = isDevelopment ? "Friday Chat (Dev)" : "Friday Chat";
 const APP_BUNDLE_ID = isDevelopment
   ? `com.kristianvastveit.friday.desktop.dev.${devBundleIdSuffix || "local"}`
   : "com.kristianvastveit.friday.complex";

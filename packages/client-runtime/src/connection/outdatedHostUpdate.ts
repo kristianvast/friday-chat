@@ -116,7 +116,7 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
       return yield* new OutdatedHostUpdateError({
         environmentId,
         ...translatableMessage(
-          msg("Update Friday Agents Chat on {host} manually; it cannot update itself.", {
+          msg("Update Friday Chat on {host} manually; it cannot update itself.", {
             host: descriptor.label,
           }),
         ),
@@ -241,7 +241,7 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
       return yield* new OutdatedHostUpdateError({
         environmentId,
         ...translatableMessage(
-          msg("{host} did not come back on a compatible Friday Agents Chat version.", {
+          msg("{host} did not come back on a compatible Friday Chat version.", {
             host: descriptor.label,
           }),
         ),

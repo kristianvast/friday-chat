@@ -1,13 +1,21 @@
 import { type ServerProvider } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Stream from "effect/Stream";
+import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { ProviderHost } from "@t3tools/provider-core/server/ProviderHost";
+import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import type { ProviderDriver } from "@t3tools/provider-core/server/driver";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
+import { enrichProviderSnapshotWithVersionAdvisory } from "@t3tools/provider-core/server/maintenanceResolver";
 import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
+import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
+import {
+  haveProviderSnapshotSettingsChanged,
+  makeProviderSnapshotSettingsSource,
+  type ProviderSnapshotSettings,
+} from "@t3tools/provider-core/server/snapshotSettings";
 import {
   parseCliVersionResult,
   parseGenericCliVersion,
@@ -18,15 +26,11 @@ import type * as Path from "effect/Path";
 import type * as FileSystem from "effect/FileSystem";
 import type { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
-import {
-  hasOmoEngineSyncScript,
-  OMO_REPO_ROOT,
-  omoEngineSyncCommand,
-  withOmoAgentDirectory,
-} from "../binary.ts";
+import { withOmoAgentDirectory } from "../binary.ts";
 import { CASUAL_AGENT_FOLDER, ensureAgentFolders, ensureComplexRules } from "../agentFolders.ts";
 import { discoverOmo, discoverOmoCommandsForCwd } from "./status.ts";
 import { runtimeModes } from "./launch.ts";
+import { maybeAutoUpdateOmo, resolveOmoMaintenanceCapabilities } from "./maintenance.ts";
 import { makeTextGeneration } from "./textGeneration.ts";
 import { omoUsageReader } from "./usage.ts";
 import { OmoSettings } from "../settings.ts";
@@ -38,6 +42,8 @@ export type OmoDriverEnv =
   | ChildProcessSpawner.ChildProcessSpawner
   | FileSystem.FileSystem
   | Path.Path
+  | HttpClient.HttpClient
+  | ProviderLatestVersions.ProviderLatestVersions
   | McpProviderSessions;
 
 export const OmoDriver: ProviderDriver<OmoSettings, OmoDriverEnv, Path.Path> = {
@@ -49,6 +55,8 @@ export const OmoDriver: ProviderDriver<OmoSettings, OmoDriverEnv, Path.Path> = {
   create: Effect.fn("OmoDriver.create")(function* (input) {
     const host = yield* ProviderHost;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const httpClient = yield* HttpClient.HttpClient;
+    const latestVersions = yield* ProviderLatestVersions.ProviderLatestVersions;
     const { instanceId, enabled, config, accentColor, displayName } = input;
     const env = withOmoAgentDirectory(
       yield* mergeProviderInstanceEnvironment(input.environment, process.env),
@@ -141,25 +149,52 @@ export const OmoDriver: ProviderDriver<OmoSettings, OmoDriverEnv, Path.Path> = {
         models: providerModelsFromSettings(models.success.models, config.customModels, null),
       };
     });
-    const maintenance = {
-      provider: OMO_PROVIDER,
-      packageName: null,
-      update: hasOmoEngineSyncScript(OMO_REPO_ROOT)
-        ? {
-            ...omoEngineSyncCommand(OMO_REPO_ROOT, true),
-            command: "bun scripts/sync-engine.ts --update-upstream",
-            env,
-          }
-        : null,
-    };
-    const snapshot = yield* makeManagedServerProvider({
-      resolveMaintenance: () => Effect.succeed(maintenance),
-      getSettings: Effect.succeed(config),
-      streamSettings: Stream.empty,
-      haveSettingsChanged: () => false,
+    const resolveMaintenance = () =>
+      Effect.sync(() =>
+        resolveOmoMaintenanceCapabilities({
+          cwd: host.paths.cwd,
+          env,
+          spawner,
+          httpClient,
+        }),
+      );
+    const snapshotSettings = yield* makeProviderSnapshotSettingsSource(config);
+    let managedSnapshot: ManagedServerProvider | undefined;
+    const snapshot = yield* makeManagedServerProvider<ProviderSnapshotSettings<OmoSettings>>({
+      resolveMaintenance,
+      getSettings: snapshotSettings.getSettings,
+      streamSettings: snapshotSettings.streamSettings,
+      haveSettingsChanged: haveProviderSnapshotSettingsChanged,
       initialSnapshot: () => timestamp.pipe(Effect.map(initial)),
       checkProvider: check,
+      enrichSnapshot: ({ settings, snapshot: currentSnapshot, publishSnapshot }) =>
+        resolveMaintenance().pipe(
+          Effect.flatMap((maintenanceCapabilities) =>
+            enrichProviderSnapshotWithVersionAdvisory(currentSnapshot, maintenanceCapabilities, {
+              enableProviderUpdateChecks: settings.enableProviderUpdateChecks,
+            }).pipe(
+              Effect.tap((enriched) => publishSnapshot(enriched)),
+              Effect.tap((enriched) =>
+                settings.enableProviderUpdateChecks !== false
+                  ? maybeAutoUpdateOmo({
+                      snapshot: enriched,
+                      capabilities: maintenanceCapabilities,
+                      cwd: host.paths.cwd,
+                      spawner,
+                      onUpdated: managedSnapshot
+                        ? managedSnapshot.refresh.pipe(Effect.asVoid)
+                        : Effect.void,
+                    }).pipe(Effect.forkDetach)
+                  : Effect.void,
+              ),
+              Effect.asVoid,
+            ),
+          ),
+          Effect.provideService(HttpClient.HttpClient, httpClient),
+          Effect.provideService(ProviderLatestVersions.ProviderLatestVersions, latestVersions),
+        ),
     }).pipe(Effect.mapError(fail));
+    managedSnapshot = snapshot;
     return {
       driverKind: OMO_PROVIDER,
       enabled,

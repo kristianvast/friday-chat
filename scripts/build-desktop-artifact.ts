@@ -2741,7 +2741,7 @@ export function resolvePackageManagerUserAgent(packageManager: string): string {
 }
 
 export function resolveDesktopProductName(_version: string): string {
-  return desktopPackageJson.productName ?? "Friday Agents Chat";
+  return desktopPackageJson.productName ?? "Friday Chat";
 }
 
 export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
@@ -2820,23 +2820,23 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         // macOS 26 offers Messages/Mail codes in every text field unless opted out.
         NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac: true,
         NSLocalNetworkUsageDescription:
-          "Friday Agents Chat connects to devices on your local network for remote environments and commands run by terminals and coding agents.",
+          "Friday Chat connects to devices on your local network for remote environments and commands run by terminals and coding agents.",
         NSCalendarsUsageDescription:
-          "Commands you run in Friday Agents Chat may need access to your calendars.",
+          "Commands you run in Friday Chat may need access to your calendars.",
         NSCalendarsFullAccessUsageDescription:
-          "Commands you run in Friday Agents Chat may need to read and write your calendar events.",
+          "Commands you run in Friday Chat may need to read and write your calendar events.",
         NSCalendarsWriteOnlyAccessUsageDescription:
-          "Commands you run in Friday Agents Chat may need to add events to your calendars.",
+          "Commands you run in Friday Chat may need to add events to your calendars.",
         NSScreenCaptureUsageDescription:
-          "Friday Agents Chat captures the active window when you use the window capture shortcut.",
+          "Friday Chat captures the active window when you use the window capture shortcut.",
         NSCameraUsageDescription:
-          "Friday Agents Chat lets commands run by terminals and coding agents use the camera.",
+          "Friday Chat lets commands run by terminals and coding agents use the camera.",
         NSMicrophoneUsageDescription:
-          "Friday Agents Chat lets commands run by terminals and coding agents use the microphone.",
+          "Friday Chat lets commands run by terminals and coding agents use the microphone.",
         NSAppleEventsUsageDescription:
-          "Friday Agents Chat lets commands run by terminals and coding agents control other apps.",
+          "Friday Chat lets commands run by terminals and coding agents control other apps.",
         NSSpeechRecognitionUsageDescription:
-          "Friday Agents Chat transcribes your dictation on this Mac when you choose Apple Speech.",
+          "Friday Chat transcribes your dictation on this Mac when you choose Apple Speech.",
         // macOS lists an app under Default web browser only when it opens web
         // pages as documents as well as http and https links (see protocols).
         CFBundleDocumentTypes: [

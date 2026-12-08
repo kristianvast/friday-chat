@@ -183,7 +183,7 @@ export function SettingsModelsRouteScreen() {
           <EmptyState
             variant="plain"
             title={gt("No connected environment")}
-            detail={gt("Connect to a Friday Agents Chat server to manage models and providers.")}
+            detail={gt("Connect to a Friday Chat server to manage models and providers.")}
           />
         ) : loading && !routing ? (
           <View className="items-center py-12">

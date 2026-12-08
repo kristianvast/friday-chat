@@ -21,10 +21,10 @@ describe("DesktopUpdates", () => {
         processArch: "arm64",
         appVersion: "1.0.0",
         appPath:
-          "/Applications/Friday.app/Contents/Helpers/Friday Agents Chat.app/Contents/Resources/app.asar",
+          "/Applications/Friday.app/Contents/Helpers/Friday Chat.app/Contents/Resources/app.asar",
         isPackaged: true,
         resourcesPath:
-          "/Applications/Friday.app/Contents/Helpers/Friday Agents Chat.app/Contents/Resources",
+          "/Applications/Friday.app/Contents/Helpers/Friday Chat.app/Contents/Resources",
         runningUnderArm64Translation: false,
       }).pipe(
         Layer.provide(

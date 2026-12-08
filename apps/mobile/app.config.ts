@@ -81,7 +81,7 @@ const widgetsPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
       {
         name: "SubscriptionUsage",
         displayName: "Subscription usage",
-        description: "Subscription quotas from your connected Friday Agents Chat environments.",
+        description: "Subscription quotas from your connected Friday Chat environments.",
         ios: {
           configuration: {
             title: "Subscription usage",
@@ -214,7 +214,7 @@ const config: ExpoConfig = {
         NSAllowsArbitraryLoads: true,
       },
       NSLocalNetworkUsageDescription:
-        "Allow Friday to connect to Friday Agents Chat on your local network or tailnet.",
+        "Allow Friday to connect to Friday Chat on your local network or tailnet.",
       // Built with the iOS 27 SDK, only view controllers can hide or style the status bar.
       UIViewControllerBasedStatusBarAppearance: true,
       NSPhotoLibraryAddUsageDescription: "Allow Friday to save images to your photo library.",

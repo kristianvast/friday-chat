@@ -102,6 +102,51 @@ function executable(path: string): number | undefined {
   }
 }
 
+export function isProvisionedOmoBinary(candidate: string, homeDir = NodeOS.homedir()): boolean {
+  const runtimeRoot = NodePath.resolve(homeDir, ".omo", "binary-runtime");
+  const resolved = NodePath.resolve(candidate);
+  return resolved === runtimeRoot || resolved.startsWith(`${runtimeRoot}${NodePath.sep}`);
+}
+
+function installedReceiptBinary(homeDir: string): string | undefined {
+  try {
+    const raw: unknown = JSON.parse(
+      NodeFS.readFileSync(NodePath.join(homeDir, ".omo", "install.json"), "utf8"),
+    );
+    const binPath =
+      typeof raw === "object" && raw !== null && "binPath" in raw && typeof raw.binPath === "string"
+        ? raw.binPath.trim()
+        : "";
+    if (!binPath || isProvisionedOmoBinary(binPath, homeDir)) return undefined;
+    return executable(binPath) !== undefined ? binPath : undefined;
+  } catch (error) {
+    if (error instanceof SyntaxError || (error instanceof Error && "code" in error)) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+/**
+ * `omo update` refuses to run from the provisioned copy under `~/.omo/binary-runtime/`
+ * (`provisioned_copy`). Always target the installed launcher instead.
+ */
+export function resolveOmoUpdateBinary({
+  homeDir = NodeOS.homedir(),
+  env = process.env,
+}: {
+  readonly homeDir?: string;
+  readonly env?: NodeJS.ProcessEnv;
+} = {}): string {
+  const override = env["FRIDAY_OMO_BIN"]?.trim();
+  if (override && !isProvisionedOmoBinary(override, homeDir)) return override;
+  const fromReceipt = installedReceiptBinary(homeDir);
+  if (fromReceipt) return fromReceipt;
+  const local = NodePath.join(homeDir, ".local", "bin", "omo");
+  if (executable(local) !== undefined) return local;
+  return "omo";
+}
+
 export function resolveOmoBinary({
   repoRoot = OMO_REPO_ROOT,
   homeDir = NodeOS.homedir(),

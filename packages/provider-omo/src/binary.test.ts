@@ -4,7 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
 
-import { resolveOmoBinary } from "./binary.ts";
+import { isProvisionedOmoBinary, resolveOmoBinary, resolveOmoUpdateBinary } from "./binary.ts";
 
 it("prefers the explicit engine, then the bundled build, then the newest provisioned runtime, then ~/.local/bin", async () => {
   const homeDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "omo-binary-test-"));
@@ -36,6 +36,35 @@ it("prefers the explicit engine, then the bundled build, then the newest provisi
     expect(resolveOmoBinary({ homeDir, repoRoot, env: { FRIDAY_OMO_BIN: " custom-omo " } })).toBe(
       "custom-omo",
     );
+  } finally {
+    await NodeFSP.rm(homeDir, { recursive: true, force: true });
+  }
+});
+
+it("resolveOmoUpdateBinary skips provisioned binary-runtime copies and prefers install.json binPath or ~/.local/bin/omo", async () => {
+  const homeDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "omo-update-bin-test-"));
+  try {
+    const provisioned = NodePath.join(homeDir, ".omo/binary-runtime/5.1.101/omo");
+    await NodeFSP.mkdir(NodePath.dirname(provisioned), { recursive: true });
+    await NodeFSP.writeFile(provisioned, "", { mode: 0o700 });
+    expect(isProvisionedOmoBinary(provisioned, homeDir)).toBe(true);
+    expect(resolveOmoUpdateBinary({ homeDir, env: { FRIDAY_OMO_BIN: provisioned } })).toBe("omo");
+
+    const local = NodePath.join(homeDir, ".local/bin/omo");
+    await NodeFSP.mkdir(NodePath.dirname(local), { recursive: true });
+    await NodeFSP.writeFile(local, "", { mode: 0o700 });
+    expect(resolveOmoUpdateBinary({ homeDir, env: {} })).toBe(local);
+    expect(resolveOmoUpdateBinary({ homeDir, env: { FRIDAY_OMO_BIN: provisioned } })).toBe(local);
+
+    const custom = NodePath.join(homeDir, "custom/bin/omo");
+    await NodeFSP.mkdir(NodePath.dirname(custom), { recursive: true });
+    await NodeFSP.writeFile(custom, "", { mode: 0o700 });
+    await NodeFSP.writeFile(
+      NodePath.join(homeDir, ".omo/install.json"),
+      JSON.stringify({ binPath: custom }),
+    );
+    expect(resolveOmoUpdateBinary({ homeDir, env: {} })).toBe(custom);
+    expect(resolveOmoUpdateBinary({ homeDir, env: { FRIDAY_OMO_BIN: local } })).toBe(local);
   } finally {
     await NodeFSP.rm(homeDir, { recursive: true, force: true });
   }

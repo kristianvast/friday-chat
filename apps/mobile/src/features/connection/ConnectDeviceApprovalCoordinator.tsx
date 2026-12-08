@@ -102,13 +102,13 @@ const newDeviceNotices = createApprovalPromptQueue<NewDeviceNotice>((notice, ans
       unseen.length === 1
         ? m(
             msg(
-              "{device} connected through {product}. If this was not you, remove it in Settings → Access in Friday Agents Chat on that computer.",
+              "{device} connected through {product}. If this was not you, remove it in Settings → Access in Friday Chat on that computer.",
               { device: firstDevice, product: "Friday Cloud" },
             ),
           )
         : m(
             msg(
-              "{count, plural, one {{count} device} other {{count} devices}} connected through {product}. If this was not you, remove them in Settings → Access in Friday Agents Chat on that computer.",
+              "{count, plural, one {{count} device} other {{count} devices}} connected through {product}. If this was not you, remove them in Settings → Access in Friday Chat on that computer.",
               { count: unseen.length, product: "Friday Cloud" },
             ),
           ),

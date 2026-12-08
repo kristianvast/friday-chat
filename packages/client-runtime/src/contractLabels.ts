@@ -84,7 +84,7 @@ export function managedUpdatesMessage(
   organization: string,
   resolve: MFunctionType = mFallback,
 ): string {
-  return resolve(msg("{organization} manages Friday Agents Chat updates.", { organization }));
+  return resolve(msg("{organization} manages Friday Chat updates.", { organization }));
 }
 
 /** @public */
@@ -93,12 +93,9 @@ export function managedNightlyDeniedMessage(
   resolve: MFunctionType = mFallback,
 ): string {
   return resolve(
-    msg(
-      "{organization} manages Friday Agents Chat updates. Only stable releases can be installed.",
-      {
-        organization,
-      },
-    ),
+    msg("{organization} manages Friday Chat updates. Only stable releases can be installed.", {
+      organization,
+    }),
   );
 }
 
@@ -245,7 +242,7 @@ const BROWSER_IMPORT_FAILURE_MESSAGES: Record<BrowserImportFailureReason, string
     "No encryption key in your Keychain. Sign in to that browser once, then retry.",
   ),
   needsFullDiskAccess: msg(
-    "Give Friday Agents Chat Full Disk Access in System Settings → Privacy & Security, then retry.",
+    "Give Friday Chat Full Disk Access in System Settings → Privacy & Security, then retry.",
   ),
   browserRunning: msg("Quit the browser first so its cookie database can be read."),
   unsupportedPlatform: msg("Importing from this browser isn't possible on this platform."),

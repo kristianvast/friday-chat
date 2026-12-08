@@ -36,6 +36,6 @@ export function hostFreezeNotice(
               },
             ),
           )
-        : resolve(msg("Friday Agents Chat on {host} was too busy to answer.", { host: hostLabel })),
+        : resolve(msg("Friday Chat on {host} was too busy to answer.", { host: hostLabel })),
   };
 }

@@ -402,7 +402,7 @@ export function createFridayRelayTransport(options: CreateFridayRelayTransportOp
               reject(
                 new Error(
                   reason === FRIDAY_RELAY_MAC_OFFLINE
-                    ? "Your Mac is not reachable through Friday Cloud. Open Friday Agents Chat on the Mac and check that Friday Cloud access is on."
+                    ? "Your Mac is not reachable through Friday Cloud. Open Friday Chat on the Mac and check that Friday Cloud access is on."
                     : "Could not reach your Mac through Friday Cloud. Check that this iPhone and the Mac are signed in to the same Friday account.",
                 ),
               );

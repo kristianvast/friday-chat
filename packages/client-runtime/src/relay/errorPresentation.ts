@@ -163,7 +163,7 @@ export function relayOfflineReasonMessage(
     case "tunnel_released":
       return resolve(
         msg(
-          "Offline for a while, so its Friday Cloud tunnel was removed. Start Friday Agents Chat on that computer and update it to the latest version to reconnect.",
+          "Offline for a while, so its Friday Cloud tunnel was removed. Start Friday Chat on that computer and update it to the latest version to reconnect.",
         ),
       );
     case undefined:

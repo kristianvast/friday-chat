@@ -2056,7 +2056,7 @@ it.effect.each(["exit", "missing"] as const)(
       expect(error.message).toBe(
         failure === "exit"
           ? "Device update device tool failed: The device command failed (exit code 243)."
-          : "Device update device tool failed: Device support needs npm, which is not on the Friday Agents Chat server's PATH. Install npm (it comes with Node.js from nodejs.org), restart Friday Agents Chat, then retry.",
+          : "Device update device tool failed: Device support needs npm, which is not on the Friday Chat server's PATH. Install npm (it comes with Node.js from nodejs.org), restart Friday Chat, then retry.",
       );
     }).pipe(
       Effect.provide(

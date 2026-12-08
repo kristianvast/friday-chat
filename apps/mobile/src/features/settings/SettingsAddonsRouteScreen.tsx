@@ -181,7 +181,7 @@ export function SettingsAddonsRouteScreen() {
           <EmptyState
             variant="plain"
             title={gt("No connected environment")}
-            detail={gt("Connect to a Friday Agents Chat server to manage add-ons.")}
+            detail={gt("Connect to a Friday Chat server to manage add-ons.")}
           />
         ) : (
           <>

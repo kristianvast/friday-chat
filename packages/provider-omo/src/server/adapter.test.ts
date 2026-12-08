@@ -327,3 +327,46 @@ it.live(
       );
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
+
+it.live(
+  "reports expected and actual permission presets with an update hint when OmO omits or mismatches effectivePermissionPreset",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "friday-omo-preset-mismatch-" });
+      const oldOmo = writeFakeCli({
+        directory: dir,
+        name: "omo",
+        source: `
+import { createInterface } from "node:readline";
+for await (const line of createInterface({ input: process.stdin })) {
+  const cmd = JSON.parse(line);
+  if (cmd.type === "get_state") {
+    process.stdout.write(JSON.stringify({ id: cmd.id, type: "response", success: true, data: { sessionFile: "/fake/s.jsonl" } }) + "\\n");
+  }
+}
+`,
+      });
+      const adapter = yield* OmoAdapterV2Driver.create({
+        instanceId: INSTANCE_ID,
+        displayName: undefined,
+        enabled: true,
+        environment: [],
+        config: { ...defaultOmoSettings(), binaryPath: oldOmo },
+      });
+      const failure = yield* adapter
+        .openSession({
+          threadId: PARENT_ID,
+          providerSessionId: ProviderSessionId.make("provider-session-omo-preset"),
+          modelSelection: { instanceId: INSTANCE_ID, model: "default" },
+          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+            runtimeMode: "auto-accept-edits",
+            interactionMode: "default",
+            cwd: dir,
+          }),
+        })
+        .pipe(Effect.flip);
+      assert.include(failure.message, 'expected "accept-edits", got "none"');
+      assert.include(failure.message, "omo update");
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);

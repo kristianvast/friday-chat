@@ -1052,9 +1052,9 @@ export class PullRequestUnavailableError extends Schema.TaggedError<PullRequestU
         return "Change requests cannot be browsed for this project's host yet.";
       case "repository-without-project":
         if (this.host !== undefined) {
-          return `No project in Friday Agents Chat is on ${this.host}. Add any ${this.host} project to read its change requests.`;
+          return `No project in Friday Chat is on ${this.host}. Add any ${this.host} project to read its change requests.`;
         }
-        return `${this.repository ?? "This repository"} is not a project in Friday Agents Chat. Add it as a project to read its change requests.`;
+        return `${this.repository ?? "This repository"} is not a project in Friday Chat. Add it as a project to read its change requests.`;
     }
   }
 }

@@ -403,8 +403,12 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
             ),
           ),
         );
-        if (initialState.effectivePermissionPreset !== preset)
-          return yield* invalid("OmO did not apply the requested permission preset");
+        if (initialState.effectivePermissionPreset !== preset) {
+          const actual = string(initialState.effectivePermissionPreset) ?? "none";
+          return yield* invalid(
+            `OmO did not apply the requested permission preset (expected "${preset}", got "${actual}"). Update OmO (\`omo update\`) or check \`permissionPreset\` in your OmO settings.`,
+          );
+        }
         const nativeId = string(initialState.sessionFile);
         const nativeThreadRef = nativeId ? ref(nativeId) : null;
         const makeThread = (
@@ -587,7 +591,10 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
             );
             if (state.effectivePermissionPreset !== preset) {
               current = undefined;
-              return yield* invalid("OmO permission preset changed");
+              const actual = string(state.effectivePermissionPreset) ?? "none";
+              return yield* invalid(
+                `OmO permission preset changed (expected "${preset}", got "${actual}").`,
+              );
             }
             const rawContextWindow = record(state.model).contextWindow;
             contextWindow = typeof rawContextWindow === "number" ? rawContextWindow : undefined;

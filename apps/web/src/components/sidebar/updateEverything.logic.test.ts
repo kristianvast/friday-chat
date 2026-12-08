@@ -105,7 +105,7 @@ describe("collectServerUpdateTargets", () => {
 
   it("says why a disconnected server was skipped when its connection says", () => {
     const replaced =
-      "This address now runs a different Friday Agents Chat install (b7a4, not 0359). Remove this connection and add it again.";
+      "This address now runs a different Friday Chat install (b7a4, not 0359). Remove this connection and add it again.";
     const { skipped } = collectServerUpdateTargets(
       [
         machine("replaced", "0.0.40", "boot-service", {
@@ -169,7 +169,7 @@ describe("collectServerUpdateTargets", () => {
         entry.label,
         entry.reason,
       ]),
-    ).toEqual([["off", "Example Corp manages Friday Agents Chat updates."]]);
+    ).toEqual([["off", "Example Corp manages Friday Chat updates."]]);
     expect(
       collectServerUpdateTargets(
         machines.map((entry) => ({
@@ -297,7 +297,7 @@ describe("collectChannelSwitchTargets", () => {
       ["behind-desktop", "update T3 Code on that machine"],
       [
         "no-nightly",
-        "Example Corp manages Friday Agents Chat updates. Only stable releases can be installed.",
+        "Example Corp manages Friday Chat updates. Only stable releases can be installed.",
       ],
     ]);
   });

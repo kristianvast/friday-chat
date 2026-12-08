@@ -15,7 +15,7 @@ Deployment and Clerk configuration live in the [Connect setup runbook](../operat
 
 ## Friday Cloud encrypted relay
 
-Friday Agents Chat adds an opt-in end-to-end encrypted relay through Friday Cloud
+Friday Chat adds an opt-in end-to-end encrypted relay through Friday Cloud
 (`GET /v1/agents/relay` on `FRIDAY/server`) alongside direct LAN/Tailscale pairing. The gateway
 authenticates both peers with Firebase ID tokens and pairs sockets by `(uid, macId)` without ever
 seeing plaintext, pairing secrets, or session credentials.
