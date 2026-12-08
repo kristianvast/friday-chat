@@ -15,12 +15,21 @@ import { record, string } from "./rpc.ts";
 export const now = () => Effect.runSync(DateTime.now);
 export const ref = (nativeId: string) => ({ driver, nativeId, strength: "strong" as const });
 
+export interface OmoTaskSnapshot {
+  readonly kind: "task" | "dag";
+  readonly key: string;
+  readonly title: string;
+  readonly status: "completed" | "failed" | "cancelled" | "running";
+  readonly entry: Record<string, unknown>;
+}
+
 /** OmO's task and DAG snapshots, one row per child; undefined for any other event. */
-export function omoTasks(e: Record<string, unknown>) {
+export function omoTasks(e: Record<string, unknown>): OmoTaskSnapshot[] | undefined {
   const channel = e.type === "extension_event" ? e.name : e.type;
   if (channel !== "omo.task.updated" && channel !== "omo.dag.updated") return undefined;
+  const kind = channel === "omo.task.updated" ? ("task" as const) : ("dag" as const);
   const data = record(e.data);
-  const tasks = channel === "omo.task.updated" ? data.tasks : data.runs;
+  const tasks = kind === "task" ? data.tasks : data.runs;
   if (!Array.isArray(tasks)) return undefined;
   return tasks.map(record).flatMap((entry) => {
     const key = string(entry.task_id) ?? string(entry.run_id);
@@ -28,8 +37,9 @@ export function omoTasks(e: Record<string, unknown>) {
     const raw = entry.status;
     const status: "completed" | "failed" | "cancelled" | "running" =
       raw === "completed" || raw === "failed" || raw === "cancelled" ? raw : "running";
-    const title = string(entry.description) ?? string(entry.name) ?? key;
-    return [{ key, title, status, entry }];
+    const title =
+      string(entry.task_summary) ?? string(entry.description) ?? string(entry.name) ?? key;
+    return [{ kind, key, title, status, entry }];
   });
 }
 export const contentText = (v: unknown, kind = "text") =>

@@ -63,11 +63,12 @@ export const OMO_CAPABILITIES = OrchestrationV2ProviderCapabilities.make({
   },
   subagents: {
     supportsSubagents: true,
-    exposesSubagentThreadIds: false,
+    exposesSubagentThreadIds: true,
     emitsSubagentLifecycle: true,
     canWaitForSubagents: false,
-    canCloseSubagents: false,
+    canCloseSubagents: true,
     canForkSubagentThread: false,
+    canMessageSubagents: true,
   },
   context: {
     acceptsSystemContext: false,

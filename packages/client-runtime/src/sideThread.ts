@@ -34,12 +34,15 @@ export type SideThreadComposer =
   | "read-only-connect";
 
 /** What stands at the bottom of a side thread, in the panel and on the main screen alike. */
-export function sideThreadComposer(kind: SideThreadKind): SideThreadComposer {
+export function sideThreadComposer(
+  kind: SideThreadKind,
+  options?: { readonly interactiveProviderSubagents?: boolean },
+): SideThreadComposer {
   switch (kind) {
     case "linked":
       return "read-only-connect";
     case "provider-subagent":
-      return "read-only";
+      return options?.interactiveProviderSubagents === true ? "composer" : "read-only";
     case "side-chat":
     case "subagent":
       return "composer";

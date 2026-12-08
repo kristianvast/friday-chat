@@ -877,11 +877,16 @@ export function ThreadRelationshipsPanel(props: {
       projectedAgent === undefined ? undefined : workflowGroupsById.get(projectedAgent.id);
     const agent = workflowGroup ? projectedAgent : currentSubagent(projectedAgent, node?.thread);
     const failed = rowStatus === "failed" || rowStatus === "error";
+    const childSelection = agent?.origin === "app_owned" ? node?.thread?.modelSelection : undefined;
+    const providerInstanceId =
+      childSelection?.instanceId ?? agent?.providerInstanceId ?? node?.thread?.providerInstanceId;
+    const provider = providers?.find((entry) => entry.instanceId === providerInstanceId);
+    const providerDriver = provider?.driver ?? agent?.driver;
     const canStop =
       agent &&
       (agent.origin === "app_owned" ||
         (agent.origin === "provider_native" &&
-          agent.driver === "claudeAgent" &&
+          (agent.driver === "claudeAgent" || provider?.supportsStoppingNativeSubagents === true) &&
           agent.runId != null &&
           agent.nativeTaskRef?.strength === "strong" &&
           agent.nativeTaskRef.nativeId !== null &&
@@ -900,11 +905,6 @@ export function ThreadRelationshipsPanel(props: {
         threadId,
       isSubagent,
     });
-    const childSelection = agent?.origin === "app_owned" ? node?.thread?.modelSelection : undefined;
-    const providerInstanceId =
-      childSelection?.instanceId ?? agent?.providerInstanceId ?? node?.thread?.providerInstanceId;
-    const provider = providers?.find((entry) => entry.instanceId === providerInstanceId);
-    const providerDriver = provider?.driver ?? agent?.driver;
     const canStopWorkflow =
       canOperateWorkflow &&
       workflowGroup?.workflow.status === "running" &&

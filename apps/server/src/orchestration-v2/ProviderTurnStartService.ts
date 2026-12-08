@@ -18,6 +18,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   isDeliveredProviderTurn,
+  isProviderNativeSubagentThread,
   parseGoalCommand,
   RunId,
   RunAttemptId,
@@ -1157,11 +1158,33 @@ export const layer: Layer.Layer<
         sourceOrdinalWithinScope,
       });
       const brokenNativeThread = providerThread.status === "error";
+      const sessionLive = yield* providerSessions.isLive(providerSessionId);
       // Opened without the broken native id, a session that was not live starts fresh.
       const opensFreshSession =
-        brokenNativeThread &&
-        providerThread.nativeThreadRef !== null &&
-        !(yield* providerSessions.isLive(providerSessionId));
+        brokenNativeThread && providerThread.nativeThreadRef !== null && !sessionLive;
+      let openInitialNativeThreadId =
+        providerThread.nativeThreadRef?.nativeId == null || brokenNativeThread
+          ? undefined
+          : providerThread.nativeThreadRef.nativeId;
+      if (
+        !sessionLive &&
+        isProviderNativeSubagentThread(projection.thread) &&
+        projection.thread.lineage.parentThreadId !== null
+      ) {
+        const parentThreadId = projection.thread.lineage.parentThreadId;
+        const parentRecords = yield* projectionStore
+          .getThreadRecords(parentThreadId, ["providerThreads"])
+          .pipe(
+            Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.succeed(null) }),
+            Effect.orElseSucceed(() => null),
+          );
+        const parentProviderThread = parentRecords?.providerThreads.find(
+          (candidate) => candidate.id === parentRecords.thread.activeProviderThreadId,
+        );
+        if (parentProviderThread?.nativeThreadRef?.nativeId != null) {
+          openInitialNativeThreadId = parentProviderThread.nativeThreadRef.nativeId;
+        }
+      }
       const sessionResult = yield* Effect.result(
         providerSessions.open({
           threadId: projection.thread.id,
@@ -1172,9 +1195,9 @@ export const layer: Layer.Layer<
           ...(existingSessionProjection === undefined
             ? {}
             : { resumeFromSession: existingSessionProjection }),
-          ...(providerThread.nativeThreadRef?.nativeId == null || brokenNativeThread
+          ...(openInitialNativeThreadId === undefined
             ? {}
-            : { initialNativeThreadId: providerThread.nativeThreadRef.nativeId }),
+            : { initialNativeThreadId: openInitialNativeThreadId }),
           ...(providerThread.nativeMetadata?.itemIdentityVersion === undefined
             ? {}
             : {

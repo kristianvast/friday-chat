@@ -436,6 +436,7 @@ export const OrchestrationV2SubagentCapabilities = Schema.Struct({
   canWaitForSubagents: Schema.Boolean,
   canCloseSubagents: Schema.Boolean,
   canForkSubagentThread: Schema.Boolean,
+  canMessageSubagents: Schema.optional(Schema.Boolean),
 });
 export type OrchestrationV2SubagentCapabilities = typeof OrchestrationV2SubagentCapabilities.Type;
 

@@ -314,6 +314,20 @@ describe("resolveSubagentStopTarget", () => {
       kind: "subagent",
       input: { threadId: native.threadId, subagentId: native.id },
     });
+    expect(
+      resolveSubagentStopTarget({
+        ...native,
+        driver: ProviderDriverKind.make("omo"),
+        nativeTaskRef: {
+          driver: ProviderDriverKind.make("omo"),
+          strength: "strong" as const,
+          nativeId: "st_worker_1",
+        },
+      }),
+    ).toEqual({
+      kind: "subagent",
+      input: { threadId: native.threadId, subagentId: native.id },
+    });
   });
 
   it("hides native Stop when the task cannot be identified or stopped", () => {

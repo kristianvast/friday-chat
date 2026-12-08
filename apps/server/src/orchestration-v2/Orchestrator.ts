@@ -7473,7 +7473,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ]);
   });
 
-  // Providers own native subagent conversations; messages cannot target them, and adapters ask questions on the parent.
+  const adapterSubagentCapabilities = (providerInstanceId: ProviderInstanceId) =>
+    providerAdapters.get(providerInstanceId).pipe(
+      Effect.flatMap((adapter) => adapter.getCapabilities()),
+      Effect.map((capabilities) => capabilities.subagents),
+      Effect.orElseSucceed(() => undefined),
+    );
+
+  // Providers own native subagent conversations unless they opt into interactive subagent messaging.
   const refuseNativeSubagentMessage = Effect.fnUntraced(function* (
     command: Pick<OrchestrationV2Command, "commandId"> & { readonly threadId: ThreadId },
   ) {
@@ -7485,10 +7492,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
       );
     if (isProviderNativeSubagentThread(thread)) {
-      return yield* new OrchestratorSubagentThreadReadOnlyError({
-        commandId: command.commandId,
-        threadId: command.threadId,
-      });
+      const capabilities = yield* adapterSubagentCapabilities(thread.providerInstanceId);
+      if (capabilities?.canMessageSubagents !== true) {
+        return yield* new OrchestratorSubagentThreadReadOnlyError({
+          commandId: command.commandId,
+          threadId: command.threadId,
+        });
+      }
     }
     return thread;
   });
@@ -14539,11 +14549,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         now,
       });
     }
+    const canStopNativeSubagent =
+      subagent !== undefined &&
+      subagent.origin === "provider_native" &&
+      (subagent.driver === "claudeAgent" ||
+        (yield* adapterSubagentCapabilities(subagent.providerInstanceId))?.canCloseSubagents ===
+          true);
     if (
       subagent === undefined ||
       subagent.runId !== command.runId ||
       subagent.origin !== "provider_native" ||
-      subagent.driver !== "claudeAgent" ||
+      !canStopNativeSubagent ||
       subagent.nativeTaskRef?.strength !== "strong" ||
       subagent.nativeTaskRef.nativeId === null
     ) {
@@ -15303,6 +15319,64 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
     const now = yield* DateTime.now;
+    if (
+      target === undefined &&
+      isProviderNativeSubagentThread(projection.thread) &&
+      projection.thread.lineage.parentThreadId !== null
+    ) {
+      const parentThreadId = projection.thread.lineage.parentThreadId;
+      const parentRecords = yield* projectionStore
+        .getThreadRecords(parentThreadId, ["subagents", "providerThreads", "providerTurns"])
+        .pipe(
+          Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.succeed(null) }),
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: parentThreadId, cause }),
+          ),
+        );
+      const owningSubagent = parentRecords?.subagents.findLast(
+        (candidate) =>
+          candidate.origin === "provider_native" &&
+          candidate.childThreadId === command.threadId &&
+          candidate.nativeTaskRef?.strength === "strong" &&
+          candidate.nativeTaskRef.nativeId !== null &&
+          ["pending", "running", "waiting"].includes(candidate.status),
+      );
+      if (owningSubagent !== undefined && parentRecords !== null) {
+        const canStopOwning =
+          owningSubagent.driver === "claudeAgent" ||
+          (yield* adapterSubagentCapabilities(owningSubagent.providerInstanceId))
+            ?.canCloseSubagents === true;
+        const parentProviderThread = parentRecords.providerThreads.find(
+          (candidate) => candidate.id === owningSubagent.providerThreadId,
+        );
+        const parentProviderTurn = parentRecords.providerTurns.findLast(
+          (candidate) => candidate.providerThreadId === parentProviderThread?.id,
+        );
+        const nativeTaskId = owningSubagent.nativeTaskRef?.nativeId ?? null;
+        if (
+          canStopOwning &&
+          nativeTaskId !== null &&
+          parentProviderThread?.providerSessionId != null &&
+          parentProviderTurn !== undefined
+        ) {
+          yield* Ref.update(effects, (existing) => [
+            ...existing,
+            {
+              id: `effect:${command.commandId}:subagent.stop:${owningSubagent.id}`,
+              commandId: command.commandId,
+              threadId: parentThreadId,
+              request: {
+                type: "provider-turn.interrupt",
+                providerSessionId: parentProviderThread.providerSessionId,
+                providerThreadId: parentProviderThread.id,
+                providerTurnId: parentProviderTurn.id,
+                subagent: { id: owningSubagent.id, nativeTaskId },
+              },
+            } satisfies PendingOrchestrationEffectV2,
+          ]);
+        }
+      }
+    }
     // Record that Stop reached the turn it could not interrupt and the thread's last executed
     // run, so a late tool call from their agent starts nothing.
     const executed = latestExecutedRun(projection.runs);

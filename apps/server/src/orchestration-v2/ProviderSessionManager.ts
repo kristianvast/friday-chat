@@ -4,6 +4,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
   isOrchestrationV2WorkActive,
+  isProviderNativeSubagentThread,
   ModelSelection,
   type OrchestrationV2AppThread,
   OrchestrationV2DomainEvent,
@@ -3473,7 +3474,38 @@ export const layerWithOptions = (
               if (existing !== undefined) {
                 yield* checkDriver(target, existing.runtime.driver);
                 const attached = existing.attachedThreadIds.has(input.threadId);
-                if (!attached && !existing.supportsMultipleProviderThreads) {
+                let allowsSharedChild = false;
+                if (
+                  !attached &&
+                  !existing.supportsMultipleProviderThreads &&
+                  existing.runtime.providerSession.capabilities.subagents.canMessageSubagents ===
+                    true
+                ) {
+                  const candidateThread = yield* projectionStore.getThread(input.threadId).pipe(
+                    Effect.catchTags({
+                      ProjectionStoreThreadNotFoundError: () => Effect.succeed(null),
+                    }),
+                    Effect.orElseSucceed(() => null),
+                  );
+                  allowsSharedChild =
+                    candidateThread !== null &&
+                    ((isProviderNativeSubagentThread(candidateThread) &&
+                      ((candidateThread.lineage.parentThreadId !== null &&
+                        existing.attachedThreadIds.has(candidateThread.lineage.parentThreadId)) ||
+                        existing.attachedThreadIds.has(candidateThread.lineage.rootThreadId))) ||
+                      (yield* Effect.forEach(existing.attachedThreadIds, (attachedId) =>
+                        projectionStore.getThread(attachedId).pipe(
+                          Effect.map(
+                            (attachedThread) =>
+                              isProviderNativeSubagentThread(attachedThread) &&
+                              (attachedThread.lineage.parentThreadId === input.threadId ||
+                                attachedThread.lineage.rootThreadId === input.threadId),
+                          ),
+                          Effect.orElseSucceed(() => false),
+                        ),
+                      ).pipe(Effect.map((matches) => matches.some(Boolean)))));
+                }
+                if (!attached && !existing.supportsMultipleProviderThreads && !allowsSharedChild) {
                   return yield* new ProviderSessionOpenError({
                     instanceId: input.modelSelection.instanceId,
                     providerSessionId: input.providerSessionId,

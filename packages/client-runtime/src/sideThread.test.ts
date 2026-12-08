@@ -57,6 +57,15 @@ describe("sideThreadComposer", () => {
   ] as const)("gives %s the %s", (kind, composer) => {
     expect(sideThreadComposer(kind)).toBe(composer);
   });
+
+  it("gives an interactive provider subagent a composer while keeping linked threads read-only", () => {
+    expect(sideThreadComposer("provider-subagent", { interactiveProviderSubagents: true })).toBe(
+      "composer",
+    );
+    expect(sideThreadComposer("linked", { interactiveProviderSubagents: true })).toBe(
+      "read-only-connect",
+    );
+  });
 });
 
 describe("resolveSideThreadOpenTarget", () => {

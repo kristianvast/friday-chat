@@ -618,9 +618,22 @@ function ThreadRouteContent(
   const gitState = useSelectedThreadGitState();
   const gitActions = useSelectedThreadGitActions();
   const requests = useSelectedThreadRequests();
+  const selectedEnvironmentRuntime = useRemoteEnvironmentRuntime(
+    selectedThread?.environmentId ?? null,
+  );
+  const selectedThreadProvider =
+    selectedThread === null
+      ? undefined
+      : selectedEnvironmentRuntime?.serverConfig?.providers.find(
+          (provider) => provider.instanceId === selectedThread.modelSelection.instanceId,
+        );
+  const isReadOnlyProviderSubagent =
+    selectedThread !== null &&
+    isProviderNativeSubagentThread(selectedThread.source) &&
+    selectedThreadProvider?.supportsInteractiveSubagents !== true;
   useThreadStatusAnnouncements({
     threadKey:
-      selectedThread === null || isProviderNativeSubagentThread(selectedThread.source)
+      selectedThread === null || isReadOnlyProviderSubagent
         ? null
         : scopedThreadKey(selectedThread.environmentId, selectedThread.id),
     // A preview beside its host names its thread, so the two threads' statuses can't be confused.

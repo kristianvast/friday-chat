@@ -84,7 +84,11 @@ import {
   type ProviderSubagentStatus,
 } from "@t3tools/client-runtime/state/thread-execution";
 import { formatModelSlugName, resolveSelectableModel } from "@t3tools/shared/model";
-import { AuthOrchestrationOperateScope, isProviderNativeSubagentThread } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  isOrchestrationV2WorkActive,
+  isProviderNativeSubagentThread,
+} from "@t3tools/contracts";
 import type { QueuedRunEdit } from "../../state/queued-run-edit";
 import type { FollowUpBehavior } from "../../lib/followUpBehavior";
 import type { ActiveTurnComposerAction } from "@t3tools/client-runtime/state/composer-dispatch";
@@ -553,7 +557,18 @@ function ThreadDetailBody(
   const agentsSegment = resolveSubagentPillSegment(turnSubagents, messages);
   const defaultComposerEditorRef = useRef<ComposerEditorHandle>(null);
   const composerEditorRef = props.draftMode?.editorRef ?? defaultComposerEditorRef;
-  const isProviderSubagent = isProviderNativeSubagentThread(props.selectedThread.source);
+  const providerSubagentProvider = props.serverConfig?.providers.find(
+    (provider) => provider.instanceId === props.selectedThread.modelSelection.instanceId,
+  );
+  const interactiveProviderSubagents =
+    providerSubagentProvider?.supportsInteractiveSubagents === true;
+  const isProviderSubagent =
+    isProviderNativeSubagentThread(props.selectedThread.source) && !interactiveProviderSubagents;
+  const isRunningProviderSubagent =
+    isProviderNativeSubagentThread(props.selectedThread.source) &&
+    interactiveProviderSubagents &&
+    props.providerSubagentStatus != null &&
+    isOrchestrationV2WorkActive(props.providerSubagentStatus.status);
   const editingRunId = props.queuedRunEdit?.runId ?? null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the composer editor on the next animation frame when a queued run edit starts
   useEffect(() => {
@@ -1294,9 +1309,6 @@ function ThreadDetailBody(
       : isSplitLayout
         ? CHAT_CONTENT_MAX_WIDTH
         : undefined;
-  const providerSubagentProvider = props.serverConfig?.providers.find(
-    (provider) => provider.instanceId === props.selectedThread.modelSelection.instanceId,
-  );
   const providerSubagentModelSlug = providerSubagentProvider
     ? resolveSelectableModel(
         providerSubagentProvider.driver,
@@ -2016,12 +2028,12 @@ function ThreadDetailBody(
                         }
                         serverConfig={props.serverConfig}
                         queueCount={props.selectedThreadQueueCount}
-                        activeThreadBusy={props.activeThreadBusy}
+                        activeThreadBusy={props.activeThreadBusy || isRunningProviderSubagent}
                         redirectsApproval={
                           props.activePendingApprovals.length > 0 &&
                           props.activePendingUserInput === null
                         }
-                        canStopThread={props.canStopThread}
+                        canStopThread={props.canStopThread || isRunningProviderSubagent}
                         environmentId={props.environmentId}
                         projectCwd={props.threadCwd ?? props.projectWorkspaceRoot}
                         // Keep follow-ups in the draft until server creation succeeds, or rejection strands them in the outbox.

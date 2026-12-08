@@ -1,6 +1,7 @@
 import type {
   OrchestrationV2Notification,
   OrchestrationV2PendingBackgroundTask,
+  ThreadId,
 } from "@t3tools/contracts";
 import {
   backgroundWorkNotification,
@@ -19,7 +20,10 @@ const SOURCES: Record<string, { kind: "monitor" | "command" | "background_task";
 // OmO resumes by itself when any of this ends, so each row is awaited.
 export function pendingWork(
   lifecycle: unknown,
-  tasks: ReadonlyMap<string, { title: string; running: boolean }> = new Map(),
+  tasks: ReadonlyMap<
+    string,
+    { title: string; running: boolean; childThreadId?: ThreadId }
+  > = new Map(),
 ): OrchestrationV2PendingBackgroundTask[] {
   const waiting = record(record(lifecycle).waitingOn);
   const rows: OrchestrationV2PendingBackgroundTask[] = [];
@@ -51,7 +55,13 @@ export function pendingWork(
     .sort(([, a], [, b]) => Number(b.running) - Number(a.running))
     .slice(0, children);
   for (const [taskId, task] of named)
-    rows.push({ taskId, kind: "subagent", description: task.title, awaited: true });
+    rows.push({
+      taskId,
+      kind: "subagent",
+      description: task.title,
+      ...(task.childThreadId ? { childThreadId: task.childThreadId } : {}),
+      awaited: true,
+    });
   const unnamed = children - named.length;
   if (unnamed > 0)
     rows.push({

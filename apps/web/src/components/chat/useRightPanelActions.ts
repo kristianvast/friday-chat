@@ -11,6 +11,8 @@ import { type ScopedThreadRef, type PreviewSessionSnapshot } from "@t3tools/cont
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { readThreadShell } from "../../state/entities";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { serverEnvironment } from "../../state/server";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useEffect } from "react";
 import {
@@ -217,12 +219,19 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
       focusTerminal(activeThreadRef, surface.activeTerminalId);
     }
     if (surface.kind === "thread") {
-      const kind = sideThreadKindOf(
-        readThreadShell(scopeThreadRef(activeThreadRef.environmentId, surface.threadId)),
+      const shell = readThreadShell(
+        scopeThreadRef(activeThreadRef.environmentId, surface.threadId),
       );
+      const kind = sideThreadKindOf(shell);
+      const interactiveProviderSubagents =
+        shell !== null &&
+        appAtomRegistry
+          .get(serverEnvironment.providersValueAtom(activeThreadRef.environmentId))
+          ?.find((provider) => provider.instanceId === shell.modelSelection.instanceId)
+          ?.supportsInteractiveSubagents === true;
       // A thread with no composer, or one not known yet, takes focus as any other tab does.
       requestWorkspaceFocus(
-        kind !== null && sideThreadComposer(kind) === "composer"
+        kind !== null && sideThreadComposer(kind, { interactiveProviderSubagents }) === "composer"
           ? {
               area: "panel",
               selector: `[data-side-chat-pane="${CSS.escape(surface.threadId)}"] [data-workspace-area="composer"] [contenteditable="true"]`,

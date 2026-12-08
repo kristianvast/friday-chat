@@ -120,6 +120,8 @@ export const OmoDriver: ProviderDriver<OmoSettings, OmoDriverEnv, Path.Path> = {
       supportedRuntimeModes: runtimeModes,
       supportsTextGeneration: true,
       supportsConversationRollback: true,
+      supportsInteractiveSubagents: true,
+      supportsStoppingNativeSubagents: true,
       reportsContextWindow: true,
       installed: false,
       version: null,

@@ -77,6 +77,7 @@ import {
   AuthSourceControlWriteScope,
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
+  isOrchestrationV2WorkActive,
   type AssistantCitation,
   type ResponseContextRecord,
   type ChatFileAttachment,
@@ -915,9 +916,22 @@ export default function ChatView(props: ChatViewProps) {
     serverProjection === null ? null : deriveRunlessWorkStartedAt(serverProjection);
   const providerSubagentStatus =
     serverProjection === null ? null : deriveProviderSubagentStatus(serverProjection);
+  const threadServerProvider =
+    serverThread === null
+      ? undefined
+      : providersByEnvironment
+          .get(serverThread.environmentId)
+          ?.find((provider) => provider.instanceId === serverThread.modelSelection.instanceId);
+  const interactiveProviderSubagents = threadServerProvider?.supportsInteractiveSubagents === true;
   const sideThreadKind = serverThread === null ? null : sideThreadKindOf(serverThread.source);
   const isProviderSubagent =
-    sideThreadKind !== null && sideThreadComposer(sideThreadKind) === "read-only";
+    sideThreadKind !== null &&
+    sideThreadComposer(sideThreadKind, { interactiveProviderSubagents }) === "read-only";
+  const isRunningProviderSubagent =
+    sideThreadKind === "provider-subagent" &&
+    interactiveProviderSubagents &&
+    providerSubagentStatus !== null &&
+    isOrchestrationV2WorkActive(providerSubagentStatus.status);
   const supportsProviderSwitchingViaHandoff = threadSupportsProviderHandoff(serverProjection);
   const activeLatestRun = isServerThread ? serverLatestRun : (activeThread?.latestRun ?? null);
   const activeActivityRun = isServerThread ? serverActivityRun : (activeThread?.latestRun ?? null);
@@ -1488,7 +1502,8 @@ export default function ChatView(props: ChatViewProps) {
     canOperateThread &&
     conversationProviderStatus !== null &&
     conversationProviderStatus.supportsConversationRollback !== false;
-  const phase = derivePhase(activeRuntime);
+  const derivedPhase = derivePhase(activeRuntime);
+  const phase = isRunningProviderSubagent && derivedPhase === "ready" ? "running" : derivedPhase;
   const serverThreadId = serverThread?.id;
   const serverThreadEnvironmentId = serverThread?.environmentId;
   const setThreadError = makeThreadErrorSetter({
@@ -2023,7 +2038,9 @@ export default function ChatView(props: ChatViewProps) {
   const { focusComposer: focusComposerStable, scheduleComposerFocus: scheduleComposerFocusStable } =
     useComposerFocus(composerRef);
   const canInterruptRunningThread =
-    canOperateThread && deriveCanInterruptRunningThread(activeThread !== undefined, activeRuntime);
+    canOperateThread &&
+    (deriveCanInterruptRunningThread(activeThread !== undefined, activeRuntime) ||
+      isRunningProviderSubagent);
   const onInterrupt = async () => {
     if (
       !activeThread ||

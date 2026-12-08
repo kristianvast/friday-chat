@@ -1,11 +1,13 @@
 import {
   ProviderThreadId,
   ProviderTurnId,
+  TurnItemId,
   type ChatAttachment,
   type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2ProviderSession,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -55,6 +57,7 @@ import {
 
 import { now, omoTasks, ref, type TaskRows } from "./turn.ts";
 import { activeTurn } from "./activeTurn.ts";
+import { createOmoSubagentManager, type ParentTurnAnchor } from "./subagents.ts";
 import { parseOmoCompactCommand } from "./commands.ts";
 import { dialogRouter, isAsyncQuestion, isResolvedDialog } from "./dialogs.ts";
 import { pendingWork, samePendingWork, wakeNotification } from "./background.ts";
@@ -229,8 +232,13 @@ export const createOmoAdapter = Effect.fn("OmoAdapterV2Driver.create")(function*
       let contextWindow: number | undefined;
       let waitingWork: OrchestrationV2PendingBackgroundTask[] = [];
       let lifecycle: unknown;
-      const knownTasks = new Map<string, { title: string; running: boolean }>();
+      const knownTasks = new Map<
+        string,
+        { title: string; running: boolean; childThreadId?: ThreadId }
+      >();
       const taskRows: TaskRows = new Map();
+      let parentAnchor: ParentTurnAnchor | undefined;
+      let subagents: ReturnType<typeof createOmoSubagentManager> | undefined;
       const dialogs = dialogRouter(
         publish,
         (id, response) => rpc.respond(id, response),
@@ -342,6 +350,7 @@ export const createOmoAdapter = Effect.fn("OmoAdapterV2Driver.create")(function*
               }
               current?.finish(true, false, exitInfo.expected ? undefined : exitInfo.reason);
               current = undefined;
+              subagents?.dispose(exitInfo.expected ? undefined : exitInfo.reason);
               dialogs.close();
               Queue.endUnsafe(queue);
             },
@@ -364,11 +373,17 @@ export const createOmoAdapter = Effect.fn("OmoAdapterV2Driver.create")(function*
                   title: name,
                 });
               const tasks = omoTasks(event);
-              for (const task of tasks ?? [])
-                knownTasks.set(task.key, {
-                  title: task.title,
-                  running: task.status === "running",
-                });
+              if (tasks) {
+                subagents?.syncTasks(tasks, parentAnchor);
+                for (const task of tasks) {
+                  const childThreadId = subagents?.childThreadIdFor(task.key);
+                  knownTasks.set(task.key, {
+                    title: task.title,
+                    running: task.status === "running",
+                    ...(childThreadId ? { childThreadId } : {}),
+                  });
+                }
+              }
               if (event.type === "session_lifecycle") lifecycle = event.lifecycle;
               if (lifecycle !== undefined && (tasks || event.type === "session_lifecycle")) {
                 const next = pendingWork(lifecycle, knownTasks);
@@ -384,6 +399,7 @@ export const createOmoAdapter = Effect.fn("OmoAdapterV2Driver.create")(function*
                   publishWaitingWork();
                 }
               }
+              if (tasks) return;
               const a = current;
               if (!a && isAsyncQuestion(event)) {
                 dialogs.handle(event);
@@ -422,6 +438,17 @@ export const createOmoAdapter = Effect.fn("OmoAdapterV2Driver.create")(function*
             ),
           ),
       );
+      subagents = createOmoSubagentManager({
+        cwd,
+        env,
+        instanceId,
+        providerSessionId: input.providerSessionId,
+        publish,
+        taskRows,
+        requestExtension: (name, data, signal) =>
+          rpc.request({ type: "extension_request", name, data }, signal),
+      });
+      const omoSubagents = subagents;
       const invoke = <A>(operation: (signal: AbortSignal) => Promise<A>, detail: string) =>
         Effect.tryPromise({
           try: operation,
@@ -526,10 +553,18 @@ export const createOmoAdapter = Effect.fn("OmoAdapterV2Driver.create")(function*
         canResumeAfterRestart: Boolean(nativeId),
         events: Stream.fromQueue(queue),
         hasPendingBackgroundWork: Effect.sync(
-          () => waitingWork.length > 0 || wake !== undefined || dialogs.hasOpenQuestions(),
+          () =>
+            waitingWork.length > 0 ||
+            wake !== undefined ||
+            dialogs.hasOpenQuestions() ||
+            omoSubagents.hasActiveChildTurns(),
         ),
         backgroundTasksEndWithProcess: true,
         ensureThread: Effect.fn("OmoAdapter.ensureThread")(function* (thread) {
+          if (!thread.forceNewNativeThread) {
+            const childThread = omoSubagents.adoptChildThread(thread);
+            if (childThread !== undefined) return childThread;
+          }
           if (thread.forceNewNativeThread && input.initialNativeThreadId) {
             return yield* invalid("Start a separate OmO session for a new native thread");
           }
@@ -552,6 +587,15 @@ export const createOmoAdapter = Effect.fn("OmoAdapterV2Driver.create")(function*
           return boundThread;
         }),
         resumeThread: Effect.fnUntraced(function* ({ providerThread }) {
+          if (omoSubagents.isChildProviderThread(providerThread)) {
+            return {
+              ...providerThread,
+              providerInstanceId: instanceId,
+              providerSessionId: input.providerSessionId,
+              status: "idle",
+              updatedAt: now(),
+            };
+          }
           yield* historyApi.switchTo(providerThread);
           selectionState = {};
           boundThread = {
@@ -573,6 +617,13 @@ export const createOmoAdapter = Effect.fn("OmoAdapterV2Driver.create")(function*
             message: { ...turnInput.message, text: "/compact" },
           }),
         startTurn: Effect.fn("OmoAdapter.startTurn")(function* (turnInput) {
+          if (omoSubagents.isChildProviderThread(turnInput.providerThread)) {
+            const payload = yield* promptPayload(
+              turnInput.message.text,
+              turnInput.message.attachments,
+            ).pipe(Effect.mapError(() => invalid("Could not read the attachments")));
+            return yield* omoSubagents.startChildTurn(turnInput, payload.message, invalid);
+          }
           if (current) return yield* invalid("An OmO turn is already running");
           const continuation =
             turnInput.message.createdBy === "agent" &&
@@ -599,6 +650,40 @@ export const createOmoAdapter = Effect.fn("OmoAdapterV2Driver.create")(function*
             startedAt: now(),
             completedAt: null,
           };
+          const anchorItems = new Map<
+            string,
+            { ordinal: number; startedAt: ReturnType<typeof now> }
+          >();
+          parentAnchor = {
+            appThread: turnInput.appThread,
+            threadId: turnInput.threadId,
+            runId: turnInput.runId,
+            rootNodeId: turnInput.rootNodeId,
+            providerThreadId: turnInput.providerThread.id,
+            providerTurnId: turn.id,
+            base: (id) => {
+              const stamp = now();
+              const saved = anchorItems.get(id) ?? {
+                ordinal: 10_000 + anchorItems.size + 1,
+                startedAt: stamp,
+              };
+              anchorItems.set(id, saved);
+              return {
+                ...saved,
+                id: TurnItemId.make(`${turn.id}:${id}`),
+                threadId: turnInput.threadId,
+                runId: turnInput.runId,
+                nodeId: turnInput.rootNodeId,
+                providerThreadId: turnInput.providerThread.id,
+                providerTurnId: turn.id,
+                nativeItemRef: ref(id),
+                parentItemId: null,
+                updatedAt: stamp,
+                completedAt: null,
+              };
+            },
+          };
+          omoSubagents.setParentAnchor(parentAnchor);
           const active = activeTurn(turnInput, turn, publish, dialogs, taskRows);
           const compactCommand =
             continuation || turnInput.message.attachments.length > 0
@@ -756,6 +841,12 @@ export const createOmoAdapter = Effect.fn("OmoAdapterV2Driver.create")(function*
           );
         }),
         steerTurn: Effect.fnUntraced(function* (i) {
+          if (omoSubagents.isChildProviderThread(i.providerThread)) {
+            const payload = yield* promptPayload(i.message.text, i.message.attachments).pipe(
+              Effect.mapError(() => invalid("Could not read the attachments")),
+            );
+            return yield* omoSubagents.steerChildTurn(i, payload.message, invalid);
+          }
           if (!current || current.turn.id !== i.providerTurnId) {
             return yield* invalid("Cannot steer this OmO turn");
           }
@@ -776,7 +867,15 @@ export const createOmoAdapter = Effect.fn("OmoAdapterV2Driver.create")(function*
             status: "pending",
           });
         }),
-        interruptTurn: Effect.fn("OmoAdapter.interruptTurn")(function* ({ providerTurnId }) {
+        interruptTurn: Effect.fn("OmoAdapter.interruptTurn")(function* ({
+          providerThread,
+          providerTurnId,
+        }) {
+          const childTaskId = omoSubagents.resolveTaskIdFromProviderThread(providerThread);
+          if (childTaskId !== undefined) {
+            yield* omoSubagents.cancelTask(childTaskId, invalid);
+            return;
+          }
           if (!current || current.turn.id !== providerTurnId) return;
           current.interrupt();
           if (compactFiber) {
@@ -792,12 +891,25 @@ export const createOmoAdapter = Effect.fn("OmoAdapterV2Driver.create")(function*
             "Could not interrupt the OmO turn",
           );
         }),
+        stopSubagent: Effect.fn("OmoAdapter.stopSubagent")(function* ({ nativeTaskId }) {
+          return yield* omoSubagents.cancelTask(nativeTaskId, invalid);
+        }),
         respondToRuntimeRequest: (r) =>
           Effect.try({
             try: () => dialogs.answer(r),
             catch: () => invalid("Unknown or expired OmO request"),
           }),
         ...historyApi.api,
+        readThreadSnapshot: Effect.fnUntraced(function* (snapshotInput) {
+          if (omoSubagents.isChildProviderThread(snapshotInput.providerThread)) {
+            return {
+              providerThread: snapshotInput.providerThread,
+              messages: [],
+              runtimeRequests: [],
+            };
+          }
+          return yield* historyApi.api.readThreadSnapshot(snapshotInput);
+        }),
       };
       return runtime;
     }),
