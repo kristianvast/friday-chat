@@ -1,8 +1,20 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { EnvironmentId, ProjectId, RuntimeMode } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ModelSelection,
+  ProjectId,
+  ProviderInstanceId,
+  RuntimeMode,
+} from "@t3tools/contracts";
 
 const testState = vi.hoisted(() => {
   type ProjectFile = { readonly defaultThreadEnvMode?: "local" | "worktree" } | null;
+  type RouteTarget =
+    | { readonly kind: "draft"; readonly draftId: string }
+    | {
+        readonly kind: "server";
+        readonly threadRef: { readonly environmentId: string; readonly threadId: string };
+      };
   let completeProjectFileRead: (value: ProjectFile) => void = () => undefined;
   let projectFileRead = Promise.resolve<ProjectFile>(null);
   let draftSession = {
@@ -17,7 +29,7 @@ const testState = vi.hoisted(() => {
   let targetSettings = {
     defaultThreadEnvMode: "local" as "local" | "worktree" | null,
     newWorktreesStartFromOrigin: false,
-    defaultModelSelection: null,
+    defaultModelSelection: null as ModelSelection | null,
     defaultRuntimeMode: "full-access" as RuntimeMode,
   };
   let storedDraft: {
@@ -26,7 +38,11 @@ const testState = vi.hoisted(() => {
     readonly promotedTo: null;
     readonly threadId: string;
   } | null = null;
-  let openDraftRoute: { readonly kind: "draft"; readonly draftId: string } | null = null;
+  let openRoute: RouteTarget | null = null;
+  let visitedThreadShell: {
+    readonly modelSelection: ModelSelection;
+    readonly interactionMode: "default" | "plan";
+  } | null = null;
   const router = {
     state: {
       location: { href: "/" },
@@ -40,19 +56,20 @@ const testState = vi.hoisted(() => {
     }),
   };
   const draftStore = {
+    stickyActiveProvider: null as ProviderInstanceId | null,
     getComposerDraft: vi.fn((draftId: string) => ({ draftId })),
     getDraftSessionByLogicalProjectKey: vi.fn(() => storedDraft),
     getDraftSession: vi.fn(() =>
-      openDraftRoute === null
-        ? { ...draftSession, promotedTo: null, startFromOrigin: false }
-        : {
+      openRoute?.kind === "draft"
+        ? {
             logicalProjectKey: "remote-project",
             promotedTo: null,
             threadId: "thread-open",
             createdAt: "2026-01-01T00:00:00.000Z",
             runtimeMode: "full-access",
             interactionMode: "default",
-          },
+          }
+        : { ...draftSession, promotedTo: null, startFromOrigin: false },
     ),
     getDraftThread: vi.fn(() => null),
     applyStickyState: vi.fn(),
@@ -86,11 +103,27 @@ const testState = vi.hoisted(() => {
     disconnect(environmentId: string) {
       connectedEnvironmentIds = connectedEnvironmentIds.filter((id) => id !== environmentId);
     },
-    get openDraftRoute() {
-      return openDraftRoute;
+    get openRoute() {
+      return openRoute;
+    },
+    get visitedThreadShell() {
+      return visitedThreadShell;
     },
     openEmptyDraft(draftId: string) {
-      openDraftRoute = { kind: "draft", draftId };
+      openRoute = { kind: "draft", draftId };
+    },
+    visitServerThread(modelSelection: ModelSelection) {
+      openRoute = {
+        kind: "server",
+        threadRef: { environmentId: "environment-ssh", threadId: "thread-visited" },
+      };
+      visitedThreadShell = { modelSelection, interactionMode: "default" };
+    },
+    setStickyActiveProvider(instanceId: ProviderInstanceId | null) {
+      draftStore.stickyActiveProvider = instanceId;
+    },
+    setProjectDefaultModelSelection(selection: ModelSelection | null) {
+      targetSettings = { ...targetSettings, defaultModelSelection: selection };
     },
     get targetSettings() {
       return targetSettings;
@@ -103,7 +136,9 @@ const testState = vi.hoisted(() => {
       },
     ) {
       storedDraft = nextStoredDraft;
-      openDraftRoute = null;
+      openRoute = null;
+      visitedThreadShell = null;
+      draftStore.stickyActiveProvider = null;
       draftSession = {
         environmentId: "environment-ssh",
         projectId: "project-remote",
@@ -121,8 +156,10 @@ const testState = vi.hoisted(() => {
       };
       router.state.location.href = "/";
       router.navigate.mockClear();
+      draftStore.applyStickyState.mockClear();
       draftStore.setDraftThreadContext.mockClear();
       draftStore.setLogicalProjectDraftThreadId.mockClear();
+      draftStore.setModelSelection.mockClear();
       draftStore.setPrompt.mockClear();
       projectFileRead = new Promise<ProjectFile>((resolve) => {
         completeProjectFileRead = resolve;
@@ -218,9 +255,10 @@ vi.mock("../composerDraftStore", () => {
 vi.mock("../lib/chatThreadActions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/chatThreadActions")>()),
   hasExplicitComposerModelSelection: () => false,
-  resolveNewThreadModelSelectionOverride: () => null,
 }));
-vi.mock("../providerInstances", () => ({ resolveDefaultProviderModelSelection: () => null }));
+vi.mock("../providerInstances", () => ({
+  resolveProjectDefaultProviderModelSelection: () => null,
+}));
 vi.mock("../lib/t3ProjectFileDefaults", () => ({
   readT3ProjectFile: () => testState.projectFileRead,
   peekT3ProjectFile: () => undefined,
@@ -244,7 +282,8 @@ vi.mock("../state/entities", () => {
   };
   return {
     readProjects: () => [project],
-    readThreadShell: () => null,
+    readThreadShell: (ref: { readonly threadId: string }) =>
+      ref.threadId === "thread-visited" ? testState.visitedThreadShell : null,
     readThreadShells: () => [],
     useProjects: () => [],
     useThread: () => null,
@@ -260,7 +299,7 @@ vi.mock("../state/server", () => ({
   primaryServerSettingsAtom: "primary-settings",
 }));
 vi.mock("../threadRoutes", () => ({
-  resolveThreadRouteTarget: () => testState.openDraftRoute,
+  resolveThreadRouteTarget: () => testState.openRoute,
 }));
 vi.mock("../uiStateStore", () => ({
   legacyProjectCwdPreferenceKey: () => "remote-project",
@@ -380,6 +419,49 @@ describe.each([
     );
     expect(testState.draftStore.setPrompt.mock.invocationCallOrder[0]).toBeLessThan(
       testState.router.navigate.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it("keeps the last selected sticky model instead of copying the visited session's model", async () => {
+    testState.reset(draft);
+    testState.setStickyActiveProvider("omo" as ProviderInstanceId);
+    testState.visitServerThread({
+      instanceId: "claudeAgent" as ProviderInstanceId,
+      model: "claude-opus-4-6",
+    });
+
+    const opened = await useNewThreadHandler()({
+      environmentId: "environment-ssh",
+      projectId: "project-remote",
+    } as never);
+
+    expect(testState.draftStore.applyStickyState).toHaveBeenCalledWith(opened?.draftId);
+    expect(testState.draftStore.setModelSelection).not.toHaveBeenCalled();
+  });
+
+  it("applies the project default model above sticky state while ignoring the visited session", async () => {
+    testState.reset(draft);
+    const projectDefault: ModelSelection = {
+      instanceId: "codex" as ProviderInstanceId,
+      model: "gpt-5.4",
+    };
+    testState.setStickyActiveProvider("omo" as ProviderInstanceId);
+    testState.setProjectDefaultModelSelection(projectDefault);
+    testState.visitServerThread({
+      instanceId: "claudeAgent" as ProviderInstanceId,
+      model: "claude-opus-4-6",
+    });
+
+    const opened = await useNewThreadHandler()({
+      environmentId: "environment-ssh",
+      projectId: "project-remote",
+    } as never);
+
+    expect(testState.draftStore.applyStickyState).toHaveBeenCalledWith(opened?.draftId);
+    expect(testState.draftStore.setModelSelection).toHaveBeenCalledWith(
+      opened?.draftId,
+      projectDefault,
+      { replaceOptions: true },
     );
   });
 });

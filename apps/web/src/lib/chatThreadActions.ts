@@ -1,11 +1,6 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type {
-  EnvironmentId,
-  ModelSelection,
-  ProjectId,
-  ScopedProjectRef,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId, ScopedProjectRef } from "@t3tools/contracts";
 import type { ComposerThreadDraftState, DraftThreadEnvMode } from "../composerDraftStore";
 
 type ComposerModelSelectionState = Pick<
@@ -44,18 +39,6 @@ export function resolveNewDraftStartFromOrigin(input: {
   return input.envMode === "worktree" && input.newWorktreesStartFromOrigin;
 }
 
-export function resolveNewThreadModelSelectionOverride(input: {
-  readonly projectDefaultSelection: ModelSelection | null;
-  readonly carrySelection: ModelSelection | null;
-  readonly carrySourceDraftId: string | null;
-  readonly destinationDraftId: string;
-}): ModelSelection | null {
-  return (
-    input.projectDefaultSelection ??
-    (input.carrySourceDraftId === input.destinationDraftId ? null : input.carrySelection)
-  );
-}
-
 export function hasExplicitComposerModelSelection(
   draft: ComposerModelSelectionState | null | undefined,
 ): boolean {
@@ -75,7 +58,7 @@ export function threadHasStarted(
 }
 
 /**
- * A draft is seeded from sticky state, project defaults, prompt links, or a carried selection.
+ * A draft is seeded from sticky state, project defaults, or prompt links.
  * That seed is what an unstarted thread sends; once the thread has started, its own selection
  * wins unless the user picked a model or traits for it.
  */
