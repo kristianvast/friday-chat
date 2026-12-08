@@ -2740,13 +2740,7 @@ export function resolvePackageManagerUserAgent(packageManager: string): string {
   return `${trimmed.slice(0, versionSeparator)}/${trimmed.slice(versionSeparator + 1)}`;
 }
 
-export function resolveDesktopProductName(
-  _version: string,
-  platform: typeof BuildPlatform.Type = "mac",
-): string {
-  if (platform === "win" || platform === "linux") {
-    return "Friday Agents Chat";
-  }
+export function resolveDesktopProductName(_version: string): string {
   return desktopPackageJson.productName ?? "Friday Chat";
 }
 
@@ -2770,11 +2764,8 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   const buildConfig: Record<string, unknown> = {
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
     appId: DESKTOP_APP_ID,
-    productName: resolveDesktopProductName(version, platform),
-    artifactName:
-      platform === "mac"
-        ? "Friday-Chat-${version}-${arch}.${ext}"
-        : "Friday-Agents-Chat-${version}-${arch}.${ext}",
+    productName: resolveDesktopProductName(version),
+    artifactName: "Friday-Chat-${version}-${arch}.${ext}",
     electronLanguages: [...DESKTOP_ELECTRON_LANGUAGES],
     // runAsNode stays on: the app starts its server, helpers and the `t3` shim by running this
     // binary as Node, and that mode still accepts inspector flags.
@@ -2910,7 +2901,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     buildConfig.afterPack = path.join(repoRoot, "scripts/linux-after-pack.ts");
     buildConfig.linux = {
       target: target === "AppImage" ? [target, "deb"] : [target],
-      executableName: "friday-agents-chat",
+      executableName: "friday-chat",
       icon: "icons",
       category: "Development",
       synopsis: "Desktop GUI for coding agents",
@@ -4120,7 +4111,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   if (options.platform === "win") {
     yield* validateWindowsPackagedPayload({
       stageDistDir,
-      appExecutableName: `${resolveDesktopProductName(appVersion, "win")}.exe`,
+      appExecutableName: `${resolveDesktopProductName(appVersion)}.exe`,
       targetArch: options.arch,
       appVersion,
       expectWslRuntime: bundlesWslRuntime({

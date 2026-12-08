@@ -574,12 +574,13 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       );
 
       assert.nestedPropertyVal(linux, "linux.desktop.entry.StartupWMClass", "com.t3tools.T3Code");
-      assert.nestedPropertyVal(linux, "linux.executableName", "friday-agents-chat");
-      assert.equal(linux.productName, "Friday Agents Chat");
+      assert.nestedPropertyVal(linux, "linux.executableName", "friday-chat");
+      assert.equal(linux.productName, "Friday Chat");
+      assert.equal(linux.artifactName, "Friday-Chat-${version}-${arch}.${ext}");
     }),
   );
 
-  it.effect("configures Windows NSIS as per-user Friday Agents Chat without elevation", () =>
+  it.effect("configures Windows NSIS as per-user Friday Chat without elevation", () =>
     Effect.gen(function* () {
       const win = yield* createBuildConfig(
         "win",
@@ -590,7 +591,8 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         undefined,
         undefined,
       );
-      assert.equal(win.productName, "Friday Agents Chat");
+      assert.equal(win.productName, "Friday Chat");
+      assert.equal(win.artifactName, "Friday-Chat-${version}-${arch}.${ext}");
       assert.nestedPropertyVal(win, "nsis.perMachine", false);
       assert.nestedPropertyVal(win, "nsis.allowElevation", false);
       assert.nestedPropertyVal(win, "nsis.oneClick", false);
