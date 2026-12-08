@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import {
   fridayApi,
+  type FridayModelPad,
   type FridayModelRouting,
   type FridayThinkingLevel,
 } from "../../../lib/fridayApi";
@@ -134,10 +135,30 @@ export function ModelsRoutingPanel() {
             onSelectLane={(laneId: BuiltinLaneId) =>
               void patchRouting({ activeProfile: laneId }, gt("Active lane saved."))
             }
-            onSaveLane={(laneId: BuiltinLaneId, model: string, effort: FridayThinkingLevel) => {
-              const profiles = writeLaneProfile(routing.profiles, laneId, model, effort);
+            onSaveLane={(
+              laneId: BuiltinLaneId,
+              update: {
+                readonly model: string;
+                readonly effort: FridayThinkingLevel;
+                readonly displayName: string | null;
+                readonly preserveModels: boolean;
+              },
+            ) => {
+              const profiles = writeLaneProfile(
+                routing.profiles,
+                laneId,
+                update.model,
+                update.effort,
+                {
+                  displayName: update.displayName,
+                  preserveModels: update.preserveModels,
+                },
+              );
               void patchRouting({ profiles }, gt("Lane profile saved."));
             }}
+            onSavePadLabels={(modelPad: FridayModelPad | null) =>
+              void patchRouting({ modelPad }, gt("Pad labels saved."))
+            }
             onSaveStartup={(next) =>
               void patchRouting(
                 { defaultModel: next.defaultModel, thinkingLevel: next.thinkingLevel },

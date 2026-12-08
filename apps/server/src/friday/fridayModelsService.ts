@@ -9,6 +9,17 @@ import { resolveLanes } from "./fridayModelLanes.ts";
 import type { FridayPaths } from "./fridayPaths.ts";
 
 const name = z.string().trim().min(1).max(500);
+const padAxisLabel = z.string().trim().max(120);
+const modelPadPatch = z.strictObject({
+  labels: z
+    .strictObject({
+      daily: padAxisLabel.nullable().optional(),
+      geeky: padAxisLabel.nullable().optional(),
+      normal: padAxisLabel.nullable().optional(),
+      heavy: padAxisLabel.nullable().optional(),
+    })
+    .optional(),
+});
 const setting = z.union([name, z.record(name, z.unknown()), z.null()]);
 const assignments = z.record(name, setting);
 
@@ -17,6 +28,7 @@ export const modelRoutingPatch = z.strictObject({
   categories: assignments.optional(),
   agents: assignments.optional(),
   activeProfile: name.nullable().optional(),
+  modelPad: modelPadPatch.nullable().optional(),
   defaultModel: name.nullable().optional(),
   thinkingLevel: z
     .enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"])
@@ -30,9 +42,21 @@ type RoutingPatch = z.infer<typeof modelRoutingPatch>;
 const omoKeys: Record<string, string> = {
   profiles: "model_profiles",
   activeProfile: "model_profile",
+  modelPad: "model_pad",
   categories: "categories",
   agents: "agents",
 };
+
+function normalizeModelPad(patch: RoutingPatch["modelPad"]): JsonObject | undefined {
+  if (!patch?.labels) return undefined;
+  const cleaned = Object.fromEntries(
+    Object.entries(patch.labels).flatMap(([axis, raw]) => {
+      const value = text(raw);
+      return value ? [[axis, value]] : [];
+    }),
+  );
+  return Object.keys(cleaned).length > 0 ? { labels: cleaned } : undefined;
+}
 const text = (value: unknown) =>
   typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
 
@@ -127,11 +151,20 @@ export function createFridayModelsService(paths: FridayPaths) {
         throw new FridayError({ status: 400, detail: "Invalid model routing settings." });
       const changes = Object.fromEntries(
         Object.entries(omoKeys).flatMap(([field, key]) => {
+          if (field === "modelPad") return [];
           const value = result.data[field as keyof RoutingPatch];
           return value === undefined ? [] : [[key, value]];
         }),
       );
-      const next = await updateJson(paths.omoConfigPath, (config) => ({ ...config, ...changes }));
+      const next = await updateJson(paths.omoConfigPath, (config) => {
+        const updated: JsonObject = { ...config, ...changes };
+        if (result.data.modelPad !== undefined) {
+          const normalizedPad = normalizeModelPad(result.data.modelPad);
+          if (normalizedPad) updated["model_pad"] = normalizedPad;
+          else delete updated["model_pad"];
+        }
+        return updated;
+      });
       let settings: JsonObject = {};
       if (result.data.defaultModel !== undefined || result.data.thinkingLevel !== undefined) {
         for (const settingsPath of paths.startupSettingsPaths) {

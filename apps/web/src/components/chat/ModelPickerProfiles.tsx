@@ -15,7 +15,7 @@ import {
 
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { updateClientSettings, useClientSettings } from "~/hooks/useSettings";
-import { fridayApi } from "~/lib/fridayApi";
+import { fridayApi, type FridayModelRouting } from "~/lib/fridayApi";
 import { cn } from "~/lib/utils";
 import {
   asyncResultError,
@@ -34,8 +34,11 @@ import {
   laneAtNormalizedPoint,
   laneForGridCell,
   matchLaneForConcreteSelection,
+  resolveLaneDisplayName,
   resolveLaneDisplays,
+  resolvePadAxisLabels,
   type BuiltInLaneId,
+  type ModelPadAxisId,
   type ResolvedLaneDisplay,
 } from "./modelPickerLanes";
 import type { ModelEsque } from "./providerIconUtils";
@@ -64,37 +67,6 @@ const noLanesAtom = Atom.make(null);
 /** Reading the lanes starts omo (about a second), so the composer loads them before the pad opens. */
 export function usePreloadedLanes(enabled: boolean) {
   useAtomMount(enabled ? routingAtom : noLanesAtom);
-}
-
-export const PROFILE_LANE_DISPLAY_NAMES: Readonly<Record<BuiltInLaneId, string>> = {
-  "daily-normal": "Daily Normal",
-  "daily-heavy": "Daily Heavy",
-  "geeky-normal": "Obsessive",
-  "geeky-heavy": "Obsessive Heavy",
-};
-
-export function useActiveProfileLane(input: {
-  readonly enabled: boolean;
-  readonly agent: "complex" | "casual";
-  readonly model: string;
-  readonly effort: string | null;
-  readonly options: ReadonlyArray<ModelEsque>;
-}): BuiltInLaneId | null {
-  const routingResult = useAtomValue(input.enabled ? routingAtom : noLanesAtom);
-  if (!input.enabled || routingResult === null || !AsyncResult.isSuccess(routingResult)) {
-    return null;
-  }
-  const routing = routingResult.value;
-  const lanes = resolveLaneDisplays(routing, input.options);
-  if (!lanes) return null;
-  if (input.agent === "complex" && input.model === "default") {
-    return isBuiltInLaneId(routing.activeProfile) ? routing.activeProfile : "daily-normal";
-  }
-  return matchLaneForConcreteSelection({
-    modelSlug: input.model,
-    effort: input.effort,
-    lanes,
-  });
 }
 
 /**
@@ -153,6 +125,7 @@ export function ModelPickerProfiles(props: {
 
   return (
     <ModelPickerProfilesPad
+      routing={routing}
       lanes={lanes}
       activeLane={activeLane}
       keep={keep}
@@ -169,6 +142,7 @@ export function ModelPickerProfiles(props: {
 }
 
 function ModelPickerProfilesPad(props: {
+  readonly routing: FridayModelRouting | null;
   readonly lanes: Readonly<Record<BuiltInLaneId, ResolvedLaneDisplay>>;
   readonly activeLane: BuiltInLaneId | null;
   readonly keep: boolean;
@@ -178,6 +152,25 @@ function ModelPickerProfilesPad(props: {
   const gt = useGT();
   const padRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ readonly x: number; readonly y: number } | null>(null);
+  const defaultAxisLabels: Readonly<Record<ModelPadAxisId, string>> = {
+    daily: gt("Daily"),
+    geeky: gt("Obsessive"),
+    normal: gt("Normal"),
+    heavy: gt("Heavy"),
+  };
+  const padAxisLabels = resolvePadAxisLabels(props.routing, defaultAxisLabels);
+  const defaultTitles: Readonly<Record<BuiltInLaneId, string>> = {
+    "daily-normal": gt("Daily · Normal"),
+    "daily-heavy": gt("Daily · Heavy"),
+    "geeky-normal": gt("Obsessive · Normal"),
+    "geeky-heavy": gt("Obsessive · Heavy"),
+  };
+  const defaultDisplays: Readonly<Record<BuiltInLaneId, string>> = {
+    "daily-normal": "Daily Normal",
+    "daily-heavy": "Daily Heavy",
+    "geeky-normal": "Obsessive",
+    "geeky-heavy": "Obsessive Heavy",
+  };
   const laneNames: Readonly<
     Record<
       BuiltInLaneId,
@@ -185,23 +178,51 @@ function ModelPickerProfilesPad(props: {
     >
   > = {
     "daily-normal": {
-      title: gt("Daily · Normal"),
-      display: "Daily Normal",
+      title: resolveLaneDisplayName("daily-normal", props.routing, {
+        defaultLaneLabels: defaultTitles,
+        defaultAxisLabels,
+        separator: " · ",
+      }),
+      display: resolveLaneDisplayName("daily-normal", props.routing, {
+        defaultLaneLabels: defaultDisplays,
+        defaultAxisLabels,
+      }),
       description: gt("Gets any task done without fuss."),
     },
     "daily-heavy": {
-      title: gt("Daily · Heavy"),
-      display: "Daily Heavy",
+      title: resolveLaneDisplayName("daily-heavy", props.routing, {
+        defaultLaneLabels: defaultTitles,
+        defaultAxisLabels,
+        separator: " · ",
+      }),
+      display: resolveLaneDisplayName("daily-heavy", props.routing, {
+        defaultLaneLabels: defaultDisplays,
+        defaultAxisLabels,
+      }),
       description: gt("Gets any task done, after thinking it over from more sides."),
     },
     "geeky-normal": {
-      title: gt("Obsessive · Normal"),
-      display: "Obsessive",
+      title: resolveLaneDisplayName("geeky-normal", props.routing, {
+        defaultLaneLabels: defaultTitles,
+        defaultAxisLabels,
+        separator: " · ",
+      }),
+      display: resolveLaneDisplayName("geeky-normal", props.routing, {
+        defaultLaneLabels: defaultDisplays,
+        defaultAxisLabels,
+      }),
       description: gt("Obsessive focus on one hard task."),
     },
     "geeky-heavy": {
-      title: gt("Obsessive · Heavy"),
-      display: "Obsessive Heavy",
+      title: resolveLaneDisplayName("geeky-heavy", props.routing, {
+        defaultLaneLabels: defaultTitles,
+        defaultAxisLabels,
+        separator: " · ",
+      }),
+      display: resolveLaneDisplayName("geeky-heavy", props.routing, {
+        defaultLaneLabels: defaultDisplays,
+        defaultAxisLabels,
+      }),
       description: gt("Obsessive focus on one hard task, checked from every side."),
     },
   };
@@ -279,14 +300,14 @@ function ModelPickerProfilesPad(props: {
                 LANE_PAD_GEOMETRY[shown].col === 0 ? "text-foreground" : "text-muted-foreground"
               }
             >
-              {gt("Daily")}
+              {padAxisLabels.daily}
             </span>
             <span
               className={
                 LANE_PAD_GEOMETRY[shown].col === 1 ? "text-foreground" : "text-muted-foreground"
               }
             >
-              {gt("Obsessive")}
+              {padAxisLabels.geeky}
             </span>
           </div>
           <div className="flex gap-1.5">
@@ -297,7 +318,7 @@ function ModelPickerProfilesPad(props: {
                   LANE_PAD_GEOMETRY[shown].row === 0 ? "text-foreground" : "text-muted-foreground",
                 )}
               >
-                {gt("Heavy")}
+                {padAxisLabels.heavy}
               </span>
               <span
                 className={cn(
@@ -305,7 +326,7 @@ function ModelPickerProfilesPad(props: {
                   LANE_PAD_GEOMETRY[shown].row === 1 ? "text-foreground" : "text-muted-foreground",
                 )}
               >
-                {gt("Normal")}
+                {padAxisLabels.normal}
               </span>
             </div>
             <div

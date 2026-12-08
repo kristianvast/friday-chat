@@ -8,9 +8,12 @@ import {
 import {
   isBuiltInLaneId,
   matchLaneForConcreteSelection,
+  resolveLaneDisplayName,
   resolveLaneDisplays,
+  resolvePadAxisLabels,
   subProviderDisplayName,
   type BuiltInLaneId,
+  type ModelPadAxisId,
   type ResolvedLaneDisplay,
 } from "@t3tools/shared/fridayModelLanes";
 import * as Haptics from "expo-haptics";
@@ -183,6 +186,37 @@ export function ModelPickerProfiles(props: {
     );
   }
 
+  const defaultAxisLabels: Readonly<Record<ModelPadAxisId, string>> = {
+    daily: gt("Daily"),
+    geeky: gt("Obsessive"),
+    normal: gt("Normal"),
+    heavy: gt("Heavy"),
+  };
+  const padAxisLabels = resolvePadAxisLabels(routing, defaultAxisLabels);
+  const defaultLaneTitles: Readonly<Record<BuiltInLaneId, string>> = {
+    "daily-heavy": messages(LANE_META["daily-heavy"].title),
+    "geeky-heavy": messages(LANE_META["geeky-heavy"].title),
+    "daily-normal": messages(LANE_META["daily-normal"].title),
+    "geeky-normal": messages(LANE_META["geeky-normal"].title),
+  };
+  const defaultLaneSubtitles: Readonly<Record<BuiltInLaneId, string>> = {
+    "daily-heavy": messages(LANE_META["daily-heavy"].subtitle),
+    "geeky-heavy": messages(LANE_META["geeky-heavy"].subtitle),
+    "daily-normal": messages(LANE_META["daily-normal"].subtitle),
+    "geeky-normal": messages(LANE_META["geeky-normal"].subtitle),
+  };
+  const laneTitle = (laneId: BuiltInLaneId) =>
+    resolveLaneDisplayName(laneId, routing, {
+      defaultLaneLabels: defaultLaneTitles,
+      defaultAxisLabels,
+    });
+  const laneSubtitle = (laneId: BuiltInLaneId) =>
+    resolveLaneDisplayName(laneId, routing, {
+      defaultLaneLabels: defaultLaneSubtitles,
+      defaultAxisLabels,
+      separator: " · ",
+    });
+
   const displayedLane = activeLaneId ? lanes[activeLaneId] : null;
   const displayedMeta = activeLaneId ? LANE_META[activeLaneId] : null;
 
@@ -197,17 +231,16 @@ export function ModelPickerProfiles(props: {
       <View className="rounded-2xl bg-grouped-card p-3 gap-2">
         <View className="flex-row items-center justify-between px-1">
           <Text className="text-xs font-t3-medium uppercase tracking-wider text-foreground-muted">
-            <T>Daily</T>
+            {padAxisLabels.daily}
           </Text>
           <Text className="text-xs font-t3-medium uppercase tracking-wider text-foreground-muted">
-            <T>Obsessive</T>
+            {padAxisLabels.geeky}
           </Text>
         </View>
         {PAD_ROWS.map((row) => (
           <View key={row[0]} className="flex-row gap-2">
             {row.map((laneId) => {
               const lane = lanes[laneId];
-              const meta = LANE_META[laneId];
               const selected = activeLaneId === laneId;
               const isSaving = savingLane === laneId;
               return (
@@ -224,7 +257,7 @@ export function ModelPickerProfiles(props: {
                 >
                   <View className="flex-row items-center justify-between gap-1">
                     <Text className="text-xs font-t3-semibold text-foreground" numberOfLines={1}>
-                      {messages(meta.title)}
+                      {laneTitle(laneId)}
                     </Text>
                     {isSaving ? (
                       <AppActivityIndicator size="small" />
@@ -245,7 +278,10 @@ export function ModelPickerProfiles(props: {
         ))}
         <View className="flex-row items-center justify-between px-1 pt-0.5">
           <Text className="text-2xs text-foreground-muted">
-            <T>Top: Heavy · Bottom: Normal</T>
+            {gt("Top: {heavy} · Bottom: {normal}", {
+              heavy: padAxisLabels.heavy,
+              normal: padAxisLabels.normal,
+            })}
           </Text>
           <Text className="text-2xs text-foreground-muted">
             {isComplex ? gt("Saved as profile") : gt("Applies model + effort")}
@@ -253,7 +289,7 @@ export function ModelPickerProfiles(props: {
         </View>
       </View>
 
-      {displayedLane && displayedMeta ? (
+      {displayedLane && displayedMeta && activeLaneId ? (
         <View className="rounded-2xl bg-grouped-card p-4 gap-2">
           <View className="flex-row items-center gap-2">
             <SubProviderLogo subProvider={displayedLane.provider} size={18} />
@@ -267,7 +303,7 @@ export function ModelPickerProfiles(props: {
             </View>
           </View>
           <Text className="text-xs font-t3-medium text-foreground-muted">
-            {messages(displayedMeta.subtitle)} · {subProviderDisplayName(displayedLane.provider)}
+            {laneSubtitle(activeLaneId)} · {subProviderDisplayName(displayedLane.provider)}
           </Text>
           <Text className="text-sm text-foreground-muted">
             {messages(displayedMeta.description)}

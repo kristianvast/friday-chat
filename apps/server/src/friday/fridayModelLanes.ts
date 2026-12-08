@@ -56,7 +56,16 @@ export type ResolvedLane = {
   readonly slug: string;
   readonly name: string;
   readonly variant: string;
+  readonly displayName?: string;
 };
+
+function customDisplayName(entry: unknown): string | undefined {
+  if (typeof entry !== "object" || entry === null) return undefined;
+  const raw = (entry as { readonly display_name?: unknown }).display_name;
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
 
 function overrideCandidates(entry: unknown, fallbackVariant: string): Candidate[] | null {
   if (typeof entry !== "object" || entry === null) return null;
@@ -82,22 +91,41 @@ export function resolveLanes(
   return Object.fromEntries(
     laneIds.map((lane) => {
       const builtIn = builtInLanes[lane];
-      const chain =
-        overrideCandidates((byOverride as Record<string, unknown>)[lane], builtIn[0]!.variant) ??
-        builtIn;
+      const override = (byOverride as Record<string, unknown>)[lane];
+      const displayName = customDisplayName(override);
+      const chain = overrideCandidates(override, builtIn[0]!.variant) ?? builtIn;
       for (const candidate of chain) {
         for (const provider of candidate.providers) {
           const found = models.find((m) => m.provider === provider && m.id === candidate.model);
           if (found)
-            return [lane, toLane(provider, candidate.model, found.name, candidate.variant)];
+            return [
+              lane,
+              toLane(provider, candidate.model, found.name, candidate.variant, displayName),
+            ];
         }
       }
       const first = chain[0] ?? builtIn[0]!;
-      return [lane, toLane(first.providers[0]!, first.model, first.model, first.variant)];
+      return [
+        lane,
+        toLane(first.providers[0]!, first.model, first.model, first.variant, displayName),
+      ];
     }),
   ) as Record<LaneId, ResolvedLane>;
 }
 
-function toLane(provider: string, model: string, name: string, variant: string): ResolvedLane {
-  return { provider, model, slug: `${provider}/${model}`, name, variant };
+function toLane(
+  provider: string,
+  model: string,
+  name: string,
+  variant: string,
+  displayName?: string,
+): ResolvedLane {
+  return {
+    provider,
+    model,
+    slug: `${provider}/${model}`,
+    name,
+    variant,
+    ...(displayName ? { displayName } : {}),
+  };
 }

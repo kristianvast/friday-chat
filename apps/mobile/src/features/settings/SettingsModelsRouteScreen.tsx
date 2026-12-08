@@ -1,10 +1,16 @@
 import type { FridayAuthProvider, FridayThinkingLevel } from "@t3tools/shared/fridayApi";
 import {
   BUILT_IN_LANE_IDS,
+  getExplicitLaneDisplayName,
   isBuiltInLaneId,
+  resolveLaneDisplayName,
   resolveLaneDisplays,
+  resolvePadAxisLabels,
   subProviderDisplayName,
+  writeLaneProfileEntry,
+  writeModelPadLabels,
   type BuiltInLaneId,
+  type ModelPadAxisId,
 } from "@t3tools/shared/fridayModelLanes";
 import * as Haptics from "expo-haptics";
 import * as Option from "effect/Option";
@@ -97,6 +103,25 @@ export function SettingsModelsRouteScreen() {
     ? routing.activeProfile
     : "daily-normal";
 
+  const defaultAxisLabels: Readonly<Record<ModelPadAxisId, string>> = {
+    daily: gt("Daily"),
+    geeky: gt("Obsessive"),
+    normal: gt("Normal"),
+    heavy: gt("Heavy"),
+  };
+  const padAxisLabels = resolvePadAxisLabels(routing, defaultAxisLabels);
+  const defaultLaneLabels: Readonly<Record<BuiltInLaneId, string>> = {
+    "daily-heavy": messages(LANE_TITLES["daily-heavy"]),
+    "geeky-heavy": messages(LANE_TITLES["geeky-heavy"]),
+    "daily-normal": messages(LANE_TITLES["daily-normal"]),
+    "geeky-normal": messages(LANE_TITLES["geeky-normal"]),
+  };
+  const laneLabel = (laneId: BuiltInLaneId) =>
+    resolveLaneDisplayName(laneId, routing, {
+      defaultLaneLabels,
+      defaultAxisLabels,
+    });
+
   const handleSelectProfile = (laneId: BuiltInLaneId) => {
     if (!prepared || saving) return;
     void Haptics.selectionAsync();
@@ -113,6 +138,74 @@ export function SettingsModelsRouteScreen() {
       .finally(() => {
         setSaving(false);
       });
+  };
+
+  const handleRenameProfile = (laneId: BuiltInLaneId) => {
+    if (!prepared || !lanes || saving) return;
+    const lane = lanes[laneId];
+    const defaultName = resolveLaneDisplayName(
+      laneId,
+      { modelPad: routing?.modelPad ?? null },
+      { defaultLaneLabels, defaultAxisLabels },
+    );
+    Dialog.prompt({
+      title: gt("Rename profile"),
+      message: gt("Leave blank to use {name}.", { name: defaultName }),
+      placeholder: defaultName,
+      initialValue: getExplicitLaneDisplayName(laneId, routing),
+      confirmText: gt("Save"),
+      onConfirm: (rawName) => {
+        const trimmed = rawName.trim();
+        const profiles = writeLaneProfileEntry(routing?.profiles, laneId, {
+          model: lane.slug,
+          effort: lane.variant,
+          displayName: trimmed.length > 0 ? trimmed : null,
+          preserveModels: true,
+        });
+        setSaving(true);
+        void createMobileFridayClient(prepared)
+          .models.saveModelRouting({ profiles })
+          .then(reload, (err: unknown) => {
+            Dialog.alert(
+              gt("Could not rename profile"),
+              errorMessage(err, gt("Failed to save profile name.")),
+            );
+          })
+          .finally(() => {
+            setSaving(false);
+          });
+      },
+    });
+  };
+
+  const handleRenameAxis = (axis: ModelPadAxisId, axisTitle: string) => {
+    if (!prepared || saving) return;
+    const defaultLabel = defaultAxisLabels[axis];
+    Dialog.prompt({
+      title: axisTitle,
+      message: gt("Leave blank to use {name}.", { name: defaultLabel }),
+      placeholder: defaultLabel,
+      initialValue: routing?.modelPad?.labels?.[axis] ?? "",
+      confirmText: gt("Save"),
+      onConfirm: (rawLabel) => {
+        const modelPad = writeModelPadLabels({
+          ...routing?.modelPad?.labels,
+          [axis]: rawLabel.trim() || null,
+        });
+        setSaving(true);
+        void createMobileFridayClient(prepared)
+          .models.saveModelRouting({ modelPad })
+          .then(reload, (err: unknown) => {
+            Dialog.alert(
+              gt("Could not update pad label"),
+              errorMessage(err, gt("Failed to save pad label.")),
+            );
+          })
+          .finally(() => {
+            setSaving(false);
+          });
+      },
+    });
   };
 
   const handleSelectThinkingLevel = (level: FridayThinkingLevel) => {
@@ -198,10 +291,10 @@ export function SettingsModelsRouteScreen() {
                 <View className="p-3 gap-2" testID="settings-models-pad">
                   <View className="flex-row items-center justify-between px-1">
                     <Text className="text-xs font-t3-medium uppercase tracking-wider text-foreground-muted">
-                      <T>Daily</T>
+                      {padAxisLabels.daily}
                     </Text>
                     <Text className="text-xs font-t3-medium uppercase tracking-wider text-foreground-muted">
-                      <T>Obsessive</T>
+                      {padAxisLabels.geeky}
                     </Text>
                   </View>
                   {PAD_ROWS.map((row) => (
@@ -228,7 +321,7 @@ export function SettingsModelsRouteScreen() {
                                 className="text-xs font-t3-semibold text-foreground"
                                 numberOfLines={1}
                               >
-                                {messages(LANE_TITLES[laneId])}
+                                {laneLabel(laneId)}
                               </Text>
                               <SubProviderLogo subProvider={lane.provider} size={14} />
                             </View>
@@ -250,27 +343,64 @@ export function SettingsModelsRouteScreen() {
                 {BUILT_IN_LANE_IDS.map((laneId) => {
                   const lane = lanes[laneId];
                   return (
-                    <View
+                    <Pressable
                       key={laneId}
-                      className="flex-row items-center justify-between gap-3 border-t border-border-subtle px-4 py-3"
+                      accessibilityRole="button"
+                      disabled={saving}
+                      onPress={() => handleRenameProfile(laneId)}
+                      className="flex-row items-center justify-between gap-3 border-t border-border-subtle px-4 py-3 active:opacity-70"
                     >
                       <View className="flex-row items-center gap-2.5 min-w-0 flex-1">
                         <SubProviderLogo subProvider={lane.provider} size={16} />
                         <View className="min-w-0 flex-1">
                           <Text className="text-sm font-t3-medium text-foreground">
-                            {messages(LANE_TITLES[laneId])}
+                            {laneLabel(laneId)}
                           </Text>
                           <Text className="text-xs text-foreground-muted" numberOfLines={1}>
                             {subProviderDisplayName(lane.provider)} · {lane.shortName}
                           </Text>
                         </View>
                       </View>
-                      <Text className="text-xs font-t3-medium text-foreground-muted">
-                        {lane.variant}
-                      </Text>
-                    </View>
+                      <View className="items-end gap-0.5">
+                        <Text className="text-xs font-t3-medium text-foreground-muted">
+                          {lane.variant}
+                        </Text>
+                        <Text className="text-2xs text-foreground-muted">
+                          <T>Rename</T>
+                        </Text>
+                      </View>
+                    </Pressable>
                   );
                 })}
+              </SettingsSection>
+            ) : null}
+
+            {lanes ? (
+              <SettingsSection title={gt("Pad axis labels")}>
+                {(
+                  [
+                    ["daily", gt("Left column")],
+                    ["geeky", gt("Right column")],
+                    ["heavy", gt("Top row")],
+                    ["normal", gt("Bottom row")],
+                  ] as const
+                ).map(([axis, axisTitle], index) => (
+                  <Pressable
+                    key={axis}
+                    accessibilityRole="button"
+                    disabled={saving}
+                    onPress={() => handleRenameAxis(axis, axisTitle)}
+                    className={cn(
+                      "flex-row items-center justify-between gap-3 px-4 py-3 active:opacity-70",
+                      index > 0 && "border-t border-border-subtle",
+                    )}
+                  >
+                    <Text className="text-sm font-t3-medium text-foreground">{axisTitle}</Text>
+                    <Text className="text-sm text-foreground-muted" numberOfLines={1}>
+                      {padAxisLabels[axis]}
+                    </Text>
+                  </Pressable>
+                ))}
               </SettingsSection>
             ) : null}
 

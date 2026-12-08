@@ -1,11 +1,22 @@
 import type {
+  FridayModelPad,
+  FridayModelPadLabels,
   FridayModelRouting,
   FridayOmoModel,
   FridayResolvedModelProfile,
   FridayThinkingLevel,
+  ModelPadAxisId,
 } from "./fridayModelLanes.ts";
 
-export type { FridayModelRouting, FridayOmoModel, FridayResolvedModelProfile, FridayThinkingLevel };
+export type {
+  FridayModelPad,
+  FridayModelPadLabels,
+  FridayModelRouting,
+  FridayOmoModel,
+  FridayResolvedModelProfile,
+  FridayThinkingLevel,
+  ModelPadAxisId,
+};
 
 export type FridayAgent = "complex" | "casual";
 

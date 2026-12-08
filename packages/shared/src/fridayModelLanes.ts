@@ -1,11 +1,26 @@
 export type FridayThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
+const MODEL_PAD_AXIS_IDS = ["daily", "geeky", "normal", "heavy"] as const;
+export type ModelPadAxisId = (typeof MODEL_PAD_AXIS_IDS)[number];
+
+export interface FridayModelPadLabels {
+  readonly daily?: string | null;
+  readonly geeky?: string | null;
+  readonly normal?: string | null;
+  readonly heavy?: string | null;
+}
+
+export interface FridayModelPad {
+  readonly labels?: FridayModelPadLabels;
+}
+
 export interface FridayResolvedModelProfile {
   readonly provider: string;
   readonly model: string;
   readonly slug: string;
   readonly name: string;
   readonly variant: string;
+  readonly displayName?: string;
 }
 
 export interface FridayOmoModel {
@@ -21,6 +36,7 @@ export interface FridayModelRouting {
   readonly categories?: Readonly<Record<string, string | Readonly<Record<string, unknown>> | null>>;
   readonly agents?: Readonly<Record<string, string | Readonly<Record<string, unknown>> | null>>;
   readonly activeProfile?: string | null;
+  readonly modelPad?: FridayModelPad | null;
   readonly defaultModel?: string | null;
   readonly thinkingLevel?: FridayThinkingLevel | null;
   readonly resolvedProfiles?: Readonly<Record<string, FridayResolvedModelProfile>>;
@@ -86,6 +102,106 @@ export interface ResolvedLaneDisplay {
   readonly slug: string;
   readonly shortName: string;
   readonly variant: string;
+  readonly displayName?: string;
+}
+
+function trimmedNonEmpty(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+export function getExplicitLaneDisplayName(
+  laneId: BuiltInLaneId,
+  routing: Pick<FridayModelRouting, "profiles" | "resolvedProfiles"> | null | undefined,
+): string {
+  return (
+    trimmedNonEmpty(routing?.resolvedProfiles?.[laneId]?.displayName) ??
+    trimmedNonEmpty(routing?.profiles?.[laneId]?.["display_name"]) ??
+    ""
+  );
+}
+
+export function resolvePadAxisLabels(
+  routing: Pick<FridayModelRouting, "modelPad"> | null | undefined,
+  defaults: Readonly<Record<ModelPadAxisId, string>>,
+): Readonly<Record<ModelPadAxisId, string>> {
+  const custom = routing?.modelPad?.labels;
+  return {
+    daily: trimmedNonEmpty(custom?.daily) ?? defaults.daily,
+    geeky: trimmedNonEmpty(custom?.geeky) ?? defaults.geeky,
+    normal: trimmedNonEmpty(custom?.normal) ?? defaults.normal,
+    heavy: trimmedNonEmpty(custom?.heavy) ?? defaults.heavy,
+  };
+}
+
+export function resolveLaneDisplayName(
+  laneId: BuiltInLaneId,
+  routing:
+    | Pick<FridayModelRouting, "profiles" | "resolvedProfiles" | "modelPad">
+    | null
+    | undefined,
+  options: {
+    readonly defaultLaneLabels: Readonly<Record<BuiltInLaneId, string>>;
+    readonly defaultAxisLabels: Readonly<Record<ModelPadAxisId, string>>;
+    readonly separator?: string;
+  },
+): string {
+  const explicit = getExplicitLaneDisplayName(laneId, routing);
+  if (explicit) return explicit;
+  const { col, row } = LANE_PAD_GEOMETRY[laneId];
+  const colAxis: ModelPadAxisId = col === 0 ? "daily" : "geeky";
+  const rowAxis: ModelPadAxisId = row === 0 ? "heavy" : "normal";
+  const customAxes = routing?.modelPad?.labels;
+  if (trimmedNonEmpty(customAxes?.[colAxis]) || trimmedNonEmpty(customAxes?.[rowAxis])) {
+    const axes = resolvePadAxisLabels(routing, options.defaultAxisLabels);
+    return `${axes[colAxis]}${options.separator ?? " "}${axes[rowAxis]}`;
+  }
+  return options.defaultLaneLabels[laneId];
+}
+
+export function writeLaneProfileEntry(
+  existingProfiles: Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined,
+  laneId: BuiltInLaneId,
+  update: {
+    readonly model: string;
+    readonly effort: string;
+    readonly displayName?: string | null;
+    readonly preserveModels?: boolean;
+  },
+): Record<string, Record<string, unknown>> {
+  const next: Record<string, Record<string, unknown>> = {};
+  for (const [key, value] of Object.entries(existingProfiles ?? {})) {
+    next[key] = { ...value };
+  }
+  const current: Record<string, unknown> = { ...next[laneId] };
+  const existingModels = current["models"];
+  const keepExistingModels =
+    update.preserveModels === true && Array.isArray(existingModels) && existingModels.length > 0;
+  if (!keepExistingModels) {
+    current["models"] = [{ model: update.model, variant: update.effort }];
+  }
+  if (update.displayName !== undefined) {
+    const trimmed = trimmedNonEmpty(update.displayName);
+    if (trimmed) {
+      current["display_name"] = trimmed;
+    } else {
+      delete current["display_name"];
+    }
+  }
+  next[laneId] = current;
+  return next;
+}
+
+export function writeModelPadLabels(
+  labels: Partial<Readonly<Record<ModelPadAxisId, string | null | undefined>>>,
+): FridayModelPad | null {
+  const cleaned: Partial<Record<ModelPadAxisId, string>> = {};
+  for (const axis of MODEL_PAD_AXIS_IDS) {
+    const trimmed = trimmedNonEmpty(labels[axis]);
+    if (trimmed) cleaned[axis] = trimmed;
+  }
+  return Object.keys(cleaned).length > 0 ? { labels: cleaned } : null;
 }
 
 function formatLaneModelShortName(raw: string): string {
@@ -168,6 +284,7 @@ function fromResolvedProfile(
   const slug = exactOption?.slug ?? profile.slug;
   const parts = splitSlug(slug);
   const rawName = exactOption?.name ?? profile.name;
+  const displayName = trimmedNonEmpty(profile.displayName);
   return {
     laneId,
     provider: parts.provider || profile.provider,
@@ -175,6 +292,7 @@ function fromResolvedProfile(
     slug,
     shortName: formatLaneModelShortName(rawName),
     variant: profile.variant,
+    ...(displayName ? { displayName } : {}),
   };
 }
 

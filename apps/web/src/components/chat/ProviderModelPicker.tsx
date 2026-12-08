@@ -40,12 +40,7 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
-import {
-  ModelPickerProfiles,
-  PROFILE_LANE_DISPLAY_NAMES,
-  useActiveProfileLane,
-  usePreloadedLanes,
-} from "./ModelPickerProfiles";
+import { ModelPickerProfiles, usePreloadedLanes } from "./ModelPickerProfiles";
 import { getRememberedModelPickerView, rememberModelPickerView } from "../../modelPickerMemory";
 
 const COMPLEX_INSTANCE_ID = defaultInstanceIdForDriver(ProviderDriverKinds.make("omo"));
@@ -245,17 +240,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const triggerLabel = selectedModel
     ? withUnavailable(getDisplayModelName(selectedModel), selectedModel.isUnavailable)
     : triggerTitle;
-  const activeProfileLane = useActiveProfileLane({
-    enabled: offersProfiles,
-    agent: activeInstanceId === COMPLEX_INSTANCE_ID ? "complex" : "casual",
-    model:
-      activeInstanceId === COMPLEX_INSTANCE_ID ? props.model : (selectedModel?.slug ?? props.model),
-    effort: props.currentEffort ?? null,
-    options: selectedInstanceOptions,
-  });
-  const activeProfileLabel = activeProfileLane
-    ? PROFILE_LANE_DISPLAY_NAMES[activeProfileLane]
-    : null;
   const showInstanceBadge =
     activeEntry !== null && shouldShowInstanceBadge(activeEntry, props.instanceEntries);
 
@@ -355,9 +339,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     : undefined;
   const triggerTooltipContent = [
     props.triggerLabel ?? allModelNames ?? triggerLabel,
-    offersProfiles && !selectedEntries && props.triggerLabel === undefined
-      ? activeProfileLabel
-      : null,
     props.triggerDetail,
     shortcutLabel,
   ]
@@ -542,18 +523,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               {triggerText}
             </SharedTooltipTrigger>
           )}
-          {offersProfiles &&
-          activeProfileLabel &&
-          !props.compact &&
-          !selectedEntries &&
-          props.triggerLabel === undefined ? (
-            <span
-              data-chat-provider-model-picker-profile={activeProfileLane}
-              className="hidden shrink-0 text-xs text-muted-foreground sm:inline"
-            >
-              · {activeProfileLabel}
-            </span>
-          ) : null}
           {props.triggerSuffix}
           {selectedModel?.isUnavailable && !selectedEntries && props.triggerLabel === undefined ? (
             <Badge variant="outline" size="sm">

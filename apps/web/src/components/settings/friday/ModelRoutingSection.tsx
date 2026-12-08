@@ -1,11 +1,18 @@
+import { resolveLaneDisplayName, resolvePadAxisLabels } from "@t3tools/shared/fridayModelLanes";
 import { T, useGT, Var } from "gt-react";
 import { CheckIcon, PencilIcon, RefreshCwIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
-import type { FridayModelRouting, FridayThinkingLevel } from "../../../lib/fridayApi";
+import type {
+  FridayModelPad,
+  FridayModelRouting,
+  FridayThinkingLevel,
+  ModelPadAxisId,
+} from "../../../lib/fridayApi";
 import { cn } from "../../../lib/utils";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
+import { Input } from "../../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../../ui/select";
 import { Spinner } from "../../ui/spinner";
 import { SettingsSection } from "../settingsLayout";
@@ -29,6 +36,7 @@ export function ModelRoutingSection({
   onRefreshCatalog,
   onSelectLane,
   onSaveLane,
+  onSavePadLabels,
   onSaveStartup,
 }: {
   readonly routing: FridayModelRouting;
@@ -36,7 +44,16 @@ export function ModelRoutingSection({
   readonly saving: boolean;
   readonly onRefreshCatalog: () => void;
   readonly onSelectLane: (laneId: BuiltinLaneId) => void;
-  readonly onSaveLane: (laneId: BuiltinLaneId, model: string, effort: FridayThinkingLevel) => void;
+  readonly onSaveLane: (
+    laneId: BuiltinLaneId,
+    update: {
+      readonly model: string;
+      readonly effort: FridayThinkingLevel;
+      readonly displayName: string | null;
+      readonly preserveModels: boolean;
+    },
+  ) => void;
+  readonly onSavePadLabels: (modelPad: FridayModelPad | null) => void;
   readonly onSaveStartup: (next: {
     readonly defaultModel: string | null;
     readonly thinkingLevel: FridayThinkingLevel | null;
@@ -44,14 +61,37 @@ export function ModelRoutingSection({
 }) {
   const gt = useGT();
   const [editingLane, setEditingLane] = useState<BuiltinLaneId | null>(null);
+  const [draftName, setDraftName] = useState("");
   const [draftModel, setDraftModel] = useState("");
   const [draftEffort, setDraftEffort] = useState<FridayThinkingLevel>("medium");
 
-  const laneLabels: Readonly<Record<BuiltinLaneId, string>> = {
+  const defaultAxisLabels: Readonly<Record<ModelPadAxisId, string>> = {
+    daily: gt("Daily"),
+    geeky: gt("Obsessive"),
+    normal: gt("Normal"),
+    heavy: gt("Heavy"),
+  };
+
+  const defaultLaneLabels: Readonly<Record<BuiltinLaneId, string>> = {
     "daily-normal": gt("Daily · Normal"),
     "daily-heavy": gt("Daily · Heavy"),
     "geeky-normal": gt("Obsessive · Normal"),
     "geeky-heavy": gt("Obsessive · Heavy"),
+  };
+
+  const padAxisLabels = resolvePadAxisLabels(routing, defaultAxisLabels);
+
+  const labelOptions = {
+    defaultLaneLabels,
+    defaultAxisLabels,
+    separator: " · ",
+  } as const;
+
+  const laneLabels: Readonly<Record<BuiltinLaneId, string>> = {
+    "daily-normal": resolveLaneDisplayName("daily-normal", routing, labelOptions),
+    "daily-heavy": resolveLaneDisplayName("daily-heavy", routing, labelOptions),
+    "geeky-normal": resolveLaneDisplayName("geeky-normal", routing, labelOptions),
+    "geeky-heavy": resolveLaneDisplayName("geeky-heavy", routing, labelOptions),
   };
 
   const resolvedLanes: Record<BuiltinLaneId, ResolvedLane> = {
@@ -78,13 +118,22 @@ export function ModelRoutingSection({
   const startEdit = (laneId: BuiltinLaneId) => {
     const lane = resolvedLanes[laneId];
     setEditingLane(laneId);
+    setDraftName(lane.displayName);
     setDraftModel(lane.model);
     setDraftEffort(lane.effort);
   };
 
   const commitEdit = () => {
     if (!editingLane || !draftModel) return;
-    onSaveLane(editingLane, draftModel, draftEffort);
+    const lane = resolvedLanes[editingLane];
+    const trimmedName = draftName.trim();
+    const unchangedModel = draftModel === lane.model && draftEffort === lane.effort;
+    onSaveLane(editingLane, {
+      model: draftModel,
+      effort: draftEffort,
+      displayName: trimmedName.length > 0 ? trimmedName : null,
+      preserveModels: unchangedModel,
+    });
     setEditingLane(null);
   };
 
@@ -198,9 +247,28 @@ export function ModelRoutingSection({
 
         {editingLane ? (
           <div className="flex flex-col gap-2 rounded-lg border border-border/60 bg-muted/25 p-3 sm:flex-row sm:items-center">
-            <span className="shrink-0 text-xs font-medium text-foreground">
-              {laneLabels[editingLane]}
-            </span>
+            <Input
+              size="compact"
+              className="sm:w-44"
+              value={draftName}
+              placeholder={resolveLaneDisplayName(
+                editingLane,
+                { modelPad: routing.modelPad ?? null },
+                labelOptions,
+              )}
+              aria-label={gt("Profile name")}
+              disabled={saving}
+              onChange={(event) => setDraftName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  commitEdit();
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  setEditingLane(null);
+                }
+              }}
+            />
             <Select value={draftModel} onValueChange={(value) => value && setDraftModel(value)}>
               <SelectTrigger size="compact" className="sm:flex-1" aria-label={gt("Lane model")}>
                 <SelectValue>{draftModel}</SelectValue>
@@ -249,10 +317,14 @@ export function ModelRoutingSection({
       <ModelPadGrid
         lanes={resolvedLanes}
         laneLabels={laneLabels}
+        padAxisLabels={padAxisLabels}
+        defaultAxisLabels={defaultAxisLabels}
+        customPadLabels={routing.modelPad?.labels}
         activeLane={activeLane}
         models={routing.models}
         disabled={saving}
         onSelect={onSelectLane}
+        onSavePadLabels={onSavePadLabels}
       />
 
       <StartupModelRows

@@ -1,7 +1,26 @@
+import type {
+  FridayModelPad,
+  FridayModelPadLabels,
+  FridayModelRouting,
+  FridayOmoModel,
+  FridayResolvedModelProfile,
+  FridayThinkingLevel,
+  ModelPadAxisId,
+} from "@t3tools/shared/fridayModelLanes";
 import * as Schema from "effect/Schema";
 import { readDesktopPrimaryBearerToken } from "../environments/primary/desktopAuth";
 import { isSameOriginBrowserPrimary } from "../environments/primary/httpLayer";
 import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary/target";
+
+export type {
+  FridayModelPad,
+  FridayModelPadLabels,
+  FridayModelRouting,
+  FridayOmoModel,
+  FridayResolvedModelProfile,
+  FridayThinkingLevel,
+  ModelPadAxisId,
+};
 
 export class FridayApiError extends Schema.TaggedError<FridayApiError>()("FridayApiError", {
   status: Schema.Number,
@@ -99,36 +118,6 @@ export interface FridayVerifyResult {
   readonly status: number | null;
   readonly detail: string;
   readonly modelsCount?: number;
-}
-
-export interface FridayOmoModel {
-  readonly id: string;
-  readonly provider: string;
-  readonly name?: string;
-  readonly reasoning?: boolean;
-  readonly contextWindow?: number;
-}
-
-export type FridayThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
-
-export interface FridayResolvedModelProfile {
-  readonly provider: string;
-  readonly model: string;
-  readonly slug: string;
-  readonly name: string;
-  readonly variant: string;
-}
-
-export interface FridayModelRouting {
-  readonly profiles?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
-  readonly categories?: Readonly<Record<string, string | Readonly<Record<string, unknown>> | null>>;
-  readonly agents?: Readonly<Record<string, string | Readonly<Record<string, unknown>> | null>>;
-  readonly activeProfile?: string | null;
-  readonly defaultModel?: string | null;
-  readonly thinkingLevel?: FridayThinkingLevel | null;
-  readonly resolvedProfiles?: Readonly<Record<string, FridayResolvedModelProfile>>;
-  readonly models: readonly FridayOmoModel[];
-  readonly modelsError?: string;
 }
 
 export interface FridayMcpServerView {

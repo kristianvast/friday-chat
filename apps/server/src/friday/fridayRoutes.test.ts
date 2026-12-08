@@ -239,11 +239,20 @@ printf '{"type":"response","id":"%s","success":true,"data":{"models":[{"id":"mod
       expect(
         (
           await fetch("/models/routing", "PUT", {
-            profiles: { "daily-normal": { models: [{ model: "fixture/model", variant: "high" }] } },
+            profiles: {
+              "daily-normal": {
+                display_name: "Quick",
+                models: [{ model: "fixture/model", variant: "high" }],
+              },
+            },
+            modelPad: {
+              labels: { daily: "Fast", geeky: "Deep", normal: "Light", heavy: "Full" },
+            },
           })
         ).status,
       ).toBe(200);
       const overridden = (await (await fetch("/models/routing")).json()) as {
+        readonly modelPad?: { readonly labels?: Record<string, string> };
         readonly resolvedProfiles: Record<string, unknown>;
       };
       expect(overridden.resolvedProfiles["daily-normal"]).toEqual({
@@ -252,7 +261,16 @@ printf '{"type":"response","id":"%s","success":true,"data":{"models":[{"id":"mod
         slug: "fixture/model",
         name: "Fixture",
         variant: "high",
+        displayName: "Quick",
       });
+      expect(overridden.modelPad).toEqual({
+        labels: { daily: "Fast", geeky: "Deep", normal: "Light", heavy: "Full" },
+      });
+      expect((await fetch("/models/routing", "PUT", { modelPad: null })).status).toBe(200);
+      const storedAfterReset = JSON.parse(
+        await NodeFSP.readFile(paths.omoConfigPath, "utf8"),
+      ) as Record<string, unknown>;
+      expect("model_pad" in storedAfterReset).toBe(false);
     });
   });
 

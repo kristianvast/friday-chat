@@ -1,3 +1,7 @@
+import {
+  getExplicitLaneDisplayName,
+  writeLaneProfileEntry,
+} from "@t3tools/shared/fridayModelLanes";
 import type {
   FridayAuthProvider,
   FridayModelRouting,
@@ -61,6 +65,7 @@ export interface ResolvedLane {
   readonly id: BuiltinLaneId;
   readonly model: string;
   readonly effort: FridayThinkingLevel;
+  readonly displayName: string;
   readonly customized: boolean;
 }
 
@@ -70,6 +75,7 @@ export function resolveLane(laneId: BuiltinLaneId, routing: FridayModelRouting):
     id: laneId,
     model: profile?.slug ?? "",
     effort: isThinkingLevel(profile?.variant) ? profile.variant : "medium",
+    displayName: getExplicitLaneDisplayName(laneId, routing),
     customized: Array.isArray(routing.profiles?.[laneId]?.["models"]),
   };
 }
@@ -79,13 +85,17 @@ export function writeLaneProfile(
   laneId: BuiltinLaneId,
   model: string,
   effort: FridayThinkingLevel,
+  options?: {
+    readonly displayName?: string | null;
+    readonly preserveModels?: boolean;
+  },
 ): Record<string, Record<string, unknown>> {
-  const next: Record<string, Record<string, unknown>> = {};
-  for (const [key, value] of Object.entries(existingProfiles ?? {})) {
-    next[key] = { ...value };
-  }
-  next[laneId] = { ...next[laneId], models: [{ model, variant: effort }] };
-  return next;
+  return writeLaneProfileEntry(existingProfiles, laneId, {
+    model,
+    effort,
+    ...(options?.displayName !== undefined ? { displayName: options.displayName } : {}),
+    ...(options?.preserveModels !== undefined ? { preserveModels: options.preserveModels } : {}),
+  });
 }
 
 export function formatModelName(slug: string, models: readonly FridayOmoModel[]): string {

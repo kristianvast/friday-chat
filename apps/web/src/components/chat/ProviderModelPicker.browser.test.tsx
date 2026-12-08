@@ -550,10 +550,18 @@ it("remembers profile vs specific model and provider tab per session and project
   await expect.element(page.getByRole("group", { name: "Switch profile" })).toBeVisible();
 });
 
-it("switches profiles by name in one click, shows active profile name, and opens profile settings", async () => {
+it("keeps profile name out of closed chat trigger, shows custom names when opened, and opens profile settings", async () => {
   window.localStorage.removeItem(MODEL_PICKER_MEMORY_STORAGE_KEY);
   const routingSpy = vi.spyOn(fridayApi, "getModelRouting").mockResolvedValue({
     activeProfile: "daily-normal",
+    modelPad: {
+      labels: {
+        daily: "Fast",
+        geeky: "Deep",
+        normal: "Light",
+        heavy: "Max",
+      },
+    },
     models: [
       { id: "claude-opus-5-5", provider: "anthropic", name: "Claude Opus 5.5" },
       { id: "gpt-6.2-astra", provider: "openai", name: "GPT-6.2 Astra" },
@@ -565,6 +573,7 @@ it("switches profiles by name in one click, shows active profile name, and opens
         slug: "anthropic/claude-opus-5-5",
         name: "Claude Opus 5.5",
         variant: "medium",
+        displayName: "Quick Chat",
       },
       "daily-heavy": {
         provider: "anthropic",
@@ -586,6 +595,7 @@ it("switches profiles by name in one click, shows active profile name, and opens
         slug: "openai/gpt-6.2-astra",
         name: "GPT-6.2 Astra",
         variant: "high",
+        displayName: "Deep Focus",
       },
     },
   });
@@ -660,24 +670,25 @@ it("switches profiles by name in one click, shows active profile name, and opens
     "[data-chat-provider-model-picker]",
   )!;
 
-  await vi.waitFor(() => {
-    expect(
-      trigger.querySelector("[data-chat-provider-model-picker-profile]")?.textContent,
-    ).toContain("Daily Normal");
-  });
+  expect(trigger.querySelector("[data-chat-provider-model-picker-profile]")).toBeNull();
+  expect(trigger.textContent).not.toContain("Quick Chat");
+  expect(trigger.textContent).not.toContain("Daily Normal");
 
   await userEvent.click(trigger);
   await page.getByRole("button", { name: "Profile", exact: true }).click();
-  await page.getByRole("button", { name: "Obsessive Heavy", exact: true }).click();
+  await expect.element(page.getByRole("button", { name: "Quick Chat", exact: true })).toBeVisible();
+  await expect.element(page.getByText("Fast", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Deep", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Deep Focus", exact: true }).click();
 
-  await vi.waitFor(() => {
-    expect(
-      trigger.querySelector("[data-chat-provider-model-picker-profile]")?.textContent,
-    ).toContain("Obsessive Heavy");
-  });
+  expect(trigger.querySelector("[data-chat-provider-model-picker-profile]")).toBeNull();
+  expect(trigger.textContent).not.toContain("Deep Focus");
 
   await userEvent.click(trigger);
   await expect.element(page.getByRole("group", { name: "Switch profile" })).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Deep Focus", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Profile settings" }).click();
   expect(openSettings).toHaveBeenCalledTimes(1);
 });
