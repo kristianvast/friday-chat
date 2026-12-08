@@ -22,6 +22,7 @@ describe("promptLinkSearchFromParams", () => {
         kind: "new",
         prompt: { text: "Fix the bug & add tests = done?", hiddenCharacters: 0 },
         repository: { owner: "pingdotgg", name: "t3code" },
+        project: null,
         provider: "codex",
         model: null,
       },

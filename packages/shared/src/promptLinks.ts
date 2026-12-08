@@ -22,6 +22,8 @@ export type NewThreadLink =
       readonly kind: "new";
       readonly prompt: LinkedPrompt;
       readonly repository: PromptLinkRepository | null;
+      /** A local project folder; it wins over repository on the machine that has it. */
+      readonly project: string | null;
       readonly provider: string | null;
       readonly model: string | null;
     }
@@ -171,6 +173,7 @@ export function parseNewThreadLink(
       kind: "new",
       prompt: prompt.value,
       repository,
+      project: optionalParam(params, "project"),
       provider: optionalParam(params, "provider")?.toLowerCase() ?? null,
       model: optionalParam(params, "model"),
     },
@@ -186,7 +189,7 @@ export function parseThreadLinkPrompt(
 
 export function withoutPromptLinkParams(search: string): string {
   const params = new URLSearchParams(search);
-  for (const key of ["prompt", "repo", "pr", "provider", "model"]) params.delete(key);
+  for (const key of ["prompt", "repo", "project", "pr", "provider", "model"]) params.delete(key);
   const rest = params.toString();
   return rest ? `?${rest}` : "";
 }

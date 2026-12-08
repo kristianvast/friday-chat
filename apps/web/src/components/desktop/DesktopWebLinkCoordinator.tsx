@@ -8,6 +8,7 @@ import {
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
+import { openingNewThreadLink } from "../promptLinks/linkedPrompt";
 import { readPairingAppLink, resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import { useRouter } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
@@ -213,7 +214,9 @@ export function DesktopWebLinkCoordinator() {
     }
     const appPath = promptLinkAppPath(url);
     if (appPath !== null) {
+      const opened = appPath.startsWith("/new") ? openingNewThreadLink() : null;
       await router.navigate({ href: appPath });
+      await opened;
       return;
     }
     const routeParams = router.state.matches.at(-1)?.params ?? {};

@@ -49,6 +49,7 @@ describe("parseNewThreadLink", () => {
         kind: "new",
         prompt: { text: "Rate me", hiddenCharacters: 0 },
         repository: { owner: "pingdotgg", name: "t3code" },
+        project: null,
         provider: "codex",
         model: "gpt-5",
       },
@@ -64,6 +65,16 @@ describe("parseNewThreadLink", () => {
         name: "Hello-World",
       });
     }
+  });
+
+  it("reads a local project folder", () => {
+    const link = parseNewThreadLink(
+      new URLSearchParams({ prompt: "x", project: "/Users/me/projects/app" }).toString(),
+    );
+    expect(link.ok && link.value.kind === "new" && link.value.project).toBe(
+      "/Users/me/projects/app",
+    );
+    expect(withoutPromptLinkParams("?project=%2Fa&tab=1")).toBe("?tab=1");
   });
 
   it("reads a pull request link, whose prompt is optional", () => {

@@ -51,7 +51,11 @@ import { SidebarInset } from "../ui/sidebar";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { suggestAppAccessForRemote } from "../sourceControlAppAccessToast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { placeLinkedPrompt, warnAboutHiddenCharacters } from "./linkedPrompt";
+import {
+  placeLinkedPrompt,
+  takeNewThreadLinkSettle,
+  warnAboutHiddenCharacters,
+} from "./linkedPrompt";
 
 type LinkState =
   | { readonly status: "opening" }
@@ -122,6 +126,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
     openedLinkKeys.has(locationKey) ? { status: "opened" } : { status: "opening" },
   );
   const [started, setStarted] = useState(false);
+  const [settleLink] = useState(takeNewThreadLinkSettle);
   const [launch, setLaunch] = useState<LinkLaunch | null>(null);
   const launchedRef = useRef<LinkLaunch | null>(null);
 
@@ -141,8 +146,11 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
   };
 
   const openDraft = async (project: EnvironmentProject, extraPrompt?: string) => {
+    const text = [link.prompt?.text, extraPrompt].filter(Boolean).join("\n\n");
+    // Seeded before the draft shows, so a link right behind this one gets its own draft.
     const opened = await handleNewThread(scopeProjectRef(project.environmentId, project.id), {
       replace: true,
+      ...(text.length > 0 ? { prompt: text } : {}),
     }).catch(() => null);
     if (opened === null) {
       setState({ status: "failed", message: gt("T3 Code could not open a new thread.") });
@@ -179,7 +187,6 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
         );
       }
     }
-    const text = [link.prompt?.text, extraPrompt].filter(Boolean).join("\n\n");
     if (text.length === 0) return;
     placeLinkedPrompt(
       opened.draftId,
@@ -312,11 +319,17 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
     setStarted(true);
     const pullRequestThread = localPullRequestThread ?? serverPullRequestThread ?? undefined;
     const repository = link.kind === "new" ? link.repository : link.pullRequest;
+    const folderProject =
+      link.kind === "new" && link.project !== null
+        ? recentProjects().find((candidate) => candidate.workspaceRoot === link.project)
+        : undefined;
     const project =
       repository === null ? undefined : findPromptLinkProjects(recentProjects(), repository)[0];
     if (pullRequestThread !== undefined) {
       setState({ status: "opened" });
       setLaunch({ kind: "thread", thread: pullRequestThread });
+    } else if (folderProject !== undefined) {
+      setLaunch({ kind: "draft", project: folderProject });
     } else if (repository === null) {
       setLaunch({ kind: "scratch" });
     } else if (project === undefined) {
@@ -359,6 +372,12 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
     launchedRef.current = launch;
     runLaunch(launch);
   }, [launch]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lets the next queued link open once this one opened its draft, stopped, or left
+  useEffect(() => {
+    if (state.status !== "opening") settleLink();
+    return settleLink;
+  }, [settleLink, state.status]);
 
   switch (state.status) {
     case "opening":
