@@ -369,3 +369,27 @@ describe("omo compaction", () => {
     expect(terminal?.type === "turn.terminal" && terminal.status).toBe("interrupted");
   });
 });
+
+describe("omo transport exit reporting", () => {
+  it("preserves the specific exit reason when finishing a broken turn", () => {
+    const published: Adapter.ProviderAdapterV2Event[] = [];
+    const active = activeTurn(input, turn, (e) => published.push(e), noDialogs, new Map());
+    active.finish(true, false, "OmO RPC process exited (code 42). stderr: boom");
+    const terminal = published.findLast((e) => e.type === "turn.terminal");
+    expect(terminal?.type === "turn.terminal" && terminal.status).toBe("failed");
+    expect(terminal?.type === "turn.terminal" && terminal.failure?.class).toBe("transport_error");
+    expect(terminal?.type === "turn.terminal" && terminal.failure?.message).toBe(
+      "OmO RPC process exited (code 42). stderr: boom",
+    );
+  });
+
+  it("falls back to the default message when a broken turn has no reason", () => {
+    const published: Adapter.ProviderAdapterV2Event[] = [];
+    const active = activeTurn(input, turn, (e) => published.push(e), noDialogs, new Map());
+    active.finish(true);
+    const terminal = published.findLast((e) => e.type === "turn.terminal");
+    expect(terminal?.type === "turn.terminal" && terminal.failure?.message).toBe(
+      "OmO RPC process exited.",
+    );
+  });
+});

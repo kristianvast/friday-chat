@@ -2,13 +2,53 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
-import * as NodeReadline from "node:readline";
 import type { ModelSelection } from "@t3tools/contracts";
 import { plainEngineArgs } from "../binary.ts";
 
 const EPHEMERAL_UI_METHODS = new Set(["confirm", "input", "select", "editor", "question"]);
+const MAX_STDERR_TAIL_CHARS = 8 * 1024;
+const MAX_REASON_STDERR_CHARS = 400;
 
 export const OMO_SESSION_LOCKED_EXIT_CODE = 76;
+
+export type OmoRpcExitInfo = {
+  readonly expected: boolean;
+  readonly reason: string;
+  readonly exitCode: number | null;
+  readonly signal: NodeJS.Signals | null;
+  readonly stderr: string;
+};
+
+export type OmoRpcProtocolError = {
+  readonly lineLength: number;
+  readonly preview: string;
+  readonly error: string;
+};
+
+function summarizeStderr(stderr: string): string | undefined {
+  const collapsed = stderr.replace(/\s+/g, " ").trim();
+  if (!collapsed) return undefined;
+  return collapsed.length > MAX_REASON_STDERR_CHARS
+    ? `...${collapsed.slice(-MAX_REASON_STDERR_CHARS)}`
+    : collapsed;
+}
+
+function formatExitReason(input: {
+  readonly cause?: string | undefined;
+  readonly exitCode: number | null;
+  readonly signal: NodeJS.Signals | null;
+  readonly stderr: string;
+}): string {
+  const base =
+    input.cause ??
+    (input.signal
+      ? `OmO RPC process exited (signal ${input.signal}).`
+      : input.exitCode !== null
+        ? `OmO RPC process exited (code ${input.exitCode}).`
+        : "OmO RPC process exited.");
+  const excerpt = summarizeStderr(input.stderr);
+  return excerpt && !base.includes(excerpt) ? `${base} stderr: ${excerpt}` : base;
+}
 
 export function record(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
@@ -94,7 +134,8 @@ export function connectOmo(input: {
   readonly maxOutputBytes?: number;
   readonly tools?: boolean;
   readonly onEvent: (event: Record<string, unknown>) => void;
-  readonly onExit: () => void;
+  readonly onExit: (info: OmoRpcExitInfo) => void;
+  readonly onProtocolError?: (detail: OmoRpcProtocolError) => void;
 }) {
   const child = NodeChildProcess.spawn(
     input.binary,
@@ -107,57 +148,68 @@ export function connectOmo(input: {
       ...(input.ephemeral ? ["--no-session"] : []),
       ...(input.sessionFile ? ["--session", input.sessionFile] : []),
     ],
-    { cwd: input.cwd, env: input.env, stdio: ["pipe", "pipe", "ignore"] },
+    { cwd: input.cwd, env: input.env, stdio: ["pipe", "pipe", "pipe"] },
   );
   let closed = false;
   let exitCode: number | null = null;
+  let signal: NodeJS.Signals | null = null;
+  let stderrTail = "";
   const pending = new Map<string, Pending>();
-  const lines = NodeReadline.createInterface({ input: child.stdout, crlfDelay: Infinity });
+  const lineChunks: Buffer[] = [];
   const exited = new Promise<void>((resolve) => {
     if (child.exitCode !== null || child.signalCode !== null) return resolve();
     child.once("close", () => resolve());
     child.once("error", () => resolve());
   });
 
+  child.stderr.on("data", (chunk: Buffer) => {
+    stderrTail += chunk.toString("utf8");
+    if (stderrTail.length > MAX_STDERR_TAIL_CHARS) {
+      stderrTail = stderrTail.slice(-MAX_STDERR_TAIL_CHARS);
+    }
+  });
+
   function kill() {
     if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
   }
 
-  function close() {
+  function closeWith(expected: boolean, cause?: string) {
     if (closed) return;
     closed = true;
-    lines.close();
+    lineChunks.length = 0;
+    child.stdout.removeAllListeners("data");
+    child.stdout.removeAllListeners("end");
     child.stdin.destroy();
     if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
-    for (const waiter of pending.values()) waiter.reject(new Error("OmO RPC process closed."));
+    const stderr = stderrTail.trim();
+    const reason = expected
+      ? "OmO RPC process closed."
+      : formatExitReason({ cause, exitCode, signal, stderr });
+    for (const waiter of pending.values()) waiter.reject(new Error(reason));
     pending.clear();
-    input.onExit();
+    input.onExit({ expected, reason, exitCode, signal, stderr });
   }
 
-  child.on("error", close);
-  child.on("exit", (code) => {
-    if (code !== null) exitCode = code;
-  });
-  child.on("close", (code) => {
-    if (code !== null) exitCode = code;
-    close();
-  });
-  child.stdin.on("error", close);
-  if (input.maxOutputBytes !== undefined) {
-    let remaining = input.maxOutputBytes;
-    child.stdout.prependListener("data", (chunk: Buffer) => {
-      remaining -= chunk.length;
-      if (remaining < 0) close();
-    });
+  function close() {
+    closeWith(true);
   }
-  lines.on("line", (line) => {
-    if (line.length > 8 * 1024 * 1024) return close();
-    if (!line.startsWith("{")) return;
+
+  function handleLineBuffer(raw: Buffer) {
+    const trimmed = raw.length > 0 && raw[raw.length - 1] === 0x0d ? raw.subarray(0, -1) : raw;
+    if (trimmed.length === 0 || trimmed[0] !== 0x7b) return;
+    const line = trimmed.toString("utf8");
     let json: unknown;
     try {
       json = JSON.parse(line);
     } catch (error) {
-      if (error instanceof SyntaxError) return;
+      if (error instanceof SyntaxError) {
+        input.onProtocolError?.({
+          lineLength: line.length,
+          preview: line.slice(0, 200),
+          error: error.message,
+        });
+        return;
+      }
       throw error;
     }
     const event = record(json);
@@ -181,6 +233,55 @@ export function connectOmo(input: {
       );
     }
     input.onEvent(event);
+  }
+
+  child.on("error", (error) => closeWith(false, `OmO RPC process error: ${error.message}`));
+  child.on("exit", (code, sig) => {
+    if (code !== null) exitCode = code;
+    if (sig !== null) signal = sig;
+  });
+  child.on("close", (code, sig) => {
+    if (code !== null) exitCode = code;
+    if (sig !== null) signal = sig;
+    closeWith(false);
+  });
+  child.stdin.on("error", (error) => closeWith(false, `OmO RPC stdin error: ${error.message}`));
+
+  let remainingOutputBytes = input.maxOutputBytes;
+  child.stdout.on("data", (chunk: Buffer) => {
+    if (closed) return;
+    if (remainingOutputBytes !== undefined) {
+      remainingOutputBytes -= chunk.length;
+      if (remainingOutputBytes < 0) {
+        closeWith(false, `OmO RPC stdout exceeded maxOutputBytes (${input.maxOutputBytes} bytes).`);
+        return;
+      }
+    }
+    let start = 0;
+    while (start < chunk.length) {
+      if (closed) break;
+      const newline = chunk.indexOf(0x0a, start);
+      if (newline === -1) {
+        lineChunks.push(start === 0 ? chunk : chunk.subarray(start));
+        break;
+      }
+      const piece = chunk.subarray(start, newline);
+      if (lineChunks.length === 0) {
+        handleLineBuffer(piece);
+      } else {
+        lineChunks.push(piece);
+        const full = Buffer.concat(lineChunks);
+        lineChunks.length = 0;
+        handleLineBuffer(full);
+      }
+      start = newline + 1;
+    }
+  });
+  child.stdout.on("end", () => {
+    if (closed || lineChunks.length === 0) return;
+    const full = Buffer.concat(lineChunks);
+    lineChunks.length = 0;
+    handleLineBuffer(full);
   });
 
   return {
@@ -188,6 +289,7 @@ export function connectOmo(input: {
     kill,
     exited,
     exitCode: () => exitCode,
+    stderr: () => stderrTail.trim(),
     respond(id: string, fields: Record<string, unknown>) {
       if (closed) throw new Error("OmO RPC process is not running.");
       child.stdin.write(`${JSON.stringify({ ...fields, type: "extension_ui_response", id })}\n`);
@@ -200,11 +302,17 @@ export function connectOmo(input: {
       if (closed) return Promise.reject(new Error("OmO RPC process is not running."));
       const timeout = AbortSignal.timeout(timeoutMs);
       const stop = signal ? AbortSignal.any([signal, timeout]) : timeout;
+      const commandType = string(command["type"]) ?? "unknown";
       return new Promise((resolve, reject) => {
         stop.throwIfAborted();
         const id = NodeCrypto.randomUUID();
         const abort = () =>
-          complete(reject, new Error("OmO RPC request timed out or was cancelled."));
+          complete(
+            reject,
+            new Error(
+              `OmO RPC request "${commandType}" timed out after ${timeoutMs}ms or was cancelled.`,
+            ),
+          );
         const complete = <A>(done: (value: A) => void, value: A) => {
           stop.removeEventListener("abort", abort);
           pending.delete(id);

@@ -197,7 +197,7 @@ export function activeTurn(
           failure: {
             class: broken ? "transport_error" : "provider_error",
             message: broken
-              ? "OmO RPC process exited."
+              ? (failureMessage ?? "OmO RPC process exited.")
               : (failureMessage ?? "OmO could not complete the response."),
             code: null,
             retryable: null,

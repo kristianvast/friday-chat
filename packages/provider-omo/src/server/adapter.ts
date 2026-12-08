@@ -13,7 +13,7 @@ import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSe
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
-import type * as Cause from "effect/Cause";
+import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Adapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -265,15 +265,38 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
               ...launch,
               preset,
               ...(input.initialNativeThreadId ? { sessionFile: input.initialNativeThreadId } : {}),
-              onExit() {
+              onExit(exitInfo) {
+                if (!exitInfo.expected) {
+                  runFork(
+                    Effect.logError("OmO RPC process exited unexpectedly", {
+                      threadId: boundThread?.appThreadId ?? input.threadId,
+                      providerSessionId: input.providerSessionId,
+                      sessionFile: input.initialNativeThreadId ?? null,
+                      activeTurnId: current?.turn.id ?? null,
+                      reason: exitInfo.reason,
+                      exitCode: exitInfo.exitCode,
+                      signal: exitInfo.signal,
+                      ...(exitInfo.stderr ? { stderr: exitInfo.stderr } : {}),
+                    }),
+                  );
+                }
                 if (compactFiber) {
                   runFork(Fiber.interrupt(compactFiber));
                   compactFiber = undefined;
                 }
-                current?.finish(true);
+                current?.finish(true, false, exitInfo.expected ? undefined : exitInfo.reason);
                 current = undefined;
                 dialogs.close();
                 Queue.endUnsafe(queue);
+              },
+              onProtocolError(detail) {
+                runFork(
+                  Effect.logWarning("OmO RPC stdout line failed to parse as JSON", {
+                    threadId: boundThread?.appThreadId ?? input.threadId,
+                    providerSessionId: input.providerSessionId,
+                    ...detail,
+                  }),
+                );
               },
               onEvent(event) {
                 const name = event.type === "session_info_changed" ? string(event.name) : undefined;
@@ -346,7 +369,19 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
         const invoke = <A>(operation: (signal: AbortSignal) => Promise<A>, detail: string) =>
           Effect.tryPromise({
             try: operation,
-            catch: () => invalid(detail),
+            catch: (error) => {
+              const causeMessage = error instanceof Error ? error.message : String(error);
+              const stderr = rpc.stderr();
+              runFork(
+                Effect.logError(detail, {
+                  threadId: boundThread?.appThreadId ?? input.threadId,
+                  providerSessionId: input.providerSessionId,
+                  cause: causeMessage,
+                  ...(stderr ? { stderr } : {}),
+                }),
+              );
+              return invalid(causeMessage ? `${detail}: ${causeMessage}` : detail);
+            },
           });
         const getState = invoke(
           (signal) => rpc.request({ type: "get_state" }, signal),
@@ -630,10 +665,13 @@ export const OmoAdapterV2Driver: ProviderAdapterDriver<
               (signal) => rpc.request({ type: "prompt", ...payload }, signal),
               "OmO did not accept the prompt",
             ).pipe(
-              Effect.onError(() =>
+              Effect.onError((cause) =>
                 Effect.sync(() => {
                   if (current === active) {
-                    active.finish(false, true);
+                    const squashed = Cause.squash(cause);
+                    const message =
+                      squashed instanceof Error && squashed.message ? squashed.message : undefined;
+                    active.finish(false, true, message);
                     current = undefined;
                   }
                 }),
