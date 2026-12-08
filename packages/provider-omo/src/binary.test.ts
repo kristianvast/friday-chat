@@ -4,7 +4,13 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
 
-import { isProvisionedOmoBinary, resolveOmoBinary, resolveOmoUpdateBinary } from "./binary.ts";
+import {
+  findInstalledOmoBinary,
+  isDefaultOmoBinaryPath,
+  isProvisionedOmoBinary,
+  resolveOmoBinary,
+  resolveOmoUpdateBinary,
+} from "./binary.ts";
 
 it("prefers the explicit engine, then the bundled build, then the newest provisioned runtime, then ~/.local/bin", async () => {
   const homeDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "omo-binary-test-"));
@@ -65,6 +71,37 @@ it("resolveOmoUpdateBinary skips provisioned binary-runtime copies and prefers i
     );
     expect(resolveOmoUpdateBinary({ homeDir, env: {} })).toBe(custom);
     expect(resolveOmoUpdateBinary({ homeDir, env: { FRIDAY_OMO_BIN: local } })).toBe(local);
+  } finally {
+    await NodeFSP.rm(homeDir, { recursive: true, force: true });
+  }
+});
+
+it("resolves Windows omo.exe candidates and reports undefined when no binary is installed", async () => {
+  const homeDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "omo-win-bin-test-"));
+  try {
+    const repoRoot = NodePath.join(homeDir, "repo");
+    const localAppData = NodePath.join(homeDir, "LocalAppData");
+    const env = { LOCALAPPDATA: localAppData, PATH: "" };
+    expect(isDefaultOmoBinaryPath("omo")).toBe(true);
+    expect(isDefaultOmoBinaryPath("omo.exe")).toBe(true);
+    expect(isDefaultOmoBinaryPath("/custom/omo")).toBe(false);
+    expect(findInstalledOmoBinary({ homeDir, repoRoot, env, platform: "win32" })).toBeUndefined();
+
+    const programsExe = NodePath.join(localAppData, "Programs", "omo", "omo.exe");
+    await NodeFSP.mkdir(NodePath.dirname(programsExe), { recursive: true });
+    await NodeFSP.writeFile(programsExe, "");
+    expect(findInstalledOmoBinary({ homeDir, repoRoot, env, platform: "win32" })).toBe(programsExe);
+
+    const localExe = NodePath.join(homeDir, ".local", "bin", "omo.exe");
+    await NodeFSP.mkdir(NodePath.dirname(localExe), { recursive: true });
+    await NodeFSP.writeFile(localExe, "");
+    expect(resolveOmoBinary({ homeDir, repoRoot, env, platform: "win32" })).toBe(localExe);
+
+    const runtimeExe = NodePath.join(homeDir, ".omo", "binary-runtime", "5.1.101", "omo.exe");
+    await NodeFSP.mkdir(NodePath.dirname(runtimeExe), { recursive: true });
+    await NodeFSP.writeFile(runtimeExe, "");
+    await NodeFSP.writeFile(NodePath.join(NodePath.dirname(runtimeExe), ".provisioned"), "");
+    expect(resolveOmoBinary({ homeDir, repoRoot, env, platform: "win32" })).toBe(runtimeExe);
   } finally {
     await NodeFSP.rm(homeDir, { recursive: true, force: true });
   }

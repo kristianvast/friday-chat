@@ -574,6 +574,27 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       );
 
       assert.nestedPropertyVal(linux, "linux.desktop.entry.StartupWMClass", "com.t3tools.T3Code");
+      assert.nestedPropertyVal(linux, "linux.executableName", "friday-agents-chat");
+      assert.equal(linux.productName, "Friday Agents Chat");
+    }),
+  );
+
+  it.effect("configures Windows NSIS as per-user Friday Agents Chat without elevation", () =>
+    Effect.gen(function* () {
+      const win = yield* createBuildConfig(
+        "win",
+        "nsis",
+        "0.1.16",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+      assert.equal(win.productName, "Friday Agents Chat");
+      assert.nestedPropertyVal(win, "nsis.perMachine", false);
+      assert.nestedPropertyVal(win, "nsis.allowElevation", false);
+      assert.nestedPropertyVal(win, "nsis.oneClick", false);
+      assert.nestedPropertyVal(win, "nsis.allowToChangeInstallationDirectory", false);
     }),
   );
 

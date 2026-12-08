@@ -370,3 +370,167 @@ for await (const line of createInterface({ input: process.stdin })) {
       assert.include(failure.message, "omo update");
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
+
+it.live(
+  "skips redundant set_model calls across turns on the same model and uses session scope on switch",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "friday-omo-selection-" });
+      const logPath = `${dir}/rpc.jsonl`;
+      const binaryPath = writeFakeCli({
+        directory: dir,
+        name: "omo",
+        source: `
+import { createInterface } from "node:readline";
+import * as fs from "node:fs";
+const args = process.argv.slice(2);
+const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+const logFile = ${JSON.stringify(logPath)};
+let model = { provider: "google", id: "gemini-4-neon", contextWindow: 200000 };
+let thinkingLevel = "medium";
+for await (const line of createInterface({ input: process.stdin })) {
+  const cmd = JSON.parse(line);
+  fs.appendFileSync(logFile, JSON.stringify(cmd) + "\\n");
+  if (cmd.type === "get_protocol_info") {
+    process.stdout.write(JSON.stringify({ id: cmd.id, type: "response", success: true, data: { capabilities: ["session_model_scope"] } }) + "\\n");
+  } else if (cmd.type === "get_state") {
+    process.stdout.write(JSON.stringify({ id: cmd.id, type: "response", success: true, data: { sessionFile: "/fake/s.jsonl", effectivePermissionPreset: flag("--permission-preset"), model, thinkingLevel } }) + "\\n");
+  } else if (cmd.type === "set_model") {
+    model = { provider: cmd.provider, id: cmd.modelId, contextWindow: 200000 };
+    process.stdout.write(JSON.stringify({ id: cmd.id, type: "response", success: true, data: model }) + "\\n");
+  } else if (cmd.type === "set_thinking_level") {
+    thinkingLevel = cmd.level;
+    process.stdout.write(JSON.stringify({ id: cmd.id, type: "response", success: true, data: {} }) + "\\n");
+  } else if (cmd.type === "get_entries") {
+    process.stdout.write(JSON.stringify({ id: cmd.id, type: "response", success: true, data: { leafId: "e1" } }) + "\\n");
+  } else if (cmd.type === "prompt") {
+    process.stdout.write(JSON.stringify({ id: cmd.id, type: "response", success: true, data: {} }) + "\\n");
+    process.stdout.write(JSON.stringify({ type: "agent_end", messages: [{ role: "assistant", stopReason: "stop", content: [{ type: "text", text: "ok" }] }] }) + "\\n");
+    process.stdout.write(JSON.stringify({ type: "agent_settled" }) + "\\n");
+  }
+}
+`,
+      });
+      const adapter = yield* OmoAdapterV2Driver.create({
+        instanceId: INSTANCE_ID,
+        displayName: undefined,
+        enabled: true,
+        environment: [],
+        config: { ...defaultOmoSettings(), binaryPath },
+      });
+      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        cwd: dir,
+      });
+      const neon = {
+        instanceId: INSTANCE_ID,
+        model: "google/gemini-4-neon",
+        options: [{ id: "thinking", value: "medium" }],
+      };
+      const opus = {
+        instanceId: INSTANCE_ID,
+        model: "anthropic/claude-opus-5-5",
+        options: [{ id: "thinking", value: "high" }],
+      };
+      const runtime = yield* adapter.openSession({
+        threadId: PARENT_ID,
+        providerSessionId: ProviderSessionId.make("provider-session-omo-selection"),
+        modelSelection: neon,
+        runtimePolicy,
+      });
+      const providerThread = yield* runtime.ensureThread({
+        threadId: PARENT_ID,
+        modelSelection: neon,
+        runtimePolicy,
+      });
+      const terminals =
+        yield* Queue.unbounded<
+          Extract<ProviderAdapter.ProviderAdapterV2Event, { type: "turn.terminal" }>
+        >();
+      const fiber = yield* Stream.runForEach(runtime.events, (event) =>
+        event.type === "turn.terminal" ? Queue.offer(terminals, event) : Effect.void,
+      ).pipe(Effect.forkScoped);
+
+      const now = yield* DateTime.now;
+      const runTurn = (ordinal: number, modelSelection: typeof neon) => {
+        const runId = RunId.make(`run:selection:${ordinal}`);
+        return runtime.startTurn({
+          appThread: {
+            createdBy: "user",
+            creationSource: "web",
+            id: PARENT_ID,
+            projectId: "project:fixture:omo" as OrchestrationV2AppThread["projectId"],
+            title: "Selection",
+            providerInstanceId: INSTANCE_ID,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            activeProviderThreadId: null,
+            lineage: {
+              parentThreadId: null,
+              relationshipToParent: null,
+              rootThreadId: PARENT_ID,
+              sideChat: false,
+            },
+            forkedFrom: null,
+            createdAt: now,
+            updatedAt: now,
+            archivedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: null,
+            deletedAt: null,
+          },
+          threadId: PARENT_ID,
+          runId,
+          runOrdinal: ordinal,
+          providerTurnOrdinal: ordinal,
+          attemptId: RunAttemptId.make(`run-attempt:${runId}:1`),
+          rootNodeId: NodeId.make(`node:${runId}:root`),
+          providerThread,
+          message: {
+            messageId: `message:selection:${ordinal}` as never,
+            text: `turn ${ordinal}`,
+            attachments: [],
+            createdBy: "user",
+            creationSource: "web",
+          },
+          modelSelection,
+          runtimePolicy,
+        });
+      };
+
+      // Turn 1 & 2 on initial model (google/gemini-4-neon): no set_model sent.
+      yield* runTurn(1, neon);
+      yield* Queue.take(terminals).pipe(Effect.timeout("5 seconds"));
+      yield* runTurn(2, neon);
+      yield* Queue.take(terminals).pipe(Effect.timeout("5 seconds"));
+      // Turn 3 switches to opus: session-scoped set_model sent once.
+      yield* runTurn(3, opus);
+      yield* Queue.take(terminals).pipe(Effect.timeout("5 seconds"));
+      // Turn 4 stays on opus: no second set_model sent.
+      yield* runTurn(4, opus);
+      yield* Queue.take(terminals).pipe(Effect.timeout("5 seconds"));
+      yield* Fiber.interrupt(fiber);
+
+      const sent = (yield* fs.readFileString(logPath))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      const setModelCalls = sent
+        .filter((c) => c["type"] === "set_model")
+        .map(({ id: _id, ...rest }) => rest);
+      assert.deepEqual(setModelCalls, [
+        {
+          type: "set_model",
+          provider: "anthropic",
+          modelId: "claude-opus-5-5",
+          scope: "session",
+        },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);

@@ -26,15 +26,20 @@ import type * as Path from "effect/Path";
 import type * as FileSystem from "effect/FileSystem";
 import type { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
-import { withOmoAgentDirectory } from "../binary.ts";
+import {
+  findInstalledOmoBinary,
+  isDefaultOmoBinaryPath,
+  withOmoAgentDirectory,
+} from "../binary.ts";
 import { CASUAL_AGENT_FOLDER, ensureAgentFolders, ensureComplexRules } from "../agentFolders.ts";
-import { discoverOmo, discoverOmoCommandsForCwd } from "./status.ts";
+import { canAutoInstallOmo, resolveOmoHomeDir } from "../installer.ts";
+import { discoverOmo, discoverOmoCommandsForCwd, OMO_DEFAULT_MODEL } from "./status.ts";
 import { runtimeModes } from "./launch.ts";
 import { maybeAutoUpdateOmo, resolveOmoMaintenanceCapabilities } from "./maintenance.ts";
 import { makeTextGeneration } from "./textGeneration.ts";
 import { omoUsageReader } from "./usage.ts";
 import { OmoSettings } from "../settings.ts";
-import { defaultOmoSettings, OmoAdapterV2Driver, omoBinary } from "./adapter.ts";
+import { createOmoAdapter, defaultOmoSettings, omoBinary } from "./adapter.ts";
 import { OMO_LABEL, OMO_PROVIDER } from "./capabilities.ts";
 
 export type OmoDriverEnv =
@@ -58,13 +63,17 @@ export const OmoDriver: ProviderDriver<OmoSettings, OmoDriverEnv, Path.Path> = {
     const httpClient = yield* HttpClient.HttpClient;
     const latestVersions = yield* ProviderLatestVersions.ProviderLatestVersions;
     const { instanceId, enabled, config, accentColor, displayName } = input;
-    const env = withOmoAgentDirectory(
-      yield* mergeProviderInstanceEnvironment(input.environment, process.env),
-      config,
-    );
-    if (enabled && config.agentFolder === CASUAL_AGENT_FOLDER) ensureAgentFolders();
-    else if (enabled) ensureComplexRules();
+    const mergedEnv = yield* mergeProviderInstanceEnvironment(input.environment, process.env);
+    const homeDir = resolveOmoHomeDir(mergedEnv);
+    const env = withOmoAgentDirectory(mergedEnv, config, homeDir);
+    const prepareFolders = () => {
+      if (enabled && config.agentFolder === CASUAL_AGENT_FOLDER)
+        ensureAgentFolders(homeDir, { env });
+      else if (enabled) ensureComplexRules(homeDir);
+    };
+    prepareFolders();
     const binary = () => omoBinary(config, env);
+    const runFork = Effect.runForkWith(yield* Effect.context<never>());
     const fail = (cause: unknown) =>
       new ProviderDriverError({
         driver: OMO_PROVIDER,
@@ -76,9 +85,31 @@ export const OmoDriver: ProviderDriver<OmoSettings, OmoDriverEnv, Path.Path> = {
       driverKind: OMO_PROVIDER,
       continuationKey: `${OMO_PROVIDER}:session-file`,
     };
-    const orchestrationAdapter = yield* OmoAdapterV2Driver.create(input).pipe(
-      Effect.mapError(fail),
-    );
+    let managedSnapshot: ManagedServerProvider | undefined;
+    let installProgressMessage: string | null = null;
+    let installErrorMessage: string | null = null;
+    const triggerSnapshotRefresh = () => {
+      if (managedSnapshot) runFork(managedSnapshot.refresh.pipe(Effect.ignore));
+    };
+    const orchestrationAdapter = yield* createOmoAdapter(input, {
+      onInstallProgress: (progress) => {
+        if (installProgressMessage === progress.message) return;
+        installProgressMessage = progress.message;
+        installErrorMessage = null;
+        triggerSnapshotRefresh();
+      },
+      onInstallError: (message) => {
+        installProgressMessage = null;
+        installErrorMessage = `Could not install Friday Engine: ${message}`;
+        triggerSnapshotRefresh();
+      },
+      onInstallSuccess: () => {
+        installProgressMessage = null;
+        installErrorMessage = null;
+        prepareFolders();
+        triggerSnapshotRefresh();
+      },
+    }).pipe(Effect.mapError(fail));
     const initial = (checkedAt: string): ServerProvider => ({
       instanceId,
       driver: OMO_PROVIDER,
@@ -105,6 +136,46 @@ export const OmoDriver: ProviderDriver<OmoSettings, OmoDriverEnv, Path.Path> = {
       const checkedAt = yield* timestamp;
       const base = initial(checkedAt);
       if (!enabled) return base;
+      if (
+        isDefaultOmoBinaryPath(config.binaryPath) &&
+        findInstalledOmoBinary({ env, homeDir }) === undefined &&
+        canAutoInstallOmo()
+      ) {
+        const { message: _initialMessage, ...pending } = base;
+        const defaultModels = providerModelsFromSettings(
+          [OMO_DEFAULT_MODEL],
+          config.customModels,
+          null,
+        );
+        if (installProgressMessage !== null) {
+          return {
+            ...pending,
+            installed: false,
+            version: null,
+            status: "warning",
+            models: defaultModels,
+            message: installProgressMessage,
+          };
+        }
+        if (installErrorMessage !== null) {
+          return {
+            ...pending,
+            installed: false,
+            version: null,
+            status: "error",
+            models: defaultModels,
+            message: installErrorMessage,
+          };
+        }
+        return {
+          ...pending,
+          installed: false,
+          version: null,
+          status: "ready",
+          models: defaultModels,
+          message: "Friday Engine will install automatically on first use.",
+        };
+      }
       const executable = binary();
       const cwd = host.paths.cwd;
       const [version, models] = yield* Effect.all(
@@ -159,7 +230,6 @@ export const OmoDriver: ProviderDriver<OmoSettings, OmoDriverEnv, Path.Path> = {
         }),
       );
     const snapshotSettings = yield* makeProviderSnapshotSettingsSource(config);
-    let managedSnapshot: ManagedServerProvider | undefined;
     const snapshot = yield* makeManagedServerProvider<ProviderSnapshotSettings<OmoSettings>>({
       resolveMaintenance,
       getSettings: snapshotSettings.getSettings,
@@ -204,9 +274,12 @@ export const OmoDriver: ProviderDriver<OmoSettings, OmoDriverEnv, Path.Path> = {
       continuationIdentity,
       orchestrationAdapter,
       snapshot,
-      textGeneration: makeTextGeneration(binary(), env, enabled),
+      textGeneration: makeTextGeneration(binary, env, enabled),
       snapshotForCwd: (workspaceCwd) =>
-        !enabled
+        !enabled ||
+        (isDefaultOmoBinaryPath(config.binaryPath) &&
+          findInstalledOmoBinary({ env, homeDir }) === undefined &&
+          canAutoInstallOmo())
           ? snapshot.getSnapshot
           : Effect.all([
               snapshot.getSnapshot,

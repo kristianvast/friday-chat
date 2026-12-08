@@ -2,6 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 
 export const CASUAL_AGENT_FOLDER = "~/.friday/agents/casual";
 
@@ -32,7 +33,22 @@ const CASUAL_OFF = [
   "terminal",
 ];
 
-const FRIDAY_APP = "/Applications/Friday.app/Contents/MacOS/Friday";
+export function resolveFridayExecutable({
+  homeDir = NodeOS.homedir(),
+  platform = HostProcess.Platform.defaultValue(),
+  env = process.env,
+}: {
+  readonly homeDir?: string;
+  readonly platform?: NodeJS.Platform;
+  readonly env?: NodeJS.ProcessEnv;
+} = {}): string {
+  if (platform === "darwin") return "/Applications/Friday.app/Contents/MacOS/Friday";
+  if (platform === "win32") {
+    const localAppData = env["LOCALAPPDATA"]?.trim() || NodePath.join(homeDir, "AppData", "Local");
+    return NodePath.join(localAppData, "Programs", "Friday", "friday.exe");
+  }
+  return NodePath.join(homeDir, ".local", "bin", "friday");
+}
 
 const CASUAL_SYSTEM_PROMPT = `You are Friday in Casual mode: a plain coding agent for quick questions and small jobs.
 
@@ -70,57 +86,114 @@ export function ensureComplexRules(homeDir = NodeOS.homedir()): void {
   if (next !== current) NodeFS.writeFileSync(path, next, "utf8");
 }
 
-function linkOnce(target: string, path: string) {
-  if (!exists(path) && exists(target)) NodeFS.symlinkSync(target, path);
+function linkOnce(
+  target: string,
+  path: string,
+  platform: NodeJS.Platform = HostProcess.Platform.defaultValue(),
+) {
+  if (exists(path) || !exists(target)) return;
+  if (platform !== "win32") {
+    NodeFS.symlinkSync(target, path);
+    return;
+  }
+  if (NodeFS.statSync(target).isDirectory()) {
+    NodeFS.symlinkSync(NodePath.resolve(target), path, "junction");
+    return;
+  }
+  try {
+    NodeFS.linkSync(target, path);
+  } catch (error) {
+    if (error instanceof Error && "code" in error) {
+      NodeFS.copyFileSync(target, path);
+      return;
+    }
+    throw error;
+  }
 }
 
-export function mirrorProjectFolder(cwd: string): void {
+export function mirrorProjectFolder(
+  cwd: string,
+  platform: NodeJS.Platform = HostProcess.Platform.defaultValue(),
+): void {
   const friday = NodePath.join(cwd, ".friday");
   const omo = NodePath.join(cwd, ".omo");
+  if (platform === "win32") {
+    if (exists(omo) && !exists(friday))
+      NodeFS.symlinkSync(NodePath.resolve(omo), friday, "junction");
+    else if (exists(friday) && !exists(omo))
+      NodeFS.symlinkSync(NodePath.resolve(friday), omo, "junction");
+    return;
+  }
   if (exists(omo) && !exists(friday)) NodeFS.symlinkSync(".omo", friday);
   else if (exists(friday) && !exists(omo)) NodeFS.symlinkSync(".friday", omo);
 }
 
-function sharedDefaults(sharedDir: string): Record<string, unknown> {
+function readJsonObject(path: string): Record<string, unknown> {
   try {
-    const shared: unknown = JSON.parse(
-      NodeFS.readFileSync(NodePath.join(sharedDir, "settings.json"), "utf8"),
-    );
-    if (typeof shared !== "object" || shared === null) return {};
-    return Object.fromEntries(
-      Object.entries(shared).filter(([key]) =>
-        ["defaultProvider", "defaultModel", "defaultThinkingLevel", "retry"].includes(key),
-      ),
-    );
+    const parsed: unknown = JSON.parse(NodeFS.readFileSync(path, "utf8"));
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
+    return Object.fromEntries(Object.entries(parsed));
   } catch (error) {
     if (error instanceof SyntaxError || (error instanceof Error && "code" in error)) return {};
     throw error;
   }
 }
 
-export function ensureAgentFolders(homeDir = NodeOS.homedir()): void {
+function mergeCasualSettings(sharedDir: string, casualSettingsPath: string): string {
+  const shared = readJsonObject(NodePath.join(sharedDir, "settings.json"));
+  const existing = readJsonObject(casualSettingsPath);
+  const {
+    packages: _sharedPackages,
+    disabledBuiltinExtensions: sharedDisabled,
+    todo: sharedTodo,
+    ...inherited
+  } = shared;
+  const disabledBuiltinExtensions = Array.from(
+    new Set([
+      ...(Array.isArray(sharedDisabled)
+        ? sharedDisabled.filter((item): item is string => typeof item === "string")
+        : []),
+      ...CASUAL_OFF,
+    ]),
+  );
+  const todoBase =
+    typeof sharedTodo === "object" && sharedTodo !== null && !Array.isArray(sharedTodo)
+      ? Object.fromEntries(Object.entries(sharedTodo))
+      : {};
+  const merged: Record<string, unknown> = {
+    ...inherited,
+    ...(existing["packages"] !== undefined ? { packages: existing["packages"] } : {}),
+    disabledBuiltinExtensions,
+    todo: { ...todoBase, firstTurnPlan: "off" },
+  };
+  return `${JSON.stringify(merged, null, 2)}\n`;
+}
+
+export function ensureAgentFolders(
+  homeDir = NodeOS.homedir(),
+  options: { readonly platform?: NodeJS.Platform; readonly env?: NodeJS.ProcessEnv } = {},
+): void {
+  const platform = options.platform ?? HostProcess.Platform.defaultValue();
+  const env = options.env ?? process.env;
   const shared = NodePath.join(homeDir, ".omo", "agent");
   const agents = NodePath.join(homeDir, ".friday", "agents");
   const casual = NodePath.join(agents, "casual");
   NodeFS.mkdirSync(NodePath.join(casual, "extensions"), { recursive: true });
   for (const name of SHARED_SIGN_INS) {
-    linkOnce(NodePath.join(shared, name), NodePath.join(casual, name));
+    linkOnce(NodePath.join(shared, name), NodePath.join(casual, name), platform);
   }
-  writeOnce(
-    NodePath.join(casual, "settings.json"),
-    `${JSON.stringify(
-      {
-        ...sharedDefaults(shared),
-        disabledBuiltinExtensions: CASUAL_OFF,
-        todo: { firstTurnPlan: "off" },
-      },
-      null,
-      2,
-    )}\n`,
-  );
+  const casualSettingsPath = NodePath.join(casual, "settings.json");
+  const nextSettings = mergeCasualSettings(shared, casualSettingsPath);
+  const currentSettings = exists(casualSettingsPath)
+    ? NodeFS.readFileSync(casualSettingsPath, "utf8")
+    : "";
+  if (nextSettings !== currentSettings) {
+    NodeFS.writeFileSync(casualSettingsPath, nextSettings, "utf8");
+  }
   writeOnce(NodePath.join(casual, "SYSTEM.md"), CASUAL_SYSTEM_PROMPT);
-  const mcpServers = exists(FRIDAY_APP) ? { friday: { command: FRIDAY_APP, args: ["--mcp"] } } : {};
+  const fridayApp = resolveFridayExecutable({ homeDir, platform, env });
+  const mcpServers = exists(fridayApp) ? { friday: { command: fridayApp, args: ["--mcp"] } } : {};
   writeOnce(NodePath.join(casual, "mcp.json"), `${JSON.stringify({ mcpServers }, null, 2)}\n`);
   ensureComplexRules(homeDir);
-  linkOnce(shared, NodePath.join(agents, "complex"));
+  linkOnce(shared, NodePath.join(agents, "complex"), platform);
 }

@@ -4,7 +4,12 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
 
-import { ensureAgentFolders, ensureComplexRules, mirrorProjectFolder } from "./agentFolders.ts";
+import {
+  ensureAgentFolders,
+  ensureComplexRules,
+  mirrorProjectFolder,
+  resolveFridayExecutable,
+} from "./agentFolders.ts";
 import { plainEngineArgs, withOmoAgentDirectory } from "./binary.ts";
 
 it("links a project's .friday and .omo to whichever exists and leaves a bare project alone", async () => {
@@ -36,7 +41,17 @@ it("gives Casual its own folder on OmO's sign-ins and leaves the user's files al
     await NodeFSP.writeFile(NodePath.join(shared, "auth.json"), "{}");
     await NodeFSP.writeFile(
       NodePath.join(shared, "settings.json"),
-      JSON.stringify({ defaultModel: "sonnet", retry: { maxRetries: 2 }, terminal: {} }),
+      JSON.stringify({
+        defaultModel: "sonnet",
+        retry: {
+          maxRetries: 2,
+          modelFallback: true,
+          fallbackChains: { "google/gemini-4-neon": ["google/gemini-4-carbon"] },
+        },
+        fallback: { circuitCooldownMs: 30_000 },
+        terminal: { mouse: "off" },
+        packages: ["../../projects/oppi/pi-extensions/oppi-mirror"],
+      }),
     );
 
     ensureAgentFolders(homeDir);
@@ -46,7 +61,6 @@ it("gives Casual its own folder on OmO's sign-ins and leaves the user's files al
     await NodeFSP.writeFile(NodePath.join(shared, "AGENTS.md"), "mine\n");
     await NodeFSP.writeFile(NodePath.join(casual, "SYSTEM.md"), "mine");
     await NodeFSP.writeFile(NodePath.join(casual, "extensions", "ask.ts"), "");
-    ensureAgentFolders(homeDir);
     const settingsPath = NodePath.join(casual, "settings.json");
     await NodeFSP.writeFile(
       settingsPath,
@@ -55,6 +69,28 @@ it("gives Casual its own folder on OmO's sign-ins and leaves the user's files al
         packages: ["npm:@pi/ask@1.2.0", { source: "../local-tool" }, "git:github.com/x/y"],
       }),
     );
+    // Updating shared settings later re-syncs into Casual while keeping Casual's overrides and packages.
+    await NodeFSP.writeFile(
+      NodePath.join(shared, "settings.json"),
+      JSON.stringify({
+        defaultModel: "gemini-4-neon",
+        retry: {
+          maxRetries: 4,
+          modelFallback: true,
+          fallbackChains: {
+            "google/gemini-4-neon": [
+              "google/gemini-4-carbon",
+              "anthropic-subscription/claude-opus-5-5",
+            ],
+          },
+        },
+        fallback: { circuitCooldownMs: 60_000 },
+        terminal: { mouse: "off" },
+        disabledBuiltinExtensions: ["custom-off"],
+        packages: ["../../projects/oppi/pi-extensions/oppi-mirror"],
+      }),
+    );
+    ensureAgentFolders(homeDir);
 
     expect(await NodeFSP.readlink(NodePath.join(casual, "auth.json"))).toBe(
       NodePath.join(shared, "auth.json"),
@@ -68,10 +104,27 @@ it("gives Casual its own folder on OmO's sign-ins and leaves the user's files al
     const settings = JSON.parse(
       await NodeFSP.readFile(NodePath.join(casual, "settings.json"), "utf8"),
     );
-    expect(settings.defaultModel).toBe("sonnet");
-    expect(settings.retry).toEqual({ maxRetries: 2 });
-    expect(settings.terminal).toBeUndefined();
+    expect(settings.defaultModel).toBe("gemini-4-neon");
+    expect(settings.retry).toEqual({
+      maxRetries: 4,
+      modelFallback: true,
+      fallbackChains: {
+        "google/gemini-4-neon": [
+          "google/gemini-4-carbon",
+          "anthropic-subscription/claude-opus-5-5",
+        ],
+      },
+    });
+    expect(settings.fallback).toEqual({ circuitCooldownMs: 60_000 });
+    expect(settings.terminal).toEqual({ mouse: "off" });
     expect(settings.disabledBuiltinExtensions).toContain("rules");
+    expect(settings.disabledBuiltinExtensions).toContain("custom-off");
+    expect(settings.todo).toEqual({ firstTurnPlan: "off" });
+    expect(settings.packages).toEqual([
+      "npm:@pi/ask@1.2.0",
+      { source: "../local-tool" },
+      "git:github.com/x/y",
+    ]);
     expect(await NodeFSP.readlink(NodePath.join(homeDir, ".friday", "agents", "complex"))).toBe(
       shared,
     );
@@ -94,6 +147,36 @@ it("gives Casual its own folder on OmO's sign-ins and leaves the user's files al
       NodePath.join(homeDir, ".friday", "agents", "local-tool"),
     ]);
     expect(plainEngineArgs(withOmoAgentDirectory({}))).toEqual([]);
+  } finally {
+    await NodeFSP.rm(homeDir, { recursive: true, force: true });
+  }
+});
+
+it("resolves Friday executable paths per platform and wires Casual mcp.json when present", async () => {
+  const homeDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "omo-friday-exe-"));
+  try {
+    expect(resolveFridayExecutable({ homeDir, platform: "darwin", env: {} })).toBe(
+      "/Applications/Friday.app/Contents/MacOS/Friday",
+    );
+    const localAppData = NodePath.join(homeDir, "AppDataLocal");
+    expect(
+      resolveFridayExecutable({ homeDir, platform: "win32", env: { LOCALAPPDATA: localAppData } }),
+    ).toBe(NodePath.join(localAppData, "Programs", "Friday", "friday.exe"));
+    const linuxExe = resolveFridayExecutable({ homeDir, platform: "linux", env: {} });
+    expect(linuxExe).toBe(NodePath.join(homeDir, ".local", "bin", "friday"));
+
+    await NodeFSP.mkdir(NodePath.dirname(linuxExe), { recursive: true });
+    await NodeFSP.writeFile(linuxExe, "", { mode: 0o700 });
+    ensureAgentFolders(homeDir, { platform: "linux", env: {} });
+    const mcp = JSON.parse(
+      await NodeFSP.readFile(
+        NodePath.join(homeDir, ".friday", "agents", "casual", "mcp.json"),
+        "utf8",
+      ),
+    );
+    expect(mcp).toEqual({
+      mcpServers: { friday: { command: linuxExe, args: ["--mcp"] } },
+    });
   } finally {
     await NodeFSP.rm(homeDir, { recursive: true, force: true });
   }

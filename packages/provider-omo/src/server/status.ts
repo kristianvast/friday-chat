@@ -8,7 +8,7 @@ import {
 import { omoModelCapabilities } from "./modelCapabilities.ts";
 
 // selectModel sends no set_model for a slug without "/", so this runs on OmO's own default.
-const OMO_DEFAULT_MODEL: ServerProviderModel = {
+export const OMO_DEFAULT_MODEL: ServerProviderModel = {
   slug: "default",
   name: "Default",
   isCustom: false,

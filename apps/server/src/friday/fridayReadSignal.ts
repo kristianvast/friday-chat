@@ -1,6 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeNet from "node:net";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -9,12 +8,10 @@ import * as Stream from "effect/Stream";
 
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { forkParked } from "../serverActivation.ts";
+import { defaultFridayHomeDir } from "./fridayPaths.ts";
 
 export function fridayBridgeSocketPath(env: NodeJS.ProcessEnv = process.env): string {
-  const home =
-    env["FRIDAY_HOME"]?.trim() ||
-    NodePath.join(NodeOS.homedir(), "Library", "Application Support", "Friday");
-  return NodePath.join(home, "agent-bridge.sock");
+  return NodePath.join(defaultFridayHomeDir({ env }), "agent-bridge.sock");
 }
 
 export function fridayReadLine(event: Pick<OrchestrationV2DomainEvent, "type" | "threadId">) {

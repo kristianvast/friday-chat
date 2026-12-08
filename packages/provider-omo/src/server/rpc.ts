@@ -329,15 +329,39 @@ export function connectOmo(input: {
   };
 }
 
+export type SelectionState = {
+  readonly model?: string | undefined;
+  readonly thinking?: string | undefined;
+  readonly fastMode?: boolean | undefined;
+};
+
+export async function supportsSessionModelScope(
+  rpc: ReturnType<typeof connectOmo>,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  try {
+    const info = record(await rpc.request({ type: "get_protocol_info" }, signal, 5_000));
+    return Array.isArray(info.capabilities) && info.capabilities.includes("session_model_scope");
+  } catch {
+    return false;
+  }
+}
+
 export async function selectModel(
   rpc: ReturnType<typeof connectOmo>,
   slug: string,
   signal?: AbortSignal,
+  options?: { readonly sessionScope?: boolean },
 ) {
   const separator = slug.indexOf("/");
   if (separator <= 0 || separator === slug.length - 1) return;
   await rpc.request(
-    { type: "set_model", provider: slug.slice(0, separator), modelId: slug.slice(separator + 1) },
+    {
+      type: "set_model",
+      provider: slug.slice(0, separator),
+      modelId: slug.slice(separator + 1),
+      ...(options?.sessionScope ? { scope: "session" } : {}),
+    },
     signal,
   );
 }
@@ -346,19 +370,40 @@ export async function applySelection(
   rpc: ReturnType<typeof connectOmo>,
   selection: ModelSelection,
   signal?: AbortSignal,
-) {
-  await selectModel(rpc, selection.model, signal);
-  const options = Array.isArray(selection.options) ? selection.options : [];
-  for (const { id, value } of options) {
+  options?: {
+    readonly sessionScope?: boolean;
+    readonly current?: SelectionState;
+  },
+): Promise<SelectionState> {
+  const separator = selection.model.indexOf("/");
+  const hasExplicitModel = separator > 0 && separator < selection.model.length - 1;
+  const shouldSelectModel = hasExplicitModel && selection.model !== options?.current?.model;
+  if (shouldSelectModel) {
+    await selectModel(rpc, selection.model, signal, options);
+  }
+  const selectionOptions = Array.isArray(selection.options) ? selection.options : [];
+  let requestedThinking: string | undefined;
+  let requestedFastMode: boolean | undefined;
+  for (const { id, value } of selectionOptions) {
     if (id === "thinking" && typeof value === "string") {
-      await rpc
-        .request({ type: "set_thinking_level", level: value }, signal)
-        .catch(() => undefined);
+      requestedThinking = value;
+      if (shouldSelectModel || value !== options?.current?.thinking) {
+        await rpc
+          .request({ type: "set_thinking_level", level: value }, signal)
+          .catch(() => undefined);
+      }
     }
     if (id === "serviceTier" && selection.model.startsWith("chatgpt-subscription/")) {
-      await rpc
-        .request({ type: "set_fast_mode", enabled: value === "priority" }, signal)
-        .catch(() => undefined);
+      const enabled = value === "priority";
+      requestedFastMode = enabled;
+      if (shouldSelectModel || enabled !== options?.current?.fastMode) {
+        await rpc.request({ type: "set_fast_mode", enabled }, signal).catch(() => undefined);
+      }
     }
   }
+  return {
+    model: hasExplicitModel ? selection.model : options?.current?.model,
+    thinking: requestedThinking ?? (shouldSelectModel ? undefined : options?.current?.thinking),
+    fastMode: requestedFastMode ?? (shouldSelectModel ? undefined : options?.current?.fastMode),
+  };
 }

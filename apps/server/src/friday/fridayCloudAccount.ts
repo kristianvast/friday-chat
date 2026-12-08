@@ -1,10 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off
 // @effect-diagnostics globalDate:off
 import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { FRIDAY_CLOUD_GATEWAY_URL } from "@t3tools/shared/fridayRelay";
 import { atomicWrite, FridayError, isObject } from "./fridayFiles.ts";
+import { defaultFridayHomeDir } from "./fridayPaths.ts";
 
 const DEFAULT_FIREBASE_API_KEY = "AIzaSyBOFFWj9kmKo8rGsPKNRG9eu3t_eOhTa54";
 const TOKEN_SKEW_MS = 60_000;
@@ -33,15 +33,7 @@ export interface FridayCloudAccountOptions {
 }
 
 function defaultFridayAccountPath(env: NodeJS.ProcessEnv): string {
-  const home = env["FRIDAY_HOME"]?.trim();
-  if (home) return NodePath.join(home, "account.json");
-  return NodePath.join(
-    NodeOS.homedir(),
-    "Library",
-    "Application Support",
-    "Friday",
-    "account.json",
-  );
+  return NodePath.join(defaultFridayHomeDir({ env }), "account.json");
 }
 
 function readSavedAccount(filePath: string): SavedAccount | null {

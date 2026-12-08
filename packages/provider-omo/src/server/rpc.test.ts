@@ -5,9 +5,11 @@ import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
 
 import {
+  applySelection,
   connectOmo,
   OMO_SESSION_LOCKED_EXIT_CODE,
   selectModel,
+  supportsSessionModelScope,
   type OmoRpcExitInfo,
   type OmoRpcProtocolError,
 } from "./rpc.ts";
@@ -175,6 +177,109 @@ exit 42
     expect(info.reason).toContain("code 42");
     expect(info.reason).toContain("fatal: out of heap memory");
   } finally {
+    await NodeFSP.rm(cwd, { recursive: true, force: true });
+  }
+});
+
+it("uses session-scoped set_model when supported and skips redundant model switches", async () => {
+  const cwd = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "friday-omo-rpc-selection-"));
+  let rpc: ReturnType<typeof connectOmo> | undefined;
+  try {
+    const logFile = NodePath.join(cwd, "commands.jsonl");
+    const binary = NodePath.join(cwd, "engine-selection");
+    await NodeFSP.writeFile(
+      binary,
+      `#!${process.execPath}
+import * as fs from "node:fs";
+import { createInterface } from "node:readline";
+for await (const line of createInterface({ input: process.stdin })) {
+  const cmd = JSON.parse(line);
+  fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify(cmd) + "\\n");
+  if (cmd.type === "get_protocol_info") {
+    process.stdout.write(JSON.stringify({ id: cmd.id, type: "response", success: true, data: { capabilities: ["session_model_scope"] } }) + "\\n");
+  } else {
+    process.stdout.write(JSON.stringify({ id: cmd.id, type: "response", success: true, data: {} }) + "\\n");
+  }
+}
+`,
+      { mode: 0o700 },
+    );
+    rpc = connectOmo({
+      binary,
+      cwd,
+      env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: cwd },
+      onEvent() {},
+      onExit() {},
+    });
+    const sessionScope = await supportsSessionModelScope(rpc);
+    expect(sessionScope).toBe(true);
+
+    // Matching current model + thinking sends nothing.
+    const state1 = await applySelection(
+      rpc,
+      {
+        instanceId: "omo" as never,
+        model: "google/gemini-4-neon",
+        options: [{ id: "thinking", value: "medium" }],
+      },
+      undefined,
+      {
+        sessionScope,
+        current: { model: "google/gemini-4-neon", thinking: "medium" },
+      },
+    );
+    expect(state1).toEqual({
+      model: "google/gemini-4-neon",
+      thinking: "medium",
+      fastMode: undefined,
+    });
+
+    // Switching model sends session-scoped set_model + thinking level.
+    const state2 = await applySelection(
+      rpc,
+      {
+        instanceId: "omo" as never,
+        model: "anthropic/claude-opus-5-5",
+        options: [{ id: "thinking", value: "high" }],
+      },
+      undefined,
+      { sessionScope, current: state1 },
+    );
+    expect(state2).toEqual({
+      model: "anthropic/claude-opus-5-5",
+      thinking: "high",
+      fastMode: undefined,
+    });
+
+    // Repeating same selection on next turn skips set_model and set_thinking_level.
+    await applySelection(
+      rpc,
+      {
+        instanceId: "omo" as never,
+        model: "anthropic/claude-opus-5-5",
+        options: [{ id: "thinking", value: "high" }],
+      },
+      undefined,
+      { sessionScope, current: state2 },
+    );
+
+    const sent = (await NodeFSP.readFile(logFile, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .map(({ id: _id, ...rest }) => rest);
+    expect(sent).toEqual([
+      { type: "get_protocol_info" },
+      {
+        type: "set_model",
+        provider: "anthropic",
+        modelId: "claude-opus-5-5",
+        scope: "session",
+      },
+      { type: "set_thinking_level", level: "high" },
+    ]);
+  } finally {
+    rpc?.close();
     await NodeFSP.rm(cwd, { recursive: true, force: true });
   }
 });
