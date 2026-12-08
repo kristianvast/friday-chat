@@ -103,12 +103,17 @@ export function resolvePromptLinkModelSelection(
   request: { readonly provider: string; readonly model: string | null },
 ): { readonly selection: ModelSelection; readonly exact: boolean } | null {
   const driver = PROVIDER_ALIASES[request.provider] ?? request.provider;
-  const usable = providers.filter(
-    (provider) =>
-      provider.driver.toLowerCase() === driver &&
-      provider.enabled &&
-      provider.availability !== "unavailable",
+  const enabled = providers.filter(
+    (provider) => provider.enabled && provider.availability !== "unavailable",
   );
+  // An instance id names one agent exactly where several share a driver, like Casual and Complex.
+  const named = enabled.filter(
+    (provider) => provider.instanceId.toLowerCase() === request.provider,
+  );
+  const usable =
+    named.length > 0
+      ? named
+      : enabled.filter((provider) => provider.driver.toLowerCase() === driver);
   const candidates = [
     ...usable.filter((provider) => provider.status === "ready"),
     ...usable.filter((provider) => provider.status === "warning"),

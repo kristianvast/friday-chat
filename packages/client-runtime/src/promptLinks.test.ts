@@ -163,6 +163,15 @@ describe("resolvePromptLinkModelSelection", () => {
     });
   });
 
+  it("picks the instance a provider id names when instances share a driver", () => {
+    const providers = [provider("casual", "omo"), provider("omo", "omo")];
+    const instance = (name: string) =>
+      resolvePromptLinkModelSelection(providers, { provider: name, model: null })?.selection
+        .instanceId;
+    expect(instance("omo")).toBe("omo");
+    expect(instance("casual")).toBe("casual");
+  });
+
   it("uses the instance default for an unknown model, and nothing for a missing provider", () => {
     const providers = [provider("codex", "codex")];
     expect(
