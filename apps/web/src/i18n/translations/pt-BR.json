@@ -6192,6 +6192,7 @@
   "2053d7c11214c657": "Continuar aqui",
   "5765f408ae142259": "Obter o T3 Code",
   "d2e48075c05360e5": "Lembrar minha escolha",
+  "190e33b49c6e1a4c": "Não foi possível anexar {name}",
   "32fc7d210cbbc615": "O link pediu {provider}, que não está configurado aqui, então seu modelo padrão será usado.",
   "9b92881caca4c843": "O link pediu {model}, que o {provider} não oferece aqui, então o modelo padrão dele será usado.",
   "b66409815aa2dce2": "Nenhuma das suas máquinas pode iniciar uma thread sem projeto agora.",

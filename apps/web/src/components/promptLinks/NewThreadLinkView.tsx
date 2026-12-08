@@ -29,7 +29,8 @@ import { Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { useComposerDraftStore } from "~/composerDraftStore";
+import { resolveAssetUrl } from "~/assets/assetUrls";
+import { composerTargetKey, useComposerDraftStore } from "~/composerDraftStore";
 import { isElectron } from "~/env";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useScratchProject } from "~/hooks/useScratchProject";
@@ -41,7 +42,10 @@ import { environmentPresentations } from "~/state/presentation";
 import { allReachableShellsLiveAtom, environmentShell } from "~/state/shell";
 import { sourceControlEnvironment } from "~/state/sourceControl";
 import { pullRequestEnvironment } from "~/state/pullRequests";
+import { assetEnvironment } from "~/state/assets";
+import { readPreparedConnection } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 
 import { usePullRequestHandoffs } from "../pullRequest/usePullRequestActions";
 import { sortScopedProjectsForSidebar } from "../Sidebar.logic";
@@ -51,6 +55,7 @@ import { SidebarInset } from "../ui/sidebar";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { suggestAppAccessForRemote } from "../sourceControlAppAccessToast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { queueLinkedDraftFiles } from "./linkedDraftFiles";
 import {
   placeLinkedPrompt,
   takeNewThreadLinkSettle,
@@ -122,6 +127,10 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
   const startProjectClone = useAtomCommand(sourceControlEnvironment.startProjectClone, {
     reportFailure: false,
   });
+  const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
+    reportFailure: false,
+    refresh: true,
+  });
   const [state, setState] = useState<LinkState>(() =>
     openedLinkKeys.has(locationKey) ? { status: "opened" } : { status: "opening" },
   );
@@ -144,6 +153,47 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
     }
     return latest?.environmentId ?? primaryEnvironmentId;
   };
+
+  const loadLinkedFile = async (project: EnvironmentProject, path: string) => {
+    const name = path.split(/[\\/]/).at(-1) || path;
+    const httpBaseUrl = readPreparedConnection(project.environmentId)?.httpBaseUrl;
+    const created = httpBaseUrl
+      ? await createAssetUrl({
+          environmentId: project.environmentId,
+          input: {
+            resource: {
+              _tag: "draft-workspace-file",
+              cwd: project.workspaceRoot,
+              path,
+              disposition: "attachment",
+            },
+          },
+        })
+      : null;
+    const url =
+      httpBaseUrl && created?._tag === "Success"
+        ? resolveAssetUrl(httpBaseUrl, created.value.relativeUrl)
+        : null;
+    const response = url ? await fetch(url).catch(() => null) : null;
+    if (!response?.ok) {
+      toastManager.add({
+        type: "error",
+        title: gt("Could not attach {name}", { name }),
+        description: path,
+      });
+      return null;
+    }
+    const blob = await response.blob();
+    // A download comes back as octet-stream; an empty type lets the composer read the name.
+    return new File([blob], name, {
+      type: blob.type === "application/octet-stream" ? "" : blob.type,
+    });
+  };
+
+  const loadLinkedFiles = async (project: EnvironmentProject, paths: ReadonlyArray<string>) =>
+    (await Promise.all(paths.map((path) => loadLinkedFile(project, path)))).filter(
+      (file): file is File => file !== null,
+    );
 
   const openDraft = async (project: EnvironmentProject, extraPrompt?: string) => {
     const text = [link.prompt?.text, extraPrompt].filter(Boolean).join("\n\n");
@@ -186,6 +236,12 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
               ),
         );
       }
+    }
+    if (link.kind === "new" && link.attachments.length > 0) {
+      queueLinkedDraftFiles(
+        composerTargetKey(opened.draftId),
+        loadLinkedFiles(project, link.attachments),
+      );
     }
     if (text.length === 0) return;
     placeLinkedPrompt(

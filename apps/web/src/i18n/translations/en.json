@@ -6195,6 +6195,7 @@
   "2053d7c11214c657": "Continue here",
   "5765f408ae142259": "Get T3 Code",
   "d2e48075c05360e5": "Remember my choice",
+  "190e33b49c6e1a4c": "Could not attach {name}",
   "32fc7d210cbbc615": "The link asked for {provider}, which is not set up here, so your default model is used.",
   "9b92881caca4c843": "The link asked for {model}, which {provider} does not offer here, so its default model is used.",
   "b66409815aa2dce2": "None of your machines can start a thread without a project right now.",

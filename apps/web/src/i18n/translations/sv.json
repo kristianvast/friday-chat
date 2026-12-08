@@ -6194,6 +6194,7 @@
   "2053d7c11214c657": "Fortsätt här",
   "5765f408ae142259": "Skaffa T3 Code",
   "d2e48075c05360e5": "Kom ihåg mitt val",
+  "190e33b49c6e1a4c": "Kunde inte bifoga {name}",
   "32fc7d210cbbc615": "Länken bad om {provider}, som inte är konfigurerad här, så din standardmodell används.",
   "9b92881caca4c843": "Länken bad om {model}, som {provider} inte erbjuder här, så dess standardmodell används.",
   "b66409815aa2dce2": "Ingen av dina datorer kan starta en tråd utan projekt just nu.",

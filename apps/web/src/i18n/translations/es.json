@@ -6192,6 +6192,7 @@
   "2053d7c11214c657": "Continuar aquí",
   "5765f408ae142259": "Obtener T3 Code",
   "d2e48075c05360e5": "Recordar mi elección",
+  "190e33b49c6e1a4c": "No se pudo adjuntar {name}",
   "32fc7d210cbbc615": "El enlace pedía {provider}, que no está configurado aquí, así que se usa tu modelo predeterminado.",
   "9b92881caca4c843": "El enlace pedía {model}, que {provider} no ofrece aquí, así que se usa su modelo predeterminado.",
   "b66409815aa2dce2": "Ninguna de tus máquinas puede iniciar ahora un hilo sin proyecto.",

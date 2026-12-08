@@ -50,6 +50,7 @@ describe("parseNewThreadLink", () => {
         prompt: { text: "Rate me", hiddenCharacters: 0 },
         repository: { owner: "pingdotgg", name: "t3code" },
         project: null,
+        attachments: [],
         provider: "codex",
         model: "gpt-5",
       },
@@ -67,14 +68,15 @@ describe("parseNewThreadLink", () => {
     }
   });
 
-  it("reads a local project folder", () => {
+  it("reads a local project folder and files to attach", () => {
     const link = parseNewThreadLink(
-      new URLSearchParams({ prompt: "x", project: "/Users/me/projects/app" }).toString(),
+      "?prompt=x&project=%2FUsers%2Fme%2Fapp&attach=%2Ftmp%2Fshot.jpg&attach=%2FUsers%2Fme%2Fa%20b.pdf",
     );
-    expect(link.ok && link.value.kind === "new" && link.value.project).toBe(
-      "/Users/me/projects/app",
-    );
-    expect(withoutPromptLinkParams("?project=%2Fa&tab=1")).toBe("?tab=1");
+    expect(link.ok && link.value.kind === "new" && link.value).toMatchObject({
+      project: "/Users/me/app",
+      attachments: ["/tmp/shot.jpg", "/Users/me/a b.pdf"],
+    });
+    expect(withoutPromptLinkParams("?project=%2Fa&attach=%2Fb&tab=1")).toBe("?tab=1");
   });
 
   it("reads a pull request link, whose prompt is optional", () => {

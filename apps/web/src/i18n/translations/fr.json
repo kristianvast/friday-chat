@@ -6193,6 +6193,7 @@
   "2053d7c11214c657": "Continuer ici",
   "5765f408ae142259": "Obtenir T3 Code",
   "d2e48075c05360e5": "Mémoriser mon choix",
+  "190e33b49c6e1a4c": "Impossible de joindre {name}",
   "32fc7d210cbbc615": "Le lien demandait {provider}, qui n’est pas configuré ici ; votre modèle par défaut est donc utilisé.",
   "9b92881caca4c843": "Le lien demandait {model}, que {provider} ne propose pas ici ; son modèle par défaut est donc utilisé.",
   "b66409815aa2dce2": "Aucune de vos machines ne peut démarrer de fil sans projet pour le moment.",

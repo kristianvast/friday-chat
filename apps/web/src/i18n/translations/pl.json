@@ -6195,6 +6195,7 @@
   "2053d7c11214c657": "Kontynuuj tutaj",
   "5765f408ae142259": "Pobierz T3 Code",
   "d2e48075c05360e5": "Zapamiętaj mój wybór",
+  "190e33b49c6e1a4c": "Nie udało się załączyć {name}",
   "32fc7d210cbbc615": "Ten link prosi o {provider}, który nie jest tutaj skonfigurowany, więc użyto Twojego domyślnego modelu.",
   "9b92881caca4c843": "Ten link prosi o {model}, którego {provider} tutaj nie oferuje, więc użyto jego domyślnego modelu.",
   "b66409815aa2dce2": "Żaden z Twoich komputerów nie może teraz rozpocząć wątku bez projektu.",
