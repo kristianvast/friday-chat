@@ -3,6 +3,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 import type { ModelSelection } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { plainEngineArgs } from "../binary.ts";
 
 const EPHEMERAL_UI_METHODS = new Set(["confirm", "input", "select", "editor", "question"]);
@@ -10,6 +11,12 @@ const MAX_STDERR_TAIL_CHARS = 8 * 1024;
 const MAX_REASON_STDERR_CHARS = 400;
 
 export const OMO_SESSION_LOCKED_EXIT_CODE = 76;
+
+// OmO may still carry out a request that timed out; a caller that must not act twice checks for this.
+export class OmoRpcTimeoutError extends Schema.TaggedError<OmoRpcTimeoutError>()(
+  "OmoRpcTimeoutError",
+  { message: Schema.String },
+) {}
 
 export type OmoRpcExitInfo = {
   readonly expected: boolean;
@@ -306,13 +313,13 @@ export function connectOmo(input: {
       return new Promise((resolve, reject) => {
         stop.throwIfAborted();
         const id = NodeCrypto.randomUUID();
-        const abort = () =>
+        const abort = () => {
+          const message = `OmO RPC request "${commandType}" timed out after ${timeoutMs}ms or was cancelled.`;
           complete(
             reject,
-            new Error(
-              `OmO RPC request "${commandType}" timed out after ${timeoutMs}ms or was cancelled.`,
-            ),
+            timeout.aborted ? new OmoRpcTimeoutError({ message }) : new Error(message),
           );
+        };
         const complete = <A>(done: (value: A) => void, value: A) => {
           stop.removeEventListener("abort", abort);
           pending.delete(id);

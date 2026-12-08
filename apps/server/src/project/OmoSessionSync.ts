@@ -19,6 +19,8 @@ import * as ProjectService from "./ProjectService.ts";
 
 // A project the user deleted is never recreated, so removing one is a way out of the sync.
 const SYNC_WINDOW = Duration.seconds(10);
+// The first full read is heavy; letting threads resumed at startup reach OmO first keeps their prompts on time.
+const STARTUP_DELAY = Duration.seconds(30);
 
 const within = (path: string, root: string) => `${path}/`.startsWith(`${root.replace(/\/$/, "")}/`);
 
@@ -113,7 +115,8 @@ export const layer = Layer.effectDiscard(
       .watch(sessionsDir, { recursive: true })
       .pipe(Stream.groupedWithin(Number.MAX_SAFE_INTEGER, SYNC_WINDOW));
     yield* forkParked(
-      run.pipe(
+      Effect.sleep(STARTUP_DELAY).pipe(
+        Effect.andThen(run),
         Effect.andThen(Stream.runForEach(changes, () => run)),
         Effect.catchCause((cause) =>
           Effect.logWarning("omo-session-sync.watch-failed", { sessionsDir, cause }),

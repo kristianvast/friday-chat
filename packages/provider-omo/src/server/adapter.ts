@@ -47,6 +47,7 @@ import { OMO_CAPABILITIES, OMO_PROVIDER } from "./capabilities.ts";
 import {
   connectOmo,
   OMO_SESSION_LOCKED_EXIT_CODE,
+  OmoRpcTimeoutError,
   record,
   applySelection,
   string,
@@ -77,6 +78,9 @@ const CANCELLED_UI_METHODS: ReadonlySet<unknown> = new Set([
   "question",
 ]);
 const COMPACT_TIMEOUT_MS = 15 * 60_000;
+// A fresh OmO still loading a long session (after a restart) can take well over 15 s to take its first prompt.
+const FIRST_PROMPT_TIMEOUT_MS = 60_000;
+const isOmoRpcTimeout = Schema.is(OmoRpcTimeoutError);
 const decodeOmoSettings = Schema.decodeSync(OmoSettings);
 export const defaultOmoSettings = (): OmoSettings => ({
   ...decodeOmoSettings({}),
@@ -499,6 +503,7 @@ export const createOmoAdapter = Effect.fn("OmoAdapterV2Driver.create")(function*
       const initialModel = record(initialState.model);
       const initialProvider = string(initialModel.provider);
       const initialModelId = string(initialModel.id);
+      let prompted = false;
       let selectionState: SelectionState = {
         model:
           initialProvider && initialModelId ? `${initialProvider}/${initialModelId}` : undefined,
@@ -824,9 +829,31 @@ export const createOmoAdapter = Effect.fn("OmoAdapterV2Driver.create")(function*
             return;
           }
           yield* invoke(
-            (signal) => rpc.request({ type: "prompt", ...payload }, signal),
+            (signal) =>
+              rpc
+                .request(
+                  { type: "prompt", ...payload },
+                  signal,
+                  prompted ? undefined : FIRST_PROMPT_TIMEOUT_MS,
+                )
+                .catch((error: unknown) => {
+                  // OmO may still start the prompt late; stop it so a retry is the only turn.
+                  if (isOmoRpcTimeout(error))
+                    runFork(
+                      invoke(
+                        (s) => rpc.request({ type: "abort" }, s),
+                        "Could not stop the late OmO prompt",
+                      ).pipe(Effect.orElseSucceed(() => undefined)),
+                    );
+                  throw error;
+                }),
             "OmO did not accept the prompt",
           ).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                prompted = true;
+              }),
+            ),
             Effect.onError((cause) =>
               Effect.sync(() => {
                 if (current === active) {
