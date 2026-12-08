@@ -30,6 +30,52 @@ const GEMINI_4_SEARCH_GROUNDING = [
   'Today\\'s date is in the environment context and your training data ends before it: when a query is time-sensitive, form search queries from that date, and search before answering about anything "latest"; facts that cannot change need no search.',
 ].join("\\n");
 
+const CLAUDE_HANDOFF_TEMPLATE =
+  "Ask: [the user's original request] - wanted: [the outcome they asked for]. For you: [what they need to know now - ledger N/M done, findings, blockers]. Now: [the todo task in progress]. Next: [the next open task].";
+
+const CLAUDE_HANDOFF_MULTILINE = [
+  "Ask: [the user's original request] - wanted: [the outcome they asked for].",
+  "",
+  "For you: [what they need to know now - ledger N/M done, findings, blockers].",
+  "",
+  "Now: [the todo task in progress].",
+  "",
+  "Next: [the next open task].",
+  "",
+  "Put Ask:, For you:, Now:, and Next: on separate paragraphs (separated by a blank line), never on the same line.",
+].join("\\n");
+
+const GPT_HANDOFF_TEMPLATE =
+  "[Outcome so far] toward [the user's original ask and the result they wanted]. You need: [ledger N/M done, findings, blockers]. Now: [todo task in progress]. Next: [next open task].";
+
+const GPT_HANDOFF_MULTILINE = [
+  "[Outcome so far] toward [the user's original ask and the result they wanted].",
+  "",
+  "You need: [ledger N/M done, findings, blockers].",
+  "",
+  "Now: [todo task in progress].",
+  "",
+  "Next: [next open task].",
+  "",
+  "Put You need:, Now:, and Next: on separate paragraphs (separated by a blank line), never on the same line.",
+].join("\\n");
+
+export function formatMultilineHandoffSection(prompt, options) {
+  if (typeof prompt !== "string" || !prompt) return prompt;
+  if (options?.customPrompt) return prompt;
+  if (options?.surface === "chat") return prompt;
+  if (!prompt.includes("## Handoff")) return prompt;
+
+  let next = prompt;
+  if (next.includes(CLAUDE_HANDOFF_TEMPLATE)) {
+    next = next.replace(CLAUDE_HANDOFF_TEMPLATE, CLAUDE_HANDOFF_MULTILINE);
+  }
+  if (next.includes(GPT_HANDOFF_TEMPLATE)) {
+    next = next.replace(GPT_HANDOFF_TEMPLATE, GPT_HANDOFF_MULTILINE);
+  }
+  return next;
+}
+
 export function isGemini4Model(model) {
   if (!model || typeof model !== "object") return false;
   return (
@@ -150,12 +196,13 @@ export function registerGemini4Prompt(api) {
   api.on(
     "before_agent_start",
     (event, ctx) => {
-      if (!isGemini4Model(ctx?.model)) return;
-      const optimized = optimizeGemini4SystemPrompt(
-        event?.systemPrompt,
-        ctx.model,
-        event?.systemPromptOptions,
-      );
+      const optimized = isGemini4Model(ctx?.model)
+        ? optimizeGemini4SystemPrompt(
+            event?.systemPrompt,
+            ctx.model,
+            event?.systemPromptOptions,
+          )
+        : formatMultilineHandoffSection(event?.systemPrompt, event?.systemPromptOptions);
       if (optimized === event?.systemPrompt) return;
       return { systemPrompt: optimized, systemPromptCache: "stable" };
     },

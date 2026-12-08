@@ -15,6 +15,7 @@ type ExtensionModule = {
     model: unknown,
     options?: Record<string, unknown>,
   ) => string;
+  formatMultilineHandoffSection: (prompt: string, options?: Record<string, unknown>) => string;
   stripTodoHandoffCue: (
     content: Array<{ type: string; text?: string }>,
   ) => Array<{ type: string; text?: string }> | undefined;
@@ -170,7 +171,7 @@ it("optimizes OmO's default prompt for Gemini 4 Neon and replaces Handoff with 1
   }
 });
 
-it("leaves non-Gemini models, custom prompts (Casual mode), and chat surface untouched", async () => {
+it("splits Handoff labels onto separate paragraphs for Claude and GPT while leaving custom prompts and chat surface untouched", async () => {
   const { mod, cleanup } = await loadEmittedExtension({ mcp: false, geminiPrompt: true });
   try {
     const api = makeFakeApi();
@@ -178,9 +179,48 @@ it("leaves non-Gemini models, custom prompts (Casual mode), and chat surface unt
     expect(api.mcpServers).toHaveLength(0);
 
     const beforeStart = api.handlers.get("before_agent_start")?.[0]?.handler;
+    const claudeResult = beforeStart?.(
+      { systemPrompt: DEFAULT_OMO_PROMPT, systemPromptOptions: { selectedTools: ["eval"] } },
+      { model: { id: "claude-opus-5-5" } },
+    ) as { systemPrompt: string; systemPromptCache: string };
+
+    expect(claudeResult.systemPromptCache).toBe("stable");
+    expect(claudeResult.systemPrompt).toContain(
+      "Ask: [the user's original request] - wanted: [the outcome they asked for].\n\nFor you: [what they need to know now - ledger N/M done, findings, blockers].\n\nNow: [the todo task in progress].\n\nNext: [the next open task].",
+    );
+    expect(claudeResult.systemPrompt).toContain(
+      "Put Ask:, For you:, Now:, and Next: on separate paragraphs (separated by a blank line), never on the same line.",
+    );
+    expect(claudeResult.systemPrompt).not.toContain(
+      "wanted: [the outcome they asked for]. For you:",
+    );
+    expect(claudeResult.systemPrompt).toContain("## Handoff");
+    expect(claudeResult.systemPrompt).not.toContain("Writing code is your superpower.");
+    expect(mod.formatMultilineHandoffSection(claudeResult.systemPrompt)).toBe(
+      claudeResult.systemPrompt,
+    );
+
+    const gptPrompt = `## Handoff\n\nAt a handoff - first work out what the user asked for and what they need to know now, then open with one block:\n\n[Outcome so far] toward [the user's original ask and the result they wanted]. You need: [ledger N/M done, findings, blockers]. Now: [todo task in progress]. Next: [next open task].\n\nNow and Next are todo labels verbatim.`;
+    const gptResult = beforeStart?.(
+      { systemPrompt: gptPrompt, systemPromptOptions: { selectedTools: ["eval"] } },
+      { model: { id: "gpt-6.2-sol" } },
+    ) as { systemPrompt: string; systemPromptCache: string };
+
+    expect(gptResult.systemPromptCache).toBe("stable");
+    expect(gptResult.systemPrompt).toContain(
+      "[Outcome so far] toward [the user's original ask and the result they wanted].\n\nYou need: [ledger N/M done, findings, blockers].\n\nNow: [todo task in progress].\n\nNext: [next open task].",
+    );
+    expect(gptResult.systemPrompt).toContain(
+      "Put You need:, Now:, and Next: on separate paragraphs (separated by a blank line), never on the same line.",
+    );
+    expect(mod.formatMultilineHandoffSection(gptResult.systemPrompt)).toBe(gptResult.systemPrompt);
+
     expect(
       beforeStart?.(
-        { systemPrompt: DEFAULT_OMO_PROMPT, systemPromptOptions: { selectedTools: ["eval"] } },
+        {
+          systemPrompt: DEFAULT_OMO_PROMPT,
+          systemPromptOptions: { customPrompt: "You are Friday in Casual mode." },
+        },
         { model: { id: "claude-opus-5-5" } },
       ),
     ).toBeUndefined();
@@ -192,6 +232,13 @@ it("leaves non-Gemini models, custom prompts (Casual mode), and chat surface unt
           systemPromptOptions: { customPrompt: "You are Friday in Casual mode." },
         },
         { model: { id: "gemini-4-neon" } },
+      ),
+    ).toBeUndefined();
+
+    expect(
+      beforeStart?.(
+        { systemPrompt: DEFAULT_OMO_PROMPT, systemPromptOptions: { surface: "chat" } },
+        { model: { id: "claude-opus-5-5" } },
       ),
     ).toBeUndefined();
 
