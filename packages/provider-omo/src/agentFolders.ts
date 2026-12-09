@@ -14,6 +14,9 @@ const SHARED_SIGN_INS = [
   "anthropic-subscription-claude",
 ];
 
+// OmO writes these itself on its first start, so they exist before Casual's first run and Casual links to them.
+const SIGN_IN_FILES = ["auth.json", "models-store.json"];
+
 const CASUAL_OFF = [
   "rules",
   "goal",
@@ -130,16 +133,28 @@ function syncNewer(a: string, b: string) {
   else NodeFS.copyFileSync(b, a);
 }
 
+// A Casual that started before the folders were shared wrote its own copy: what it holds moves into
+// OmO's file and the link takes its place, so both agents use the same sign-ins.
+function adopt(target: string, path: string) {
+  const own = readJsonObject(path);
+  const shared = readJsonObject(target);
+  if (Object.keys(own).some((key) => !(key in shared)))
+    NodeFS.writeFileSync(target, `${JSON.stringify({ ...own, ...shared }, null, 2)}\n`);
+  NodeFS.rmSync(path);
+}
+
 function linkOnce(
   target: string,
   path: string,
   platform: NodeJS.Platform = HostProcess.Platform.defaultValue(),
 ) {
   if (!exists(target)) return;
-  if (platform === "win32" && exists(path) && NodeFS.statSync(target).isFile()) {
+  const sharedFile = NodeFS.statSync(target).isFile();
+  if (platform === "win32" && exists(path) && sharedFile) {
     syncNewer(target, path);
     return;
   }
+  if (sharedFile && exists(path) && !NodeFS.lstatSync(path).isSymbolicLink()) adopt(target, path);
   if (exists(path)) return;
   if (platform !== "win32") {
     NodeFS.symlinkSync(target, path);
@@ -228,6 +243,11 @@ export function ensureAgentFolders(
   const agents = NodePath.join(homeDir, ".friday", "agents");
   const casual = NodePath.join(agents, "casual");
   NodeFS.mkdirSync(NodePath.join(casual, "extensions"), { recursive: true });
+  NodeFS.mkdirSync(shared, { recursive: true });
+  for (const name of SIGN_IN_FILES) {
+    const path = NodePath.join(shared, name);
+    if (!exists(path)) NodeFS.writeFileSync(path, "{}\n", { mode: 0o600 });
+  }
   for (const name of SHARED_SIGN_INS) {
     linkOnce(NodePath.join(shared, name), NodePath.join(casual, name), platform);
   }

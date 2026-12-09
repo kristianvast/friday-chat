@@ -229,6 +229,32 @@ it("resolves Friday executable paths per platform and wires Casual mcp.json when
   }
 });
 
+it("gives Casual OmO's sign-ins on a new computer and on one where Casual started before the user signed in", async () => {
+  const homeDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "omo-agent-folders-new-"));
+  try {
+    const shared = NodePath.join(homeDir, ".omo", "agent");
+    const casual = NodePath.join(homeDir, ".friday", "agents", "casual");
+    ensureAgentFolders(homeDir, { platform: "darwin", env: {} });
+    expect(await NodeFSP.readlink(NodePath.join(casual, "auth.json"))).toBe(
+      NodePath.join(shared, "auth.json"),
+    );
+
+    await NodeFSP.rm(NodePath.join(casual, "auth.json"));
+    await NodeFSP.writeFile(NodePath.join(casual, "auth.json"), '{"ollama":{"key":"own"}}');
+    await NodeFSP.writeFile(NodePath.join(shared, "auth.json"), '{"google":{"key":"signed-in"}}');
+    ensureAgentFolders(homeDir, { platform: "darwin", env: {} });
+    expect(await NodeFSP.readlink(NodePath.join(casual, "auth.json"))).toBe(
+      NodePath.join(shared, "auth.json"),
+    );
+    expect(JSON.parse(await NodeFSP.readFile(NodePath.join(casual, "auth.json"), "utf8"))).toEqual({
+      ollama: { key: "own" },
+      google: { key: "signed-in" },
+    });
+  } finally {
+    await NodeFSP.rm(homeDir, { recursive: true, force: true });
+  }
+});
+
 it("keeps Casual's sign-in and OmO's in step on Windows after either side replaces its file", async () => {
   const homeDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "omo-agent-folders-win-"));
   try {
