@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -49,12 +50,38 @@ function installedPackageFolders(folder: string): string[] {
   });
 }
 
+const PROJECT_MEMORY_FILES = ["human.md", "agreements.md", "boundaries.md", "self-aware.md"];
+const PROJECT_MEMORY_NOTE =
+  "The sections that follow are read-only memory about the person you work with, kept by Complex. You cannot change them.";
+
+/**
+ * omo keeps a project's memory under `<name>-<first 8 hex of sha256(path)>`. Its memory plugin
+ * writes it into Complex's prompt; a plain engine has no plugin, so the files are appended.
+ */
+function projectMemoryArgs(cwd: string, homeDir: string): string[] {
+  const agents = NodePath.join(homeDir, ".omo", "memory", "agents");
+  if (!NodeFS.existsSync(agents)) return [];
+  const suffix = `-${NodeCrypto.createHash("sha256").update(cwd).digest("hex").slice(0, 8)}`;
+  const project = NodeFS.readdirSync(agents).find((name) => name.endsWith(suffix));
+  if (!project) return [];
+  const files = PROJECT_MEMORY_FILES.map((name) =>
+    NodePath.join(agents, project, "repo", "system", name),
+  ).filter((path) => NodeFS.existsSync(path));
+  if (files.length === 0) return [];
+  return [PROJECT_MEMORY_NOTE, ...files].flatMap((value) => ["--append-system-prompt", value]);
+}
+
 /**
  * A plain engine skips extension discovery, so the agent folder's own extensions and installed
  * packages are named. Its SYSTEM.md is passed explicitly: only then do the engine's per-model
- * prompts step aside. That flag also drops the project's AGENTS.md, so it is appended by path.
+ * prompts step aside. That flag also drops the project's AGENTS.md, so it is appended by path,
+ * followed by the project's memory.
  */
-export function plainEngineArgs(env: NodeJS.ProcessEnv, cwd: string): string[] {
+export function plainEngineArgs(
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+  homeDir = NodeOS.homedir(),
+): string[] {
   if (env[OMO_PLAIN_ENV] !== "1") return [];
   const folder = env["OMO_CODING_AGENT_DIR"];
   if (!folder) return ["--no-extensions"];
@@ -68,6 +95,7 @@ export function plainEngineArgs(env: NodeJS.ProcessEnv, cwd: string): string[] {
           "--system-prompt",
           systemPrompt,
           ...(NodeFS.existsSync(projectRules) ? ["--append-system-prompt", projectRules] : []),
+          ...projectMemoryArgs(cwd, homeDir),
         ]
       : []),
     ...[

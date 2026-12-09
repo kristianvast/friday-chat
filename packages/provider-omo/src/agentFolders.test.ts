@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -147,19 +148,36 @@ it("gives Casual its own folder on OmO's sign-ins and leaves the user's files al
       "--extension",
       NodePath.join(homeDir, ".friday", "agents", "local-tool"),
     ];
-    expect(plainEngineArgs(env, project)).toEqual([
+    const memory = NodePath.join(
+      homeDir,
+      ".omo",
+      "memory",
+      "agents",
+      `project-${NodeCrypto.createHash("sha256").update(project).digest("hex").slice(0, 8)}`,
+      "repo",
+      "system",
+    );
+    await NodeFSP.mkdir(memory, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(memory, "human.md"), "person");
+    await NodeFSP.writeFile(NodePath.join(memory, "self-aware.md"), "lessons");
+    await NodeFSP.writeFile(NodePath.join(memory, "persona.md"), "complex only");
+    const args = plainEngineArgs(env, project, homeDir);
+    const appended = args.flatMap((arg, index) =>
+      args[index - 1] === "--append-system-prompt" ? [arg] : [],
+    );
+    expect(appended[0]).toBe(NodePath.join(project, "AGENTS.md"));
+    expect(appended.slice(2)).toEqual([
+      NodePath.join(memory, "human.md"),
+      NodePath.join(memory, "self-aware.md"),
+    ]);
+    expect(args.slice(0, 3)).toEqual(["--no-extensions", ...systemPromptArgs]);
+    expect(args.slice(-extensionArgs.length)).toEqual(extensionArgs);
+    expect(plainEngineArgs(env, homeDir, homeDir)).toEqual([
       "--no-extensions",
       ...systemPromptArgs,
-      "--append-system-prompt",
-      NodePath.join(project, "AGENTS.md"),
       ...extensionArgs,
     ]);
-    expect(plainEngineArgs(env, homeDir)).toEqual([
-      "--no-extensions",
-      ...systemPromptArgs,
-      ...extensionArgs,
-    ]);
-    expect(plainEngineArgs(withOmoAgentDirectory({}), project)).toEqual([]);
+    expect(plainEngineArgs(withOmoAgentDirectory({}), project, homeDir)).toEqual([]);
   } finally {
     await NodeFSP.rm(homeDir, { recursive: true, force: true });
   }
