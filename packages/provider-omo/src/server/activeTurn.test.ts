@@ -225,7 +225,7 @@ describe("omo model fallback notices", () => {
         id: "turn-1:fallback:1",
         level: "warning",
         message:
-          "Switched from Gemini 4 Neon (Friday Cloud) to claude-sonnet-4-6 (Anthropic) - the model's budget or usage limit is used up",
+          "Switched from Gemini 4 Neon to claude-sonnet-4-6 (Anthropic) - the model's budget or usage limit is used up",
       },
       {
         id: "turn-1:fallback:2",
@@ -391,5 +391,175 @@ describe("omo transport exit reporting", () => {
     expect(terminal?.type === "turn.terminal" && terminal.failure?.message).toBe(
       "OmO RPC process exited.",
     );
+  });
+});
+
+describe("omo provider error surfacing", () => {
+  it("surfaces OmO's errorMessage with structured failure hint, class, code, and retryable flag", () => {
+    const published: Adapter.ProviderAdapterV2Event[] = [];
+    const active = activeTurn(input, turn, (e) => published.push(e), noDialogs, new Map());
+    active.handle({
+      type: "agent_end",
+      messages: [
+        {
+          role: "assistant",
+          stopReason: "error",
+          errorMessage: "429 Too Many Requests: rate_limit_error",
+          content: [],
+        },
+      ],
+      willRetry: false,
+      failure: {
+        category: "rate_limit",
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+        httpStatus: 429,
+        code: "rate_limit_error",
+        reason: "the provider is rate limiting requests",
+        action: "retry later or set a fallback model",
+      },
+    });
+    active.finish();
+    const terminal = published.findLast((e) => e.type === "turn.terminal");
+    expect(terminal?.type === "turn.terminal" && terminal.status).toBe("failed");
+    expect(terminal?.type === "turn.terminal" && terminal.failure).toEqual({
+      class: "usage_limit",
+      message:
+        "429 Too Many Requests: rate_limit_error\nThe provider is rate limiting requests. Retry later or set a fallback model.",
+      code: "rate_limit_error",
+      retryable: true,
+    });
+  });
+
+  it("omits the generic unknown reason when OmO already gave a real errorMessage", () => {
+    const published: Adapter.ProviderAdapterV2Event[] = [];
+    const active = activeTurn(input, turn, (e) => published.push(e), noDialogs, new Map());
+    active.handle({
+      type: "agent_end",
+      messages: [
+        {
+          role: "assistant",
+          stopReason: "error",
+          errorMessage: "Provider stream stalled after 90000ms",
+          content: [],
+        },
+      ],
+      willRetry: false,
+      failure: {
+        category: "unknown",
+        reason: "the provider returned an unexpected error",
+        action: "send the message again; if it repeats, choose another model",
+      },
+    });
+    active.finish();
+    const terminal = published.findLast((e) => e.type === "turn.terminal");
+    expect(terminal?.type === "turn.terminal" && terminal.failure?.message).toBe(
+      "Provider stream stalled after 90000ms\nSend the message again; if it repeats, choose another model.",
+    );
+    expect(terminal?.type === "turn.terminal" && terminal.failure?.class).toBe("provider_error");
+  });
+
+  it("includes every failed rung when retry_fallback_exhausted fires", () => {
+    const published: Adapter.ProviderAdapterV2Event[] = [];
+    const active = activeTurn(input, turn, (e) => published.push(e), noDialogs, new Map());
+    active.handle({
+      type: "retry_fallback_exhausted",
+      chainKey: "google/gemini-4-neon",
+      lastError: "503 Service Unavailable",
+      failures: [
+        { model: "google/gemini-4-neon", reason: "billing", error: "400 quota exceeded" },
+        { model: "google/gemini-4-carbon", reason: "transient", error: "503 Service Unavailable" },
+      ],
+    });
+    active.handle({
+      type: "agent_end",
+      messages: [
+        {
+          role: "assistant",
+          stopReason: "error",
+          errorMessage: "503 Service Unavailable",
+          content: [],
+        },
+      ],
+      willRetry: false,
+      failure: {
+        category: "provider_unavailable",
+        reason: "the provider is temporarily unavailable",
+        action: "retry or switch provider",
+      },
+    });
+    active.finish();
+    const terminal = published.findLast((e) => e.type === "turn.terminal");
+    expect(terminal?.type === "turn.terminal" && terminal.failure?.message).toBe(
+      "All fallback models failed for Gemini 4 Neon (Google):\n- Gemini 4 Neon (Google): 400 quota exceeded\n- gemini-4-carbon (Google): 503 Service Unavailable\nThe provider is temporarily unavailable. Retry or switch provider.",
+    );
+    expect(terminal?.type === "turn.terminal" && terminal.failure?.retryable).toBe(true);
+  });
+
+  it("falls back to auto_retry_end finalError and message_end errorMessage when agent_end omits errorMessage", () => {
+    const published: Adapter.ProviderAdapterV2Event[] = [];
+    const active = activeTurn(input, turn, (e) => published.push(e), noDialogs, new Map());
+    active.handle({
+      type: "auto_retry_end",
+      success: false,
+      attempt: 3,
+      finalError: "529 overloaded_error: Overloaded",
+    });
+    active.handle({
+      type: "agent_end",
+      messages: [{ role: "assistant", stopReason: "error", content: [] }],
+      willRetry: false,
+    });
+    active.finish();
+    const terminal = published.findLast((e) => e.type === "turn.terminal");
+    expect(terminal?.type === "turn.terminal" && terminal.failure?.message).toBe(
+      "529 overloaded_error: Overloaded",
+    );
+  });
+
+  it("clears transient error state when a subsequent retry succeeds", () => {
+    const published: Adapter.ProviderAdapterV2Event[] = [];
+    const active = activeTurn(input, turn, (e) => published.push(e), noDialogs, new Map());
+    active.handle({
+      type: "agent_end",
+      messages: [
+        { role: "assistant", stopReason: "error", errorMessage: "529 Overloaded", content: [] },
+      ],
+      willRetry: true,
+    });
+    active.handle({ type: "auto_retry_end", success: true, attempt: 2 });
+    active.handle({
+      type: "agent_end",
+      messages: [
+        { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "Recovered." }] },
+      ],
+      willRetry: false,
+    });
+    active.finish();
+    const terminal = published.findLast((e) => e.type === "turn.terminal");
+    expect(terminal?.type === "turn.terminal" && terminal.status).toBe("completed");
+    expect(terminal?.type === "turn.terminal" && terminal.failure).toBeNull();
+  });
+
+  it("clamps oversized OmO error messages to the 4096-character contract limit", () => {
+    const published: Adapter.ProviderAdapterV2Event[] = [];
+    const active = activeTurn(input, turn, (e) => published.push(e), noDialogs, new Map());
+    active.handle({
+      type: "agent_end",
+      messages: [
+        {
+          role: "assistant",
+          stopReason: "error",
+          errorMessage: "X".repeat(5_000),
+          content: [],
+        },
+      ],
+      willRetry: false,
+    });
+    active.finish();
+    const terminal = published.findLast((e) => e.type === "turn.terminal");
+    const msg = terminal?.type === "turn.terminal" ? terminal.failure?.message : "";
+    expect(msg?.length).toBe(4_096);
+    expect(msg?.endsWith("...")).toBe(true);
   });
 });
