@@ -98,7 +98,7 @@ it("keeps each registry image when adding a model from another ACP agent", async
   await vi.waitFor(() => expect(imageWidths()).toEqual([11, 17]));
 });
 
-it("keeps a docked picker open after a pick and hands focus to that model's effort", async () => {
+it("drives a docked picker's model and effort from the keyboard", async () => {
   const instanceId = ProviderInstanceId.make("codex");
   const entries = deriveProviderInstanceEntries([
     {
@@ -125,7 +125,7 @@ it("keeps a docked picker open after a pick and hands focus to that model's effo
       ],
     ],
   ]);
-  // The last level is the selected one; "plain" has no effort to pick.
+  // The last level starts selected; "plain" has no effort to pick.
   const levels: Record<string, ReadonlyArray<string>> = {
     original: ["Low", "High"],
     second: ["Medium"],
@@ -134,6 +134,7 @@ it("keeps a docked picker open after a pick and hands focus to that model's effo
 
   function Picker() {
     const [model, setModel] = useState("original");
+    const [picked, setPicked] = useState<string | null>(null);
     return (
       <ProviderModelPicker
         environmentId={null}
@@ -143,15 +144,19 @@ it("keeps a docked picker open after a pick and hands focus to that model's effo
         instanceEntries={entries}
         modelOptionsByInstance={options}
         triggerAriaLabel="Choose model"
-        onInstanceModelChange={(_, selected) => setModel(selected)}
+        onInstanceModelChange={(_, selected) => {
+          setModel(selected);
+          setPicked(null);
+        }}
         effortColumn={(levels[model] ?? []).map((level, index, all) => (
           <button
             key={level}
             type="button"
             role="radio"
-            aria-checked={index === all.length - 1}
+            aria-checked={picked === null ? index === all.length - 1 : picked === level}
             data-effort-row
             data-effort-level
+            onClick={() => setPicked(level)}
           >
             {level}
           </button>
@@ -164,16 +169,31 @@ it("keeps a docked picker open after a pick and hands focus to that model's effo
   await screen.getByRole("button", { name: "Choose model" }).click();
   const search = page.getByPlaceholder("Search models...");
   await expect.element(search).toHaveFocus();
-  await userEvent.keyboard("{ArrowRight}");
-  await expect.element(page.getByRole("radio", { name: "High" })).toHaveFocus();
+  // Left and Right step the effort while the search keeps focus.
   await userEvent.keyboard("{ArrowLeft}");
+  await expect.element(page.getByRole("radio", { name: "Low" })).toBeChecked();
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.element(page.getByRole("radio", { name: "High" })).toBeChecked();
   await expect.element(search).toHaveFocus();
 
-  await page.getByRole("option", { name: /Second model/ }).click();
+  // Enter picks the searched model and moves to its levels; typing there returns to the search.
+  const second = page.getByRole("option", { name: /Second model/ });
+  await userEvent.keyboard("s");
+  await expect.element(second).toHaveAttribute("data-highlighted");
+  await userEvent.keyboard("{Enter}");
   await expect.element(page.getByRole("radio", { name: "Medium" })).toHaveFocus();
+  await userEvent.keyboard("e");
+  await expect.element(search).toHaveFocus();
+  await expect.element(search).toHaveValue("se");
+  await expect.element(second).toHaveAttribute("data-highlighted");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByRole("radio", { name: "Medium" })).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(search).not.toBeInTheDocument();
 
+  await screen.getByRole("button", { name: "Choose model" }).click();
   await page.getByRole("option", { name: /Plain model/ }).click();
-  await page.getByRole("option", { name: /Second model/ }).click();
+  await second.click();
   await expect.element(page.getByRole("radio", { name: "Medium" })).toHaveFocus();
   await userEvent.keyboard("{Escape}");
   await expect.element(search).not.toBeInTheDocument();
@@ -691,4 +711,12 @@ it("keeps profile name out of closed chat trigger, shows custom names when opene
     .toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Profile settings" }).click();
   expect(openSettings).toHaveBeenCalledTimes(1);
+
+  // Typing on the profiles switches to the model list and searches it.
+  await userEvent.click(trigger);
+  await expect.element(page.getByRole("group", { name: "Switch profile" })).toBeVisible();
+  await userEvent.keyboard("g");
+  const search = page.getByPlaceholder("Search models...");
+  await expect.element(search).toHaveFocus();
+  await expect.element(search).toHaveValue("g");
 });

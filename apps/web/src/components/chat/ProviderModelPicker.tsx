@@ -8,12 +8,14 @@ import {
   type ProviderDriverKind,
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
+import { flushSync } from "react-dom";
 import { RegistryContext } from "@effect/atom-react";
 import { T, useGT } from "gt-react";
 import { ChevronDownIcon, SlidersHorizontalIcon } from "lucide-react";
 import type { ModelPickerMemoryScope } from "@t3tools/shared/modelPickerMemory";
 import {
   createContext,
+  type KeyboardEvent,
   memo,
   type ReactNode,
   useContext,
@@ -140,8 +142,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   /** Composer shortcuts this trigger answers besides the picker's own. */
   triggerShortcuts?: string;
   /**
-   * Docks an effort column beside the list and a footer under both. The popup then stays open
-   * until Escape or an outside press, and picking a model moves focus to its levels.
+   * Docks an effort column beside the list and a footer under both. Picking a model then moves
+   * focus to its levels, and the popup stays open until Enter on a level, Escape or an outside
+   * press.
    */
   effortColumn?: ReactNode;
   /** Docks a bottom reasoning effort segmented bar under the 2-column picker. */
@@ -276,6 +279,46 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     row?.scrollIntoView({ block: "nearest" });
     return row != null;
   };
+  const stepEffort = (direction: 1 | -1) => {
+    const levels = Array.from(
+      popupRef.current?.querySelectorAll<HTMLElement>(
+        "[data-model-picker-effort] [data-effort-level]:not(:disabled)",
+      ) ?? [],
+    );
+    if (levels.length === 0) return false;
+    const current = levels.findIndex((level) => level.getAttribute("aria-checked") === "true");
+    levels[current + direction]?.click();
+    return true;
+  };
+  const isSearchKey = (event: KeyboardEvent<HTMLElement>) =>
+    event.key.length === 1 &&
+    event.key.trim() !== "" &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.nativeEvent.isComposing &&
+    !(event.target as HTMLElement).matches("input, textarea");
+  // Neither handler prevents the default, so the typed key lands in the search it focuses.
+  const onEffortKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    // An option's side menu is a React child here, but its keys are its own.
+    if (!event.currentTarget.contains(target)) return;
+    if (event.key === "Enter" && target.matches("[data-effort-level]")) {
+      event.preventDefault();
+      event.stopPropagation();
+      target.click();
+      setIsMenuOpen(false);
+      return;
+    }
+    if (!isSearchKey(event)) return;
+    event.stopPropagation();
+    searchInputRef.current?.focus({ preventScroll: true });
+  };
+  const onProfilesKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!showProfiles || !isSearchKey(event)) return;
+    flushSync(() => handlePickModeChange("model"));
+    searchInputRef.current?.focus({ preventScroll: true });
+  };
   const openTarget = (target: "effort" | "permissions") => {
     if (target === "effort") {
       focusEffort("any");
@@ -401,7 +444,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       {...(docked
         ? {
             docked,
-            onFocusEffort: () => void focusEffort("any"),
+            onStepEffort: stepEffort,
             // Inside the fixed height, so switching to or from a ChatGPT plan never resizes it.
             ...(props.selectedModels === undefined
               ? { listFooter: <ChatGptSharingControl provider={activeEntry?.snapshot ?? null} /> }
@@ -549,6 +592,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           };
         }}
         initialFocus={isCoarsePointer || showProfiles ? popupRef : searchInputRef}
+        onKeyDown={onProfilesKeyDown}
         align={props.popupAlign ?? "start"}
         // Docked, the popup opens above the composer and slides over it when that space is short,
         // so a short window gets its full height (Floating UI sizes to the viewport) instead of a sliver.
@@ -628,6 +672,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 <div
                   data-model-picker-effort
                   className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
+                  onKeyDownCapture={onEffortKeyDownCapture}
                   onKeyDown={(event) => {
                     if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
                       return;
@@ -648,6 +693,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               <div className="flex h-80 min-h-0">{picker}</div>
               <div
                 data-model-picker-effort
+                onKeyDownCapture={onEffortKeyDownCapture}
                 onKeyDown={(event) => {
                   if (event.key !== "ArrowUp" || event.altKey || event.ctrlKey || event.metaKey)
                     return;

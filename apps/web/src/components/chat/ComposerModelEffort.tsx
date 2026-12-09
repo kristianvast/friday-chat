@@ -763,27 +763,14 @@ const EFFORT_SEGMENT_CLASS =
   "flex h-6 cursor-pointer items-center justify-center rounded-md px-2.5 text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground data-checked:bg-accent data-checked:text-foreground data-checked:shadow-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-50";
 
 function moveBetweenHorizontalSegments(event: KeyboardEvent<HTMLElement>) {
-  const arrow = event.key === "ArrowRight" || event.key === "ArrowLeft";
-  if (
-    !arrow &&
-    (event.key.length !== 1 ||
-      event.key.trim() === "" ||
-      event.ctrlKey ||
-      event.altKey ||
-      event.metaKey ||
-      event.nativeEvent.isComposing)
-  )
-    return;
+  if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
   if (!event.currentTarget.contains(event.target as Node)) return;
   const rows = Array.from(
     event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-effort-row]:not(:disabled)"),
   );
   const index = rows.findIndex((row) => row === document.activeElement);
-  const next = arrow
-    ? rows[Math.min(rows.length - 1, Math.max(0, index + (event.key === "ArrowRight" ? 1 : -1)))]
-    : [...rows.slice(index + 1), ...rows.slice(0, index + 1)].find((row) =>
-        row.dataset.effortLevel?.toLowerCase().startsWith(event.key.toLowerCase()),
-      );
+  const next =
+    rows[Math.min(rows.length - 1, Math.max(0, index + (event.key === "ArrowRight" ? 1 : -1)))];
   if (!next || next === document.activeElement) return;
   event.preventDefault();
   event.stopPropagation();
