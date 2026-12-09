@@ -209,7 +209,7 @@ export function backgroundWorkNowItem(
   resolve: MessageResolver = m,
 ): ThreadNowItem | null {
   const { onOpenThread } = input;
-  // A subagent stays on its card where it started, so it is not repeated down here.
+  // A subagent renders on its own card at the bottom of the timeline, so it is not repeated here.
   const tasks = input.tasks.filter((task) => task.kind !== "subagent");
   const presentation = presentPendingBackgroundWork(tasks, resolve);
   if (presentation === null) return null;

@@ -5081,24 +5081,125 @@ describe("live subagents after their parent turn settles", () => {
     });
 
   it.each(["app_owned", "provider_native"] as const)(
-    "keeps a running %s child visible while the rest of the settled turn folds",
+    "places a running %s child at the bottom after the settled turn's reply",
     (origin) => {
       const rows = rowsFor([child("child", 3, "running", origin)]);
       expect(rows.map((row) => row.id)).toEqual([
         "user",
         `turn-fold:${runId}`,
-        "child",
         "assistant",
+        "child",
       ]);
     },
   );
 
-  it("keeps a launch batch visible while any member is still running", () => {
-    const rows = rowsFor([child("done", 3, "completed"), child("live", 4, "running")]);
-    expect(rows.map((row) => row.id)).toEqual(["user", `turn-fold:${runId}`, "done", "assistant"]);
-    expect(rows.find((row) => row.id === "done")).toMatchObject({
+  it("places a launch batch at the bottom while any member is running and keeps it there after done until the next turn", () => {
+    const runningRows = rowsFor([child("done", 3, "completed"), child("live", 4, "running")]);
+    expect(runningRows.map((row) => row.id)).toEqual([
+      "user",
+      `turn-fold:${runId}`,
+      "assistant",
+      "done",
+    ]);
+    expect(runningRows.find((row) => row.id === "done")).toMatchObject({
       subagents: [{ item: { id: "done" } }, { item: { id: "live" } }],
     });
+
+    const finishedRows = rowsFor([child("done", 3, "completed"), child("live", 4, "completed")]);
+    expect(finishedRows.map((row) => row.id)).toEqual([
+      "user",
+      `turn-fold:${runId}`,
+      "assistant",
+      "done",
+    ]);
+  });
+
+  it("folds completed subagents once a later turn starts, while keeping still-running subagents at the bottom", () => {
+    const nextRunId = RunId.make("next-run");
+    const rowsWithFollowUp = (status: "running" | "completed") =>
+      deriveMessagesTimelineRows({
+        timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
+          visibleTurnItems: (
+            [
+              {
+                ...base("user", 0),
+                status: "completed",
+                type: "user_message",
+                messageId: MessageId.make("user"),
+                createdBy: "user",
+                creationSource: "web",
+                inputIntent: "turn_start",
+                text: "Delegate the review",
+                attachments: [],
+              },
+              {
+                ...base("command", 2),
+                status: "completed",
+                type: "command_execution",
+                input: "pwd",
+                output: "/repo",
+                exitCode: 0,
+              },
+              child("child", 3, status),
+              {
+                ...base("assistant", 8),
+                status: "completed",
+                type: "assistant_message",
+                messageId: MessageId.make("assistant"),
+                text: "Child is running.",
+                streaming: false,
+              },
+              {
+                ...base("user-2", 9),
+                runId: nextRunId,
+                status: "completed",
+                type: "user_message",
+                messageId: MessageId.make("user-2"),
+                createdBy: "user",
+                creationSource: "web",
+                inputIntent: "turn_start",
+                text: "Quick follow-up",
+                attachments: [],
+              },
+              {
+                ...base("assistant-2", 10),
+                runId: nextRunId,
+                status: "completed",
+                type: "assistant_message",
+                messageId: MessageId.make("assistant-2"),
+                text: "Here is the follow-up.",
+                streaming: false,
+              },
+            ] satisfies OrchestrationV2TurnItem[]
+          ).map(projected),
+          optimisticMessages: [],
+        }),
+        latestRun: {
+          runId: nextRunId,
+          status: "completed",
+          startedAt: DateTime.formatIso(at(9)),
+          completedAt: DateTime.formatIso(at(10)),
+        },
+        isWorking: false,
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+      });
+
+    expect(rowsWithFollowUp("running").map((row) => row.id)).toEqual([
+      "user",
+      `turn-fold:${runId}`,
+      "assistant",
+      "user-2",
+      "assistant-2",
+      "child",
+    ]);
+    expect(rowsWithFollowUp("completed").map((row) => row.id)).toEqual([
+      "user",
+      `turn-fold:${runId}`,
+      "assistant",
+      "user-2",
+      "assistant-2",
+    ]);
   });
 
   it("keeps a running child visible when a steer supersedes its attempt", () => {

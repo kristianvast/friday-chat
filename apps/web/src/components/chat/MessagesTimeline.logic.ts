@@ -931,34 +931,67 @@ function deriveUnsettledRunId(
   return isSettled ? null : latestRun.runId;
 }
 
-// Children can outlive their launching turn; keep cards visible while the footer counts them.
-function liveSubagentCardEntryIds(entries: ReadonlyArray<TimelineEntry>): ReadonlySet<string> {
-  const visible = new Set<string>();
-  let batch: Array<Extract<TimelineEntry, { kind: "event" }>> = [];
+// Active subagents (and the latest turn's subagents, until the next turn starts) appear
+// at the bottom of the timeline instead of above the last input or model output.
+function bottomSubagentCardEntryIds(entries: ReadonlyArray<TimelineEntry>): ReadonlySet<string> {
+  const boundaryIndex = lastResponseBoundaryIndex(entries);
+  const bottom = new Set<string>();
+  let batch: Array<{
+    readonly entry: Extract<TimelineEntry, { kind: "event" }>;
+    readonly index: number;
+  }> = [];
   const flush = () => {
     if (batch.length === 0) return;
-    if (batch.some((entry) => isLiveSubagentTurnItem(entry.projectedItem.item))) {
-      for (const entry of batch) visible.add(entry.id);
+    const isLive = batch.some(({ entry }) => isLiveSubagentTurnItem(entry.projectedItem.item));
+    const isLatestTurn = boundaryIndex >= 0 && batch.some(({ index }) => index > boundaryIndex);
+    if (isLive || isLatestTurn) {
+      for (const { entry } of batch) bottom.add(entry.id);
     }
     batch = [];
   };
-  for (const entry of entries) {
+  for (const [index, entry] of entries.entries()) {
     if (entry.kind !== "event" || entry.projectedItem.item.type !== "subagent") {
       flush();
       continue;
     }
     const item = entry.projectedItem.item;
-    const previous = batch.at(-1)?.projectedItem.item;
+    const previous = batch.at(-1)?.entry.projectedItem.item;
     if (
       previous !== undefined &&
       (previous.runId !== item.runId || previous.providerTurnId !== item.providerTurnId)
     ) {
       flush();
     }
-    batch.push(entry);
+    batch.push({ entry, index });
   }
   flush();
-  return visible;
+  return bottom;
+}
+
+function appendEventRow(
+  rows: MessagesTimelineRow[],
+  entry: Extract<TimelineEntry, { kind: "event" }>,
+): void {
+  const previous = rows.at(-1);
+  if (
+    entry.projectedItem.item.type === "subagent" &&
+    previous?.kind === "event" &&
+    previous.projectedItem.item.type === "subagent" &&
+    previous.projectedItem.item.runId === entry.projectedItem.item.runId &&
+    previous.projectedItem.item.providerTurnId === entry.projectedItem.item.providerTurnId
+  ) {
+    rows[rows.length - 1] = {
+      ...previous,
+      subagents: [...(previous.subagents ?? [previous.projectedItem]), entry.projectedItem],
+    };
+    return;
+  }
+  rows.push({
+    kind: "event",
+    id: entry.id,
+    createdAt: entry.createdAt,
+    projectedItem: entry.projectedItem,
+  });
 }
 
 function timelineEntryFoldRunId(entry: TimelineEntry, runlessKey: RunId | null): RunId | null {
@@ -1629,7 +1662,7 @@ function deriveTimelineTurnFolds(
     latestRun: input.latestRun ?? null,
     unfoldedRunIds: new Set([...activeVisualResponseRunIds, ...failedRunIds]),
     runlessWorkActive: input.isWorking && input.runlessWorkActive === true,
-    liveSubagentEntryIds: liveSubagentCardEntryIds(timelineEntries),
+    liveSubagentEntryIds: bottomSubagentCardEntryIds(timelineEntries),
     retainedAssistantReplyEntryIds: retainedAssistantReplyEntryIds(timelineEntries),
     resolve: m,
   });
@@ -1694,12 +1727,13 @@ export function deriveMessagesTimelineRows(
     failedRunIds,
     input.usageLimitRunId ?? null,
   );
-  const liveSubagentEntryIds = liveSubagentCardEntryIds(timelineEntries);
+  const bottomSubagentEntryIds = bottomSubagentCardEntryIds(timelineEntries);
+  const bottomSubagentEntries: Array<Extract<TimelineEntry, { kind: "event" }>> = [];
   const retainedAssistantReplyIds = retainedAssistantReplyEntryIds(timelineEntries);
   const supersededFoldsByAnchorEntryId = deriveSupersededAttemptFolds(
     timelineEntries,
     failedRunIds,
-    liveSubagentEntryIds,
+    bottomSubagentEntryIds,
     retainedAssistantReplyIds,
   );
   const supersededWorkItemIds = new Set(
@@ -1720,7 +1754,7 @@ export function deriveMessagesTimelineRows(
           latestRun: input.latestRun ?? null,
           unfoldedRunIds: new Set([...activeVisualResponseRunIds, ...failedRunIds]),
           runlessWorkActive,
-          liveSubagentEntryIds,
+          liveSubagentEntryIds: bottomSubagentEntryIds,
           retainedAssistantReplyEntryIds: retainedAssistantReplyIds,
           resolve,
         });
@@ -2297,30 +2331,11 @@ export function deriveMessagesTimelineRows(
     }
 
     if (timelineEntry.kind === "event") {
-      const previous = nextRows.at(-1);
-      if (
-        timelineEntry.projectedItem.item.type === "subagent" &&
-        previous?.kind === "event" &&
-        previous.projectedItem.item.type === "subagent" &&
-        previous.projectedItem.item.runId === timelineEntry.projectedItem.item.runId &&
-        previous.projectedItem.item.providerTurnId ===
-          timelineEntry.projectedItem.item.providerTurnId
-      ) {
-        nextRows[nextRows.length - 1] = {
-          ...previous,
-          subagents: [
-            ...(previous.subagents ?? [previous.projectedItem]),
-            timelineEntry.projectedItem,
-          ],
-        };
+      if (bottomSubagentEntryIds.has(timelineEntry.id)) {
+        bottomSubagentEntries.push(timelineEntry);
         continue;
       }
-      nextRows.push({
-        kind: "event",
-        id: timelineEntry.id,
-        createdAt: timelineEntry.createdAt,
-        projectedItem: timelineEntry.projectedItem,
-      });
+      appendEventRow(nextRows, timelineEntry);
       continue;
     }
 
@@ -2430,6 +2445,9 @@ export function deriveMessagesTimelineRows(
   const hasWorkingRow = nextRows.some((row) => row.kind === "working");
   if (input.isWorking && !hasWorkingRow && activeTurnHeaderIndex === timelineEntries.length) {
     appendWorkingRow();
+  }
+  for (const entry of bottomSubagentEntries) {
+    appendEventRow(nextRows, entry);
   }
   if (
     input.isWorking &&

@@ -1113,12 +1113,13 @@ describe("buildThreadFeed", () => {
     );
   });
 
-  it("folds subagents while keeping created-thread and fork cards visible", () => {
+  it("folds earlier-turn subagents while keeping created-thread and fork cards visible", () => {
     const { providerThreadId: _providerThreadId, ...forkBase } = base(
       "item-fork",
       "2026-06-20T00:00:02.000Z",
       2,
     );
+    const nextRunId = RunId.make("run-2");
     const resourceItems = [
       {
         ...base("item-subagent", "2026-06-20T00:00:01.500Z", 1),
@@ -1158,6 +1159,26 @@ describe("buildThreadFeed", () => {
       projected(command("2026-06-20T00:00:03.000Z"), 3),
       projectedResources[2]!,
       projected(assistantMessage("2026-06-20T00:00:05.000Z"), 5),
+      projected(
+        {
+          ...userMessage("2026-06-20T00:00:06.000Z"),
+          id: TurnItemId.make("item-user-2"),
+          messageId: MessageId.make("message-user-2"),
+          runId: nextRunId,
+          ordinal: 6,
+        },
+        6,
+      ),
+      projected(
+        {
+          ...assistantMessage("2026-06-20T00:00:07.000Z"),
+          id: TurnItemId.make("item-assistant-2"),
+          messageId: MessageId.make("message-assistant-2"),
+          runId: nextRunId,
+          ordinal: 7,
+        },
+        7,
+      ),
     ]);
 
     const collapsed = deriveThreadFeedPresentation(feed, null, new Set());
@@ -1166,6 +1187,8 @@ describe("buildThreadFeed", () => {
       "run-fold",
       "activity-group",
       "activity-group",
+      "message",
+      "message",
       "message",
     ]);
     expect(collapsed[1]).toMatchObject({
@@ -1189,7 +1212,7 @@ describe("buildThreadFeed", () => {
     ).toBe(true);
   });
 
-  it("keeps a settled run's still-running subagents visible while its other work folds", () => {
+  it("places active and latest-turn subagents at the bottom, and folds earlier completed ones once a later turn starts", () => {
     const subagent = (
       id: string,
       updatedAt: string,
@@ -1215,16 +1238,26 @@ describe("buildThreadFeed", () => {
       startedAt: "2026-06-20T00:00:01.000Z",
       completedAt: "2026-06-20T00:00:05.000Z",
     };
-    const present = (children: ReadonlyArray<OrchestrationV2TurnItem>) =>
+    const present = (
+      children: ReadonlyArray<OrchestrationV2TurnItem>,
+      extra: ReadonlyArray<OrchestrationV2TurnItem> = [],
+      run = latestRun,
+      cache?: ThreadFeedCache,
+    ) =>
       deriveThreadFeedPresentation(
         buildThreadFeed([
           projected(userMessage(), 0),
           projected(command("2026-06-20T00:00:02.000Z"), 1),
           ...children.map((child, index) => projected(child, index + 2)),
           projected(assistantMessage("2026-06-20T00:00:05.000Z"), 5),
+          ...extra.map((item, index) => projected(item, index + 6)),
         ]),
-        latestRun,
+        run,
         new Set(),
+        new Set(),
+        null,
+        false,
+        cache,
       );
     const visibleSubagentIds = (presented: ReadonlyArray<ThreadFeedEntry>) =>
       presented.flatMap((entry) =>
@@ -1241,8 +1274,8 @@ describe("buildThreadFeed", () => {
     expect(live.map((entry) => entry.type)).toEqual([
       "message",
       "run-fold",
-      "activity-group",
       "message",
+      "activity-group",
     ]);
     expect(visibleSubagentIds(live)).toEqual(["item-live"]);
 
@@ -1250,10 +1283,79 @@ describe("buildThreadFeed", () => {
       subagent("item-done", "2026-06-20T00:00:03.000Z", 2, "completed"),
       subagent("item-live", "2026-06-20T00:00:04.000Z", 3, "running"),
     ]);
+    expect(mixed.map((entry) => entry.type)).toEqual([
+      "message",
+      "run-fold",
+      "message",
+      "activity-group",
+    ]);
     expect(visibleSubagentIds(mixed)).toEqual(["item-done", "item-live"]);
 
+    // Completed subagents in the latest turn stay at the bottom until the next turn starts.
     const finished = present([subagent("item-done", "2026-06-20T00:00:03.000Z", 2, "completed")]);
-    expect(finished.map((entry) => entry.type)).toEqual(["message", "run-fold", "message"]);
+    expect(finished.map((entry) => entry.type)).toEqual([
+      "message",
+      "run-fold",
+      "message",
+      "activity-group",
+    ]);
+    expect(visibleSubagentIds(finished)).toEqual(["item-done"]);
+
+    const nextRunId = RunId.make("run-2");
+    const nextTurnItems: OrchestrationV2TurnItem[] = [
+      {
+        ...userMessage("2026-06-20T00:00:06.000Z"),
+        id: TurnItemId.make("item-user-2"),
+        messageId: MessageId.make("message-user-2"),
+        runId: nextRunId,
+        ordinal: 6,
+      },
+      {
+        ...assistantMessage("2026-06-20T00:00:07.000Z"),
+        id: TurnItemId.make("item-assistant-2"),
+        messageId: MessageId.make("message-assistant-2"),
+        runId: nextRunId,
+        ordinal: 7,
+      },
+    ];
+    const nextRun = {
+      runId: nextRunId,
+      status: "completed" as const,
+      startedAt: "2026-06-20T00:00:06.000Z",
+      completedAt: "2026-06-20T00:00:07.000Z",
+    };
+
+    const cache = createThreadFeedCache();
+    const stillLiveAcrossTurns = present(
+      [subagent("item-live", "2026-06-20T00:00:03.000Z", 2, "running")],
+      nextTurnItems,
+      nextRun,
+      cache,
+    );
+    expect(stillLiveAcrossTurns.map((entry) => entry.type)).toEqual([
+      "message",
+      "run-fold",
+      "message",
+      "message",
+      "message",
+      "activity-group",
+    ]);
+    expect(visibleSubagentIds(stillLiveAcrossTurns)).toEqual(["item-live"]);
+
+    const foldedAfterNextTurn = present(
+      [subagent("item-live", "2026-06-20T00:00:08.000Z", 2, "completed")],
+      nextTurnItems,
+      nextRun,
+      cache,
+    );
+    expect(foldedAfterNextTurn.map((entry) => entry.type)).toEqual([
+      "message",
+      "run-fold",
+      "message",
+      "message",
+      "message",
+    ]);
+    expect(visibleSubagentIds(foldedAfterNextTurn)).toEqual([]);
   });
 
   it("folds each run of a provider-native subagent thread like a normal turn", () => {

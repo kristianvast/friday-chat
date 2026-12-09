@@ -1248,6 +1248,7 @@ function deriveThreadFeedRunFolds(
   latestRun: ThreadFeedLatestRun | null,
   runlessWorkActive: boolean,
   feedFailedRunIds: ReadonlySet<RunId>,
+  bottomSubagentEntryIds: ReadonlySet<string>,
   resolve: MessageResolver,
 ): ReadonlyMap<string, ThreadFeedRunFold> {
   const terminalAssistantMessageIdByRun = new Map<RunId, string>();
@@ -1360,7 +1361,7 @@ function deriveThreadFeedRunFolds(
             entry.id !== terminalAssistantId &&
             !(entry.type === "message" && retainedAnswerIds.has(entry.message.id)) &&
             entry.id !== visibleCompactionId &&
-            !staysOutOfFold(entry),
+            !staysOutOfFold(entry, bottomSubagentEntryIds),
         )
         .map((entry) => entry.id),
     );
@@ -1459,7 +1460,12 @@ function deriveThreadFeedRunFolds(
     [...foldsByAnchorId.values()].flatMap((fold) => [...fold.hiddenEntryIds]),
   );
   for (const entry of feed) {
-    if (entry.type !== "activity-group" || covered.has(entry.id)) continue;
+    if (
+      entry.type !== "activity-group" ||
+      covered.has(entry.id) ||
+      bottomSubagentEntryIds.has(entry.id)
+    )
+      continue;
     const deferredWorkItemIds = entry.activities.flatMap((activity) =>
       activity.projectedItem.item.deferredWork ? [String(activity.projectedItem.sourceItemId)] : [],
     );
@@ -1523,6 +1529,60 @@ interface ThreadFeedPresentationBuild {
   readonly restarts: ReadonlyArray<{ readonly entry: number; readonly rowsLength: number }>;
   /** Where each run's entries begin, so a reused prefix never shares a run with the rest. */
   readonly firstEntryByRun: ReadonlyMap<RunId, number>;
+  /** Earliest feed index of a subagent moved to the bottom, so restarts never orphan it. */
+  readonly bottomSubagentStart: number | null;
+}
+
+function isSubagentActivityGroup(entry: ThreadFeedEntry): entry is ThreadFeedActivityGroup {
+  return (
+    entry.type === "activity-group" &&
+    entry.activities.length > 0 &&
+    entry.activities[0]!.projectedItem.item.type === "subagent"
+  );
+}
+
+function isLiveSubagentActivityGroup(entry: ThreadFeedEntry): boolean {
+  return (
+    isSubagentActivityGroup(entry) &&
+    entry.activities.some((activity) => isLiveSubagentTurnItem(activity.projectedItem.item))
+  );
+}
+
+// Active subagents (and the latest turn's subagents, until the next turn starts) appear
+// at the bottom of the feed instead of above the last input or model output.
+function bottomSubagentActivityEntryIds(
+  entries: ReadonlyArray<ThreadFeedEntry>,
+): ReadonlySet<string> {
+  const boundaryIndex = entries.findLastIndex(startsResponse);
+  const bottom = new Set<string>();
+  for (const [index, entry] of entries.entries()) {
+    if (!isSubagentActivityGroup(entry)) continue;
+    if (isLiveSubagentActivityGroup(entry) || (boundaryIndex >= 0 && index > boundaryIndex)) {
+      bottom.add(entry.id);
+    }
+  }
+  return bottom;
+}
+
+function appendSubagentGroupRow(result: ThreadFeedEntry[], entry: ThreadFeedActivityGroup): void {
+  const previous = result.at(-1);
+  const firstItem = entry.activities[0]?.projectedItem.item;
+  const previousItem =
+    previous?.type === "activity-group" ? previous.activities[0]?.projectedItem.item : undefined;
+  if (
+    firstItem?.type === "subagent" &&
+    previous?.type === "activity-group" &&
+    previousItem?.type === "subagent" &&
+    previous.runId === entry.runId &&
+    previousItem.providerTurnId === firstItem.providerTurnId
+  ) {
+    result[result.length - 1] = {
+      ...previous,
+      activities: [...previous.activities, ...entry.activities],
+    };
+    return;
+  }
+  result.push(entry);
 }
 
 function latestRunsEqual(left: ThreadFeedLatestRun | null, right: ThreadFeedLatestRun | null) {
@@ -1542,11 +1602,15 @@ function latestRunsEqual(left: ThreadFeedLatestRun | null, right: ThreadFeedLate
 }
 
 /** Rows a fold leaves in view; the live fold skips them too, so settling keeps its place. */
-function staysOutOfFold(entry: ThreadFeedEntry): boolean {
+function staysOutOfFold(
+  entry: ThreadFeedEntry,
+  bottomSubagentEntryIds?: ReadonlySet<string>,
+): boolean {
   return (
     entry.type === "html-render" ||
     entry.type === "sent-message" ||
     entry.type === "mcp-app" ||
+    (bottomSubagentEntryIds?.has(entry.id) ?? false) ||
     (entry.type === "activity-group" &&
       entry.activities.some(
         (activity) =>
@@ -1554,8 +1618,6 @@ function staysOutOfFold(entry: ThreadFeedEntry): boolean {
           activity.workEntry.questionAnswer !== undefined ||
           activity.projectedItem.item.type === "notification" ||
           activity.projectedItem.item.type === "handoff" ||
-          // A child still working outlives its settled launching run;
-          // its group stays visible while any member is live.
           isLiveSubagentTurnItem(activity.projectedItem.item),
       ))
   );
@@ -1613,6 +1675,13 @@ function presentationRestart(
   const liveRunId = unsettledRunId(latestRun);
   const liveRunStart = liveRunId === null ? undefined : previous.firstEntryByRun.get(liveRunId);
   if (liveRunStart !== undefined && liveRunStart < restart.entry) return null;
+  // A subagent from an earlier turn that moved to the bottom must be rebuilt from its origin.
+  if (previous.bottomSubagentStart !== null && previous.bottomSubagentStart < restart.entry) {
+    return null;
+  }
+  for (let entryIndex = 0; entryIndex < restart.entry; entryIndex += 1) {
+    if (isLiveSubagentActivityGroup(feed[entryIndex]!)) return null;
+  }
   return { ...restart, index };
 }
 
@@ -1860,6 +1929,9 @@ export function deriveThreadFeedPresentation(
       compactionItemRunIds.add(entry.runId);
     }
   }
+  const bottomSubagentEntryIds = bottomSubagentActivityEntryIds(sourceFeed);
+  const bottomSubagents: ThreadFeedActivityGroup[] = [];
+  let bottomSubagentStart: number | null = null;
   const foldsByAnchorId = zen
     ? new Map<string, ThreadFeedRunFold>()
     : deriveThreadFeedRunFolds(
@@ -1867,6 +1939,7 @@ export function deriveThreadFeedPresentation(
         latestRun,
         isWorking && runlessWorkActive,
         failedRunIds,
+        bottomSubagentEntryIds,
         resolve,
       );
   const collapsedEntryIds = new Set<string>();
@@ -1906,7 +1979,7 @@ export function deriveThreadFeedPresentation(
         liveFoldReady = activeRunId !== null || entry === runlessPrompt;
       } else if (
         liveFoldReady &&
-        !staysOutOfFold(entry) &&
+        !staysOutOfFold(entry, bottomSubagentEntryIds) &&
         !(entry.type === "activity-group" && isContextCompactionActivityGroup(entry))
       ) {
         result.push(liveFold);
@@ -1966,6 +2039,11 @@ export function deriveThreadFeedPresentation(
       continue;
     }
     if (!collapsedEntryIds.has(entry.id)) {
+      if (entry.type === "activity-group" && bottomSubagentEntryIds.has(entry.id)) {
+        bottomSubagentStart ??= feedIndex;
+        bottomSubagents.push(entry);
+        continue;
+      }
       if (
         entry.type === "activity-group" &&
         entry.runId !== null &&
@@ -2006,6 +2084,9 @@ export function deriveThreadFeedPresentation(
     latestRow?.type === "message" &&
     latestRow.message.role === "assistant" &&
     latestRow.message.streaming;
+  for (const entry of bottomSubagents) {
+    appendSubagentGroupRow(result, entry);
+  }
   if (
     isWorking &&
     activeWorkStartedAt !== null &&
@@ -2082,6 +2163,7 @@ export function deriveThreadFeedPresentation(
       rows: result,
       restarts: cleanRestarts,
       firstEntryByRun,
+      bottomSubagentStart,
     };
   }
   return result;
