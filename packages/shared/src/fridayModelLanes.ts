@@ -224,7 +224,15 @@ export function writeModelPadLabels(
   return Object.keys(cleaned).length > 0 ? { labels: cleaned } : null;
 }
 
-function formatLaneModelShortName(raw: string): string {
+const FRIDAY_CLOUD_SUFFIX = /\s*\(Friday Cloud\)\s*$/i;
+
+/** Friday Cloud models carry "(Friday Cloud)" in their name; only the picker and settings lists show it. */
+export function stripFridayCloudSuffix(name: string): string {
+  return name.replace(FRIDAY_CLOUD_SUFFIX, "").trim() || name;
+}
+
+function formatLaneModelShortName(name: string): string {
+  const raw = stripFridayCloudSuffix(name);
   const afterSlash = raw.includes("/") ? raw.slice(raw.indexOf("/") + 1) : raw;
   const trimmed = afterSlash.trim();
   if (!trimmed) return raw;

@@ -1,6 +1,7 @@
 import { useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ProviderDriverKind } from "@t3tools/contracts";
+import { stripFridayCloudSuffix } from "@t3tools/shared/fridayModelLanes";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 
@@ -46,7 +47,7 @@ const modelMentionPresentationAtom = Atom.family((key: string) =>
     );
     if (!entry) return null;
     const next: ModelMentionPresentation = {
-      label: getDisplayModelName(option),
+      label: stripFridayCloudSuffix(getDisplayModelName(option)),
       providerLabel: option.subProvider ?? entry.displayName,
       driverKind: entry.driverKind,
       providerDisplayName: entry.displayName,

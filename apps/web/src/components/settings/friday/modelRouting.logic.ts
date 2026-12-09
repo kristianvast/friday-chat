@@ -1,5 +1,6 @@
 import {
   getExplicitLaneDisplayName,
+  stripFridayCloudSuffix,
   writeLaneProfileEntry,
 } from "@t3tools/shared/fridayModelLanes";
 import type {
@@ -100,7 +101,7 @@ export function writeLaneProfile(
 
 export function formatModelName(slug: string, models: readonly FridayOmoModel[]): string {
   const found = models.find((m) => modelSlug(m) === slug || m.id === slug);
-  if (found?.name) return found.name;
+  if (found?.name) return stripFridayCloudSuffix(found.name);
   const tail = slug.includes("/") ? slug.slice(slug.indexOf("/") + 1) : slug;
   return tail
     .split("-")

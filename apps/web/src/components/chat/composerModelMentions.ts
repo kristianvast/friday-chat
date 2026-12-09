@@ -1,5 +1,6 @@
 import { rankComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
 import type { ProviderInstanceId } from "@t3tools/contracts";
+import { stripFridayCloudSuffix } from "@t3tools/shared/fridayModelLanes";
 
 import { isProviderInstancePickerReady, type ProviderInstanceEntry } from "../../providerInstances";
 import type { ComposerCommandItem } from "./ComposerCommandMenu";
@@ -37,7 +38,7 @@ export function matchComposerModelItems(input: {
     providerDisplayName: entry.displayName,
     acpRegistryAgentId: entry.acpRegistryAgentId,
     acpRegistryIconUrl: entry.acpRegistryIconUrl,
-    label: getDisplayModelName(option),
+    label: stripFridayCloudSuffix(getDisplayModelName(option)),
     description: option.subProvider ?? entry.displayName,
   }));
 }

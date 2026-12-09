@@ -1,5 +1,6 @@
 import type { ProviderDriverKind } from "@t3tools/contracts";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
+import { stripFridayCloudSuffix } from "@t3tools/shared/fridayModelLanes";
 
 export type ModelEsque = {
   slug: string;
@@ -41,5 +42,7 @@ export function getTriggerDisplayModelName(
   driverKind: ProviderDriverKind | null | undefined,
 ): string {
   const shortName = resolveModelShortName(model, driverKind);
-  return getDisplayModelName({ ...model, shortName }, { preferShortName: true });
+  return stripFridayCloudSuffix(
+    getDisplayModelName({ ...model, shortName }, { preferShortName: true }),
+  );
 }
