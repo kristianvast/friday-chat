@@ -278,6 +278,15 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
         )}
       >
         <span className="ml-[var(--workspace-controls-left)] inline-flex min-w-0 items-center gap-1.5 text-foreground">
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            className="shrink-0 [-webkit-app-region:no-drag]"
+            aria-label={gt("Leave Settings")}
+            onClick={() => void closeAppModal()}
+          >
+            <ArrowLeftIcon className="size-4" />
+          </Button>
           <FridayBrandMark showWordmark size="sm" />
           <Badge size="sm" variant="outline">
             <T>BETA</T>
