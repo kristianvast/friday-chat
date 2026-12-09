@@ -82,6 +82,16 @@ See [00_development.md](docs/operations/00_development.md) for setup, ports, see
 - Follow [15_testing.md](docs/internals/15_testing.md) for what to test, bug-fix proof, draining async work (no sleeps/polling), web browser tests (`await using screen = await render(...)`), and real-app [Scenarios](docs/internals/15_testing.md#scenarios) (`vp run scenarios:prove`).
 - Give user-visible frontend changes one integrated pass in a real client: `test-t3-app` for web, `test-t3-mobile` for mobile (primary agent only; subagents do not launch dev servers). Inspect the rendered result and walk the flow as a user using the feature—checking layout, visual hierarchy, and ergonomics—and fix anything rough until you are satisfied before handing back. Use the free `Replay (dev)` provider unless the change depends on a real provider (then pick its cheapest model, e.g. Haiku or Luna). On mobile, run `vp run mobile:install <ios|android> [device-id]` before Metro rather than rebuilding from scratch.
 
+## Friday: finishing a change
+
+On the maintainer's Mac this repo is built into Friday Chat by Friday's own script. After each verified change, small ones included (user decision 2026-12-09):
+
+- Commit it here, staging only your own files.
+- Run `../FRIDAY/scripts/bundle.sh` (never `--relaunch`). It rebuilds Friday Chat when this repo changed and installs it, or stages it while Friday Chat is running.
+- Tell the user to press **Restart Friday**, which installs a staged build. Never restart Friday or Friday Chat yourself, and push only when asked.
+
+If a step cannot be done, say which and why in your final message.
+
 ## Evals
 
 `evals/` checks how real models behave with T3 Code's model-facing text: agent instructions, MCP tool descriptions and schemas, and generated titles. Before changing that text, read [evals/README.md](evals/README.md) and run the evals it names. When fixing a model behavior bug, add a case that fails before the fix.
