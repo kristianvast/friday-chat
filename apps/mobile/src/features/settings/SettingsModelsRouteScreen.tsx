@@ -2,9 +2,11 @@ import type { FridayAuthProvider, FridayThinkingLevel } from "@t3tools/shared/fr
 import {
   BUILT_IN_LANE_IDS,
   getExplicitLaneDisplayName,
+  hasCustomLanes,
   isBuiltInLaneId,
   resolveLaneDisplayName,
   resolveLaneDisplays,
+  resetLaneModels,
   resolvePadAxisLabels,
   subProviderDisplayName,
   writeLaneProfileEntry,
@@ -176,6 +178,23 @@ export function SettingsModelsRouteScreen() {
           });
       },
     });
+  };
+
+  const handleResetLanes = () => {
+    if (!prepared || saving) return;
+    void Haptics.selectionAsync();
+    setSaving(true);
+    void createMobileFridayClient(prepared)
+      .models.saveModelRouting({ profiles: resetLaneModels(routing?.profiles) })
+      .then(reload, (err: unknown) => {
+        Dialog.alert(
+          gt("Could not reset lanes"),
+          errorMessage(err, gt("Failed to save model routing.")),
+        );
+      })
+      .finally(() => {
+        setSaving(false);
+      });
   };
 
   const handleRenameAxis = (axis: ModelPadAxisId, axisTitle: string) => {
@@ -366,12 +385,28 @@ export function SettingsModelsRouteScreen() {
                           {lane.variant}
                         </Text>
                         <Text className="text-2xs text-foreground-muted">
-                          <T>Rename</T>
+                          {routing?.resolvedProfiles?.[laneId]?.custom ? (
+                            <T>Custom · Rename</T>
+                          ) : (
+                            <T>Rename</T>
+                          )}
                         </Text>
                       </View>
                     </Pressable>
                   );
                 })}
+                {hasCustomLanes(routing) ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={saving}
+                    onPress={handleResetLanes}
+                    className="border-t border-border-subtle px-4 py-3 active:opacity-70"
+                  >
+                    <Text className="text-sm font-t3-medium text-accent">
+                      <T>Use Friday defaults</T>
+                    </Text>
+                  </Pressable>
+                ) : null}
               </SettingsSection>
             ) : null}
 

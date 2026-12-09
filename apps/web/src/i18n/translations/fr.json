@@ -12090,6 +12090,7 @@
   "158842ee7ef96084": "Profile name",
   "047e29d2254b728d": "Lane model",
   "22a2138dd608d821": "Lane effort",
+  "7d684e03a934aa93": "Use Friday defaults",
   "47d185131e7b4785": [
     {
       "i": 1,
@@ -12157,6 +12158,7 @@
   "59c1784ed90b7bd1": "Loading model catalog and routing...",
   "4c66468bf27adad8": "Active lane saved.",
   "fb48c71ec0a6fc7b": "Lane profile saved.",
+  "b87951ce036c05e5": "Lanes are back on Friday's defaults.",
   "62fba01bcfe4bfe0": "Pad labels saved.",
   "763fa3ffa786729f": "Startup model saved.",
   "35383ffa7b470652": "Specialized routing saved.",

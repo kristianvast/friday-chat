@@ -21,6 +21,7 @@ export interface FridayResolvedModelProfile {
   readonly name: string;
   readonly variant: string;
   readonly displayName?: string;
+  readonly custom?: boolean;
 }
 
 export interface FridayOmoModel {
@@ -190,6 +191,25 @@ export function writeLaneProfileEntry(
     }
   }
   next[laneId] = current;
+  return next;
+}
+
+export function hasCustomLanes(
+  routing: Pick<FridayModelRouting, "resolvedProfiles"> | null | undefined,
+): boolean {
+  return BUILT_IN_LANE_IDS.some((id) => routing?.resolvedProfiles?.[id]?.custom === true);
+}
+
+// Dropping a lane's models hands it back to Friday's defaults on the next read; names stay.
+export function resetLaneModels(
+  existingProfiles: Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined,
+): Record<string, Record<string, unknown>> {
+  const next: Record<string, Record<string, unknown>> = {};
+  for (const [key, value] of Object.entries(existingProfiles ?? {})) {
+    const entry = { ...value };
+    if (isBuiltInLaneId(key)) delete entry["models"];
+    if (Object.keys(entry).length > 0) next[key] = entry;
+  }
   return next;
 }
 

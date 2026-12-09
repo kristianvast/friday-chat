@@ -66,6 +66,7 @@ export type ResolvedLane = {
   readonly name: string;
   readonly variant: string;
   readonly displayName?: string;
+  readonly custom?: true;
 };
 
 function customDisplayName(entry: unknown): string | undefined {
@@ -102,6 +103,7 @@ export function resolveLanes(
       const builtIn = overrideCandidates({ models: laneDefaults[lane] }, "medium")!;
       const override = (byOverride as Record<string, unknown>)[lane];
       const displayName = customDisplayName(override);
+      const custom = isCustomLane(lane, override);
       const candidates = overrideCandidates(override, builtIn[0]!.variant) ?? builtIn;
       for (const candidate of candidates) {
         for (const provider of candidate.providers) {
@@ -109,17 +111,26 @@ export function resolveLanes(
           if (found)
             return [
               lane,
-              toLane(provider, candidate.model, found.name, candidate.variant, displayName),
+              toLane(provider, candidate.model, found.name, candidate.variant, displayName, custom),
             ];
         }
       }
       const first = candidates[0] ?? builtIn[0]!;
       return [
         lane,
-        toLane(first.providers[0]!, first.model, first.model, first.variant, displayName),
+        toLane(first.providers[0]!, first.model, first.model, first.variant, displayName, custom),
       ];
     }),
   ) as Record<LaneId, ResolvedLane>;
+}
+
+function isCustomLane(lane: LaneId, override: unknown): boolean {
+  const models = object(override)["models"];
+  return (
+    Array.isArray(models) &&
+    models.length > 0 &&
+    !NodeUtil.isDeepStrictEqual(models, laneDefaults[lane])
+  );
 }
 
 function toLane(
@@ -127,7 +138,8 @@ function toLane(
   model: string,
   name: string,
   variant: string,
-  displayName?: string,
+  displayName: string | undefined,
+  custom: boolean,
 ): ResolvedLane {
   return {
     provider,
@@ -136,5 +148,6 @@ function toLane(
     name,
     variant,
     ...(displayName ? { displayName } : {}),
+    ...(custom ? { custom: true as const } : {}),
   };
 }

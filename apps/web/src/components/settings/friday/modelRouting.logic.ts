@@ -76,7 +76,7 @@ export function resolveLane(laneId: BuiltinLaneId, routing: FridayModelRouting):
     model: profile?.slug ?? "",
     effort: isThinkingLevel(profile?.variant) ? profile.variant : "medium",
     displayName: getExplicitLaneDisplayName(laneId, routing),
-    customized: Array.isArray(routing.profiles?.[laneId]?.["models"]),
+    customized: profile?.custom === true,
   };
 }
 

@@ -4,6 +4,11 @@ import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { AuthProvidersManageScope, AuthSessionId } from "@t3tools/contracts";
+import {
+  hasCustomLanes,
+  resetLaneModels,
+  type FridayModelRouting,
+} from "@t3tools/shared/fridayModelLanes";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { HttpRouter } from "effect/http";
@@ -263,6 +268,7 @@ printf '{"type":"response","id":"%s","success":true,"data":{"models":[{"id":"mod
         name: "Fixture",
         variant: "high",
         displayName: "Quick",
+        custom: true,
       });
       expect(overridden.modelPad).toEqual({
         labels: { daily: "Fast", geeky: "Deep", normal: "Light", heavy: "Full" },
@@ -305,6 +311,15 @@ printf '{"type":"response","id":"%s","success":true,"data":{"models":[{"id":"mod
       expect(profiles["geeky-normal"]!.display_name).toBe("Mine");
       expect(profiles["geeky-normal"]!.models[0]!.model).toBe("friday-cloud/gemini-4-neon");
       expect(profiles["geeky-heavy"]!.models[0]!.model).toBe("chatgpt-subscription/gpt-6.1-sol");
+
+      const before = (await (await fetch("/models/routing")).json()) as FridayModelRouting;
+      expect(hasCustomLanes(before)).toBe(true);
+      const reset = { profiles: resetLaneModels(before.profiles) };
+      expect((await fetch("/models/routing", "PUT", reset)).status).toBe(200);
+      const after = (await (await fetch("/models/routing")).json()) as FridayModelRouting;
+      expect(hasCustomLanes(after)).toBe(false);
+      expect(after.resolvedProfiles!["daily-heavy"]!.model).toBe("claude-opus-5-5");
+      expect(after.profiles!["geeky-normal"]!["display_name"]).toBe("Mine");
     });
   });
 

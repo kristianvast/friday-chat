@@ -57,6 +57,7 @@ it("renames a profile and pad axes in ModelRoutingSection", async () => {
       onRefreshCatalog={() => {}}
       onSelectLane={() => {}}
       onSaveLane={onSaveLane}
+      onResetLanes={() => {}}
       onSavePadLabels={onSavePadLabels}
       onSaveStartup={() => {}}
     />,
@@ -107,6 +108,7 @@ it("displays custom profile and pad axis names and resets axes to defaults", asy
       onRefreshCatalog={() => {}}
       onSelectLane={() => {}}
       onSaveLane={onSaveLane}
+      onResetLanes={() => {}}
       onSavePadLabels={onSavePadLabels}
       onSaveStartup={() => {}}
     />,

@@ -1,5 +1,6 @@
 import { pipe } from "effect/Function";
 import {
+  CASUAL_PROVIDER_INSTANCE_ID,
   DEFAULT_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
   resolveProjectProviderInstanceEnabled,
@@ -256,7 +257,12 @@ export function resolveSelectableProviderInstanceEntry(
       return requested;
     }
   }
+  // With nothing requested, Casual is Friday's default agent.
   return (
+    entries.find(
+      (entry) =>
+        entry.instanceId === CASUAL_PROVIDER_INSTANCE_ID && isProviderInstanceHealthy(entry),
+    ) ??
     entries.find(isProviderInstanceHealthy) ??
     entries.find((entry) => isSelectableProviderInstanceEntry(entry) && entry.status !== "error")
   );

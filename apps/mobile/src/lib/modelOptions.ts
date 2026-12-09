@@ -14,6 +14,7 @@ import type {
   ServerConfig as T3ServerConfig,
 } from "@t3tools/contracts";
 import {
+  CASUAL_PROVIDER_INSTANCE_ID,
   isManagedDriverAllowed,
   isProviderDriverKind,
   resolveProjectProviderInstanceEnabled,
@@ -305,6 +306,12 @@ export function resolveNewTaskModelSelection(input: {
     input.draftSelection ??
     input.projectDefaultSelection ??
     input.stickySelection ??
+    input.modelOptions.find(
+      (option) =>
+        option.selection.instanceId === CASUAL_PROVIDER_INSTANCE_ID &&
+        option.isDefault &&
+        !option.isUnavailable,
+    )?.selection ??
     input.modelOptions.find((option) => option.isDefault && !option.isUnavailable)?.selection ??
     input.modelOptions.find((option) => !option.isUnavailable)?.selection ??
     null

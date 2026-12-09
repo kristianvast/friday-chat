@@ -372,6 +372,18 @@ describe("resolveSelectableProviderInstance", () => {
     expect(resolveSelectableProviderInstance(providers, undefined)).toBe(ready);
   });
 
+  it("starts new users on Casual when nothing was requested", () => {
+    const complex = ProviderInstanceId.make("omo");
+    const casual = ProviderInstanceId.make("casual");
+    const providers = [
+      provider({ provider: ProviderDriverKind.make("omo"), instanceId: complex }),
+      provider({ provider: ProviderDriverKind.make("omo"), instanceId: casual }),
+    ];
+
+    expect(resolveSelectableProviderInstance(providers, undefined)).toBe(casual);
+    expect(resolveSelectableProviderInstance(providers, complex)).toBe(complex);
+  });
+
   it("keeps a requested instance even when its probe errored", () => {
     const requested = ProviderInstanceId.make("codex");
     const providers = [

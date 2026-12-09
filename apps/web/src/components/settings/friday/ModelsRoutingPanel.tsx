@@ -1,4 +1,5 @@
 import { defaultInstanceIdForDriver, ProviderDriverKind } from "@t3tools/contracts";
+import { resetLaneModels } from "@t3tools/shared/fridayModelLanes";
 import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { SlidersHorizontalIcon } from "lucide-react";
@@ -156,6 +157,12 @@ export function ModelsRoutingPanel() {
               );
               void patchRouting({ profiles }, gt("Lane profile saved."));
             }}
+            onResetLanes={() =>
+              void patchRouting(
+                { profiles: resetLaneModels(routing.profiles) },
+                gt("Lanes are back on Friday's defaults."),
+              )
+            }
             onSavePadLabels={(modelPad: FridayModelPad | null) =>
               void patchRouting({ modelPad }, gt("Pad labels saved."))
             }

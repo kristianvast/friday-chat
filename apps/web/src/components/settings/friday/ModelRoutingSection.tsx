@@ -1,6 +1,13 @@
 import { resolveLaneDisplayName, resolvePadAxisLabels } from "@t3tools/shared/fridayModelLanes";
 import { T, useGT, Var } from "gt-react";
-import { CheckIcon, PencilIcon, RefreshCwIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
+import {
+  CheckIcon,
+  PencilIcon,
+  RefreshCwIcon,
+  RotateCcwIcon,
+  SlidersHorizontalIcon,
+  XIcon,
+} from "lucide-react";
 import { useState } from "react";
 
 import type {
@@ -36,6 +43,7 @@ export function ModelRoutingSection({
   onRefreshCatalog,
   onSelectLane,
   onSaveLane,
+  onResetLanes,
   onSavePadLabels,
   onSaveStartup,
 }: {
@@ -53,6 +61,7 @@ export function ModelRoutingSection({
       readonly preserveModels: boolean;
     },
   ) => void;
+  readonly onResetLanes: () => void;
   readonly onSavePadLabels: (modelPad: FridayModelPad | null) => void;
   readonly onSaveStartup: (next: {
     readonly defaultModel: string | null;
@@ -101,6 +110,8 @@ export function ModelRoutingSection({
     "geeky-heavy": resolveLane("geeky-heavy", routing),
   };
 
+  const anyCustomLane = BUILTIN_LANES.some(({ id }) => resolvedLanes[id].customized);
+
   const activeLane: BuiltinLaneId =
     routing.activeProfile && routing.activeProfile in resolvedLanes
       ? (routing.activeProfile as BuiltinLaneId)
@@ -146,6 +157,12 @@ export function ModelRoutingSection({
       icon={<SlidersHorizontalIcon className="size-4 text-muted-foreground" aria-hidden />}
       headerAction={
         <div className="flex items-center gap-2">
+          {anyCustomLane ? (
+            <Button size="xs" variant="outline" disabled={saving} onClick={onResetLanes}>
+              <RotateCcwIcon className="size-3" aria-hidden />
+              <T>Use Friday defaults</T>
+            </Button>
+          ) : null}
           <Badge variant="outline" size="sm">
             <T>
               <Var>{modelOptions.length}</Var> models
@@ -218,6 +235,11 @@ export function ModelRoutingSection({
                     {selected ? (
                       <Badge variant="secondary" size="sm">
                         <T>Active</T>
+                      </Badge>
+                    ) : null}
+                    {lane.customized ? (
+                      <Badge variant="outline" size="sm">
+                        <T>Custom</T>
                       </Badge>
                     ) : null}
                   </div>
