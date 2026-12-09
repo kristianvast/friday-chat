@@ -228,3 +228,31 @@ it("resolves Friday executable paths per platform and wires Casual mcp.json when
     await NodeFSP.rm(homeDir, { recursive: true, force: true });
   }
 });
+
+it("keeps Casual's sign-in and OmO's in step on Windows after either side replaces its file", async () => {
+  const homeDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "omo-agent-folders-win-"));
+  try {
+    const shared = NodePath.join(homeDir, ".omo", "agent", "auth.json");
+    const casual = NodePath.join(homeDir, ".friday", "agents", "casual", "auth.json");
+    const replace = async (file: string, content: string, at: number) => {
+      await NodeFSP.writeFile(`${file}.tmp`, content);
+      await NodeFSP.rename(`${file}.tmp`, file);
+      await NodeFSP.utimes(file, at, at);
+    };
+    const sync = () => ensureAgentFolders(homeDir, { platform: "win32", env: {} });
+    await NodeFSP.mkdir(NodePath.dirname(shared), { recursive: true });
+    await replace(shared, "first", 1000);
+    sync();
+    expect(await NodeFSP.readFile(casual, "utf8")).toBe("first");
+
+    await replace(shared, "refreshed by omo", 2000);
+    sync();
+    expect(await NodeFSP.readFile(casual, "utf8")).toBe("refreshed by omo");
+
+    await replace(casual, "refreshed by casual", 3000);
+    sync();
+    expect(await NodeFSP.readFile(shared, "utf8")).toBe("refreshed by casual");
+  } finally {
+    await NodeFSP.rm(homeDir, { recursive: true, force: true });
+  }
+});

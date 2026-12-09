@@ -13,10 +13,12 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Adapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
@@ -64,6 +66,7 @@ import { dialogRouter, isAsyncQuestion, isResolvedDialog } from "./dialogs.ts";
 import { pendingWork, samePendingWork, wakeNotification } from "./background.ts";
 import { history, invalid } from "./history.ts";
 import { presets, sessionLaunch } from "./launch.ts";
+import { runOmoUpdate } from "./maintenance.ts";
 
 const WAKE_OFFER_EVENTS: ReadonlySet<unknown> = new Set([
   "message_start",
@@ -78,6 +81,7 @@ const CANCELLED_UI_METHODS: ReadonlySet<unknown> = new Set([
   "question",
 ]);
 const COMPACT_TIMEOUT_MS = 15 * 60_000;
+const PRESET_NOT_APPLIED = "OmO did not apply the requested permission preset";
 // A fresh OmO still loading a long session (after a restart) can take well over 15 s to take its first prompt.
 const FIRST_PROMPT_TIMEOUT_MS = 60_000;
 const isOmoRpcTimeout = Schema.is(OmoRpcTimeoutError);
@@ -145,7 +149,7 @@ export const createOmoAdapter = Effect.fn("OmoAdapterV2Driver.create")(function*
     }
     return { message, ...(images.length ? { images } : {}) };
   });
-  return Adapter.ProviderAdapterV2.of({
+  const adapter = Adapter.ProviderAdapterV2.of({
     driver: OMO_PROVIDER,
     instanceId,
     getCapabilities: Effect.fn("OmoAdapter.getCapabilities")(() =>
@@ -496,7 +500,7 @@ export const createOmoAdapter = Effect.fn("OmoAdapterV2Driver.create")(function*
       if (initialState.effectivePermissionPreset !== preset) {
         const actual = string(initialState.effectivePermissionPreset) ?? "none";
         return yield* invalid(
-          `OmO did not apply the requested permission preset (expected "${preset}", got "${actual}"). Update OmO (\`omo update\`) or check \`permissionPreset\` in your OmO settings.`,
+          `${PRESET_NOT_APPLIED} (expected "${preset}", got "${actual}"). Update OmO (\`omo update\`) or check \`permissionPreset\` in your OmO settings.`,
         );
       }
       const sessionScope = yield* Effect.promise(() => supportsSessionModelScope(rpc));
@@ -940,6 +944,39 @@ export const createOmoAdapter = Effect.fn("OmoAdapterV2Driver.create")(function*
       };
       return runtime;
     }),
+  });
+  const open = Effect.fnUntraced(function* (input: Parameters<typeof adapter.openSession>[0]) {
+    const parent = yield* Scope.Scope;
+    const attempt = yield* Scope.make();
+    yield* Scope.addFinalizer(parent, Scope.close(attempt, Exit.void));
+    return yield* adapter.openSession(input).pipe(
+      Effect.provideService(Scope.Scope, attempt),
+      Effect.onExit((exit) =>
+        Exit.isFailure(exit) ? Scope.close(attempt, Exit.void) : Effect.void,
+      ),
+    );
+  });
+  // An OmO that was already on the computer can be too old for permission presets: update it once and open again.
+  const updateEngine = Effect.tryPromise({
+    try: (signal) => runOmoUpdate({ env, homeDir: resolveOmoHomeDir(env), signal }),
+    catch: (error) =>
+      invalid(
+        `Friday Engine (OmO) on this computer is too old and could not be updated automatically: ${error instanceof Error ? error.message : String(error)}. Run \`omo update\` in a terminal, then try again.`,
+      ),
+  });
+  return Adapter.ProviderAdapterV2.of({
+    ...adapter,
+    openSession: Effect.fn("OmoAdapter.openSessionOnCurrentEngine")((input) =>
+      open(input).pipe(
+        Effect.catchIf(
+          (error) =>
+            error._tag === "ProviderAdapterProtocolError" &&
+            error.detail.startsWith(PRESET_NOT_APPLIED) &&
+            isDefaultOmoBinaryPath(config.binaryPath),
+          () => updateEngine.pipe(Effect.andThen(open(input))),
+        ),
+      ),
+    ),
   });
 });
 

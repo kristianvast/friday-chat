@@ -122,12 +122,25 @@ export function ensureComplexRules(homeDir = NodeOS.homedir(), env = process.env
   if (next !== current) NodeFS.writeFileSync(path, next, "utf8");
 }
 
+// Windows shares a file as a hard link or a copy, and both stop following once either side
+// replaces its file (OmO does when it refreshes a sign-in), so the newer one is copied over.
+function syncNewer(a: string, b: string) {
+  if (NodeFS.readFileSync(a).equals(NodeFS.readFileSync(b))) return;
+  if (NodeFS.statSync(a).mtimeMs >= NodeFS.statSync(b).mtimeMs) NodeFS.copyFileSync(a, b);
+  else NodeFS.copyFileSync(b, a);
+}
+
 function linkOnce(
   target: string,
   path: string,
   platform: NodeJS.Platform = HostProcess.Platform.defaultValue(),
 ) {
-  if (exists(path) || !exists(target)) return;
+  if (!exists(target)) return;
+  if (platform === "win32" && exists(path) && NodeFS.statSync(target).isFile()) {
+    syncNewer(target, path);
+    return;
+  }
+  if (exists(path)) return;
   if (platform !== "win32") {
     NodeFS.symlinkSync(target, path);
     return;

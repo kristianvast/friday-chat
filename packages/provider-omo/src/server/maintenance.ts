@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
 import type { ServerProvider } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -105,6 +106,27 @@ export function resolveOmoMaintenanceCapabilities(input: {
     latestVersionCacheKey: "omo:latest",
     manualCommand: "omo update",
   };
+}
+
+export function runOmoUpdate(input: {
+  readonly env: NodeJS.ProcessEnv;
+  readonly homeDir: string;
+  readonly signal?: AbortSignal;
+}): Promise<void> {
+  return new Promise((resolve, reject) => {
+    NodeChildProcess.execFile(
+      resolveOmoUpdateBinary({ homeDir: input.homeDir, env: input.env }),
+      ["update"],
+      {
+        env: input.env,
+        timeout: 180_000,
+        maxBuffer: 1024 * 1024,
+        ...(input.signal ? { signal: input.signal } : {}),
+      },
+      (error, _stdout, stderr) =>
+        error ? reject(new Error(stderr.trim() || error.message)) : resolve(),
+    );
+  });
 }
 
 let autoUpdateInFlight = false;

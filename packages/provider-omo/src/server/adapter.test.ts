@@ -371,6 +371,58 @@ for await (const line of createInterface({ input: process.stdin })) {
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
+it.live("updates an OmO that is too old for permission presets and opens the session again", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const dir = yield* fs.makeTempDirectoryScoped({ prefix: "friday-omo-preset-update-" });
+    const updated = `${dir}/updated`;
+    const oldOmo = writeFakeCli({
+      directory: dir,
+      name: "omo",
+      source: `
+import { createInterface } from "node:readline";
+import * as fs from "node:fs";
+const args = process.argv.slice(2);
+const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+const updated = ${JSON.stringify(updated)};
+if (args[0] === "update") {
+  fs.writeFileSync(updated, "");
+  process.exit(0);
+}
+for await (const line of createInterface({ input: process.stdin })) {
+  const cmd = JSON.parse(line);
+  const data =
+    cmd.type === "get_state"
+      ? {
+          sessionFile: "/fake/s.jsonl",
+          ...(fs.existsSync(updated) ? { effectivePermissionPreset: flag("--permission-preset") } : {}),
+        }
+      : {};
+  process.stdout.write(JSON.stringify({ id: cmd.id, type: "response", success: true, data }) + "\\n");
+}
+`,
+    });
+    const adapter = yield* OmoAdapterV2Driver.create({
+      instanceId: INSTANCE_ID,
+      displayName: undefined,
+      enabled: true,
+      environment: [{ name: "FRIDAY_OMO_BIN", value: oldOmo, sensitive: false }],
+      config: { ...defaultOmoSettings(), binaryPath: "omo" },
+    });
+    const runtime = yield* adapter.openSession({
+      threadId: PARENT_ID,
+      providerSessionId: ProviderSessionId.make("provider-session-omo-preset-update"),
+      modelSelection: { instanceId: INSTANCE_ID, model: "default" },
+      runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "auto-accept-edits",
+        interactionMode: "default",
+        cwd: dir,
+      }),
+    });
+    assert.strictEqual(runtime.providerSession.status, "ready");
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
 it.live(
   "skips redundant set_model calls across turns on the same model and uses session scope on switch",
   () =>
