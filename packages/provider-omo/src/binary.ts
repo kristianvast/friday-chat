@@ -5,6 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { FRIDAY_CORE_NOTE, fridayCorePath } from "./agentFolders.ts";
 
 export const OMO_REPO_ROOT = NodeURL.fileURLToPath(new URL("../../../", import.meta.url));
 
@@ -71,11 +72,17 @@ function projectMemoryArgs(cwd: string, homeDir: string): string[] {
   return [PROJECT_MEMORY_NOTE, ...files].flatMap((value) => ["--append-system-prompt", value]);
 }
 
+function fridayCoreArgs(env: NodeJS.ProcessEnv, homeDir: string): string[] {
+  const path = fridayCorePath(homeDir, env);
+  if (!NodeFS.existsSync(path) || NodeFS.statSync(path).size === 0) return [];
+  return [FRIDAY_CORE_NOTE, path].flatMap((value) => ["--append-system-prompt", value]);
+}
+
 /**
  * A plain engine skips extension discovery, so the agent folder's own extensions and installed
  * packages are named. Its SYSTEM.md is passed explicitly: only then do the engine's per-model
  * prompts step aside. That flag also drops the project's AGENTS.md, so it is appended by path,
- * followed by the project's memory.
+ * followed by the project's memory and Friday's card about the user.
  */
 export function plainEngineArgs(
   env: NodeJS.ProcessEnv,
@@ -96,6 +103,7 @@ export function plainEngineArgs(
           systemPrompt,
           ...(NodeFS.existsSync(projectRules) ? ["--append-system-prompt", projectRules] : []),
           ...projectMemoryArgs(cwd, homeDir),
+          ...fridayCoreArgs(env, homeDir),
         ]
       : []),
     ...[

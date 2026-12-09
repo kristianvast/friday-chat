@@ -69,7 +69,7 @@ export const OmoDriver: ProviderDriver<OmoSettings, OmoDriverEnv, Path.Path> = {
     const prepareFolders = () => {
       if (enabled && config.agentFolder === CASUAL_AGENT_FOLDER)
         ensureAgentFolders(homeDir, { env });
-      else if (enabled) ensureComplexRules(homeDir);
+      else if (enabled) ensureComplexRules(homeDir, env);
     };
     prepareFolders();
     const binary = () => omoBinary(config, env);

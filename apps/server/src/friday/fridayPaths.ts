@@ -2,31 +2,12 @@
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { defaultFridayHomeDir } from "../../../../packages/provider-omo/src/agentFolders.ts";
 import { OMO_REPO_ROOT, resolveOmoBinary } from "../../../../packages/provider-omo/src/binary.ts";
 
 export type FridayAgent = "complex" | "casual";
 
-export function defaultFridayHomeDir({
-  homeDir = NodeOS.homedir(),
-  env = process.env,
-  platform = HostProcess.Platform.defaultValue(),
-}: {
-  readonly homeDir?: string;
-  readonly env?: NodeJS.ProcessEnv;
-  readonly platform?: NodeJS.Platform;
-} = {}): string {
-  const override = env["FRIDAY_HOME"]?.trim();
-  if (override) return override;
-  if (platform === "darwin") {
-    return NodePath.join(homeDir, "Library", "Application Support", "Friday");
-  }
-  if (platform === "win32") {
-    const appData = env["APPDATA"]?.trim() || NodePath.join(homeDir, "AppData", "Roaming");
-    return NodePath.join(appData, "Friday");
-  }
-  const xdgData = env["XDG_DATA_HOME"]?.trim() || NodePath.join(homeDir, ".local", "share");
-  return NodePath.join(xdgData, "Friday");
-}
+export { defaultFridayHomeDir };
 
 export function createFridayPaths({
   homeDir = NodeOS.homedir(),

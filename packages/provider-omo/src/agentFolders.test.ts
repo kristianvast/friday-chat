@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
 
 import {
+  FRIDAY_CORE_NOTE,
   ensureAgentFolders,
   ensureComplexRules,
   mirrorProjectFolder,
@@ -178,6 +179,21 @@ it("gives Casual its own folder on OmO's sign-ins and leaves the user's files al
       ...extensionArgs,
     ]);
     expect(plainEngineArgs(withOmoAgentDirectory({}), project, homeDir)).toEqual([]);
+
+    const core = NodePath.join(homeDir, "friday-home", "memory", "core.md");
+    await NodeFSP.mkdir(NodePath.dirname(core), { recursive: true });
+    await NodeFSP.writeFile(core, "- From Finnoy\n");
+    const withCard = { ...env, FRIDAY_HOME: NodePath.join(homeDir, "friday-home") };
+    expect(
+      plainEngineArgs(withCard, project, homeDir).slice(
+        -extensionArgs.length - 4,
+        -extensionArgs.length,
+      ),
+    ).toEqual(["--append-system-prompt", FRIDAY_CORE_NOTE, "--append-system-prompt", core]);
+    ensureComplexRules(homeDir, withCard);
+    const withCore = await NodeFSP.readFile(NodePath.join(shared, "AGENTS.md"), "utf8");
+    expect(withCore).toContain(`${FRIDAY_CORE_NOTE}\n- From Finnoy\n<!-- /friday -->`);
+    expect(withCore.split("<!-- friday -->")).toHaveLength(2);
   } finally {
     await NodeFSP.rm(homeDir, { recursive: true, force: true });
   }

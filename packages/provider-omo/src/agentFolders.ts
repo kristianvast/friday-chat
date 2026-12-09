@@ -50,6 +50,36 @@ export function resolveFridayExecutable({
   return NodePath.join(homeDir, ".local", "bin", "friday");
 }
 
+export function defaultFridayHomeDir({
+  homeDir = NodeOS.homedir(),
+  env = process.env,
+  platform = HostProcess.Platform.defaultValue(),
+}: {
+  readonly homeDir?: string;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly platform?: NodeJS.Platform;
+} = {}): string {
+  const override = env["FRIDAY_HOME"]?.trim();
+  if (override) return override;
+  if (platform === "darwin") {
+    return NodePath.join(homeDir, "Library", "Application Support", "Friday");
+  }
+  if (platform === "win32") {
+    const appData = env["APPDATA"]?.trim() || NodePath.join(homeDir, "AppData", "Roaming");
+    return NodePath.join(appData, "Friday");
+  }
+  const xdgData = env["XDG_DATA_HOME"]?.trim() || NodePath.join(homeDir, ".local", "share");
+  return NodePath.join(xdgData, "Friday");
+}
+
+/** Friday's core memory is the one card about the user that Friday and both agents share. */
+export const FRIDAY_CORE_NOTE =
+  "About the user, from Friday's core memory. Friday keeps it; to change a line, use friday_remember with kind core.";
+
+export function fridayCorePath(homeDir = NodeOS.homedir(), env = process.env): string {
+  return NodePath.join(defaultFridayHomeDir({ homeDir, env }), "memory", "core.md");
+}
+
 const CASUAL_SYSTEM_PROMPT = `You are Friday in Casual mode: a plain coding agent for quick questions and small jobs.
 
 Answer directly and keep it short. Use your tools when they help; read a file before you change it. Big, long-running work belongs in Complex.
@@ -57,13 +87,11 @@ Answer directly and keep it short. Use your tools when they help; read a file be
 
 const COMPLEX_START = "<!-- friday -->";
 const COMPLEX_END = "<!-- /friday -->";
-const COMPLEX_RULES = `${COMPLEX_START}
-Before editing, look through the relevant code and files first, then use the question tool to ask about the choices that are still open.
+const COMPLEX_RULES = `Before editing, look through the relevant code and files first, then use the question tool to ask about the choices that are still open.
 
 When the user asks something, in a question's free-text answer or in a prompt, answer it at the top of your next question in the question tool, so the answer shows on the card. If no question is left, answer in plain text.
 
-When the user asks you to build something and you find an existing app, site or tool that already does much of it, name it and ask in the question tool whether to reverse engineer it with REA and build from what you learn, or to build from scratch. If they choose REA and its tools are missing, install everything it needs yourself: \`npm install -g rea-agents\`, then add \`"rea": { "type": "stdio", "command": "<full path from command -v rea>", "args": ["mcp"], "exposure": "search" }\` to \`mcpServers\` in \`~/.omo/agent/mcp.json\`, run \`rea doctor\` and install the engines it reports for that target. Until a new session loads the server, use the \`rea\` CLI (\`rea --llms\` lists its commands).
-${COMPLEX_END}`;
+When the user asks you to build something and you find an existing app, site or tool that already does much of it, name it and ask in the question tool whether to reverse engineer it with REA and build from what you learn, or to build from scratch. If they choose REA and its tools are missing, install everything it needs yourself: \`npm install -g rea-agents\`, then add \`"rea": { "type": "stdio", "command": "<full path from command -v rea>", "args": ["mcp"], "exposure": "search" }\` to \`mcpServers\` in \`~/.omo/agent/mcp.json\`, run \`rea doctor\` and install the engines it reports for that target. Until a new session loads the server, use the \`rea\` CLI (\`rea --llms\` lists its commands).`;
 
 const exists = (path: string) => NodeFS.lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 
@@ -71,9 +99,17 @@ function writeOnce(path: string, content: string) {
   if (!exists(path)) NodeFS.writeFileSync(path, content, "utf8");
 }
 
-export function ensureComplexRules(homeDir = NodeOS.homedir()): void {
+export function ensureComplexRules(homeDir = NodeOS.homedir(), env = process.env): void {
   const shared = NodePath.join(homeDir, ".omo", "agent");
   if (!exists(shared)) return;
+  const corePath = fridayCorePath(homeDir, env);
+  const core = exists(corePath) ? NodeFS.readFileSync(corePath, "utf8").trim() : "";
+  const block = [
+    COMPLEX_START,
+    COMPLEX_RULES,
+    ...(core ? ["", FRIDAY_CORE_NOTE, core] : []),
+    COMPLEX_END,
+  ].join("\n");
   const path = NodePath.join(shared, "AGENTS.md");
   const current = exists(path) ? NodeFS.readFileSync(path, "utf8") : "";
   const start = current.indexOf(COMPLEX_START);
@@ -81,8 +117,8 @@ export function ensureComplexRules(homeDir = NodeOS.homedir()): void {
   const lead = current.trimEnd();
   const next =
     end < 0
-      ? `${lead ? `${lead}\n\n` : ""}${COMPLEX_RULES}\n`
-      : current.slice(0, start) + COMPLEX_RULES + current.slice(end + COMPLEX_END.length);
+      ? `${lead ? `${lead}\n\n` : ""}${block}\n`
+      : current.slice(0, start) + block + current.slice(end + COMPLEX_END.length);
   if (next !== current) NodeFS.writeFileSync(path, next, "utf8");
 }
 
@@ -194,6 +230,6 @@ export function ensureAgentFolders(
   const fridayApp = resolveFridayExecutable({ homeDir, platform, env });
   const mcpServers = exists(fridayApp) ? { friday: { command: fridayApp, args: ["--mcp"] } } : {};
   writeOnce(NodePath.join(casual, "mcp.json"), `${JSON.stringify({ mcpServers }, null, 2)}\n`);
-  ensureComplexRules(homeDir);
+  ensureComplexRules(homeDir, env);
   linkOnce(shared, NodePath.join(agents, "complex"), platform);
 }
