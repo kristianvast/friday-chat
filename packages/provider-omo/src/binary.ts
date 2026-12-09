@@ -52,17 +52,24 @@ function installedPackageFolders(folder: string): string[] {
 /**
  * A plain engine skips extension discovery, so the agent folder's own extensions and installed
  * packages are named. Its SYSTEM.md is passed explicitly: only then do the engine's per-model
- * prompts step aside.
+ * prompts step aside. That flag also drops the project's AGENTS.md, so it is appended by path.
  */
-export function plainEngineArgs(env: NodeJS.ProcessEnv): string[] {
+export function plainEngineArgs(env: NodeJS.ProcessEnv, cwd: string): string[] {
   if (env[OMO_PLAIN_ENV] !== "1") return [];
   const folder = env["OMO_CODING_AGENT_DIR"];
   if (!folder) return ["--no-extensions"];
   const systemPrompt = NodePath.join(folder, "SYSTEM.md");
+  const projectRules = NodePath.join(cwd, "AGENTS.md");
   const extensions = NodePath.join(folder, "extensions");
   return [
     "--no-extensions",
-    ...(NodeFS.existsSync(systemPrompt) ? ["--system-prompt", systemPrompt] : []),
+    ...(NodeFS.existsSync(systemPrompt)
+      ? [
+          "--system-prompt",
+          systemPrompt,
+          ...(NodeFS.existsSync(projectRules) ? ["--append-system-prompt", projectRules] : []),
+        ]
+      : []),
     ...[
       ...(NodeFS.existsSync(extensions)
         ? NodeFS.readdirSync(extensions).flatMap((name) =>

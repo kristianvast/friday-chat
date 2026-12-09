@@ -135,18 +135,31 @@ it("gives Casual its own folder on OmO's sign-ins and leaves the user's files al
       homeDir,
     );
     expect(env["OMO_CODING_AGENT_DIR"]).toBe(casual);
-    expect(plainEngineArgs(env)).toEqual([
-      "--no-extensions",
-      "--system-prompt",
-      NodePath.join(casual, "SYSTEM.md"),
+    const project = NodePath.join(homeDir, "project");
+    await NodeFSP.mkdir(project);
+    await NodeFSP.writeFile(NodePath.join(project, "AGENTS.md"), "rules");
+    const systemPromptArgs = ["--system-prompt", NodePath.join(casual, "SYSTEM.md")];
+    const extensionArgs = [
       "--extension",
       NodePath.join(casual, "extensions", "ask.ts"),
       "--extension",
       NodePath.join(casual, "npm", "node_modules", "@pi", "ask"),
       "--extension",
       NodePath.join(homeDir, ".friday", "agents", "local-tool"),
+    ];
+    expect(plainEngineArgs(env, project)).toEqual([
+      "--no-extensions",
+      ...systemPromptArgs,
+      "--append-system-prompt",
+      NodePath.join(project, "AGENTS.md"),
+      ...extensionArgs,
     ]);
-    expect(plainEngineArgs(withOmoAgentDirectory({}))).toEqual([]);
+    expect(plainEngineArgs(env, homeDir)).toEqual([
+      "--no-extensions",
+      ...systemPromptArgs,
+      ...extensionArgs,
+    ]);
+    expect(plainEngineArgs(withOmoAgentDirectory({}), project)).toEqual([]);
   } finally {
     await NodeFSP.rm(homeDir, { recursive: true, force: true });
   }

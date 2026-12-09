@@ -151,7 +151,9 @@ export function connectOmo(input: {
       "rpc",
       ...(input.preset ? ["--permission-preset", input.preset] : []),
       ...(input.extension ? ["--extension", input.extension] : []),
-      ...(input.tools === false ? ["--no-tools", "--no-extensions"] : plainEngineArgs(input.env)),
+      ...(input.tools === false
+        ? ["--no-tools", "--no-extensions"]
+        : plainEngineArgs(input.env, input.cwd)),
       ...(input.ephemeral ? ["--no-session"] : []),
       ...(input.sessionFile ? ["--session", input.sessionFile] : []),
     ],
