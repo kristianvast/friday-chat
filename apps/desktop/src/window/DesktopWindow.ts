@@ -54,6 +54,13 @@ import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
 
 const TITLEBAR_HEIGHT = 40;
 
+// Friday reopens the app after an unattended update with one of these flags so it never takes focus; only the first reveal honors it.
+let launchReveal: "background" | "hidden" | undefined = process.argv.includes("--friday-hidden")
+  ? "hidden"
+  : process.argv.includes("--friday-background")
+    ? "background"
+    : undefined;
+
 class ContextMenuImageCopyError extends Schema.TaggedError<ContextMenuImageCopyError>()(
   "ContextMenuImageCopyError",
   { cause: Schema.Defect() },
@@ -1058,11 +1065,20 @@ export const make = Effect.gen(function* () {
         (yield* Ref.get(desktopState.quitting))
       )
         return;
+      if (launchReveal === "hidden") {
+        launchReveal = undefined;
+        return;
+      }
       firstRevealComplete = true;
       pendingMainReveals.delete(window);
       window.webContents.setBackgroundThrottling(true);
       if (persistedSettings.mainWindowMaximized) window.maximize();
-      yield* electronWindow.reveal(window);
+      if (launchReveal === "background") {
+        launchReveal = undefined;
+        window.showInactive();
+      } else {
+        yield* electronWindow.reveal(window);
+      }
       yield* dismissConnectingSplash;
     });
     pendingMainReveals.set(window, revealWhenReady);
@@ -1203,9 +1219,9 @@ export const make = Effect.gen(function* () {
       );
     });
     splash.once("ready-to-show", () => {
-      if (!splash.isDestroyed()) {
-        splash.show();
-      }
+      if (splash.isDestroyed() || launchReveal === "hidden") return;
+      if (launchReveal === "background") splash.showInactive();
+      else splash.show();
     });
     yield* logWindowInfo("connecting splash shown");
   }).pipe(
