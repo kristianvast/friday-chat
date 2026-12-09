@@ -154,7 +154,7 @@ function ModelPickerProfilesPad(props: {
   const [drag, setDrag] = useState<{ readonly x: number; readonly y: number } | null>(null);
   const defaultAxisLabels: Readonly<Record<ModelPadAxisId, string>> = {
     daily: gt("Daily"),
-    geeky: gt("Obsessive"),
+    geeky: gt("Nerd"),
     normal: gt("Normal"),
     heavy: gt("Heavy"),
   };
@@ -162,14 +162,14 @@ function ModelPickerProfilesPad(props: {
   const defaultTitles: Readonly<Record<BuiltInLaneId, string>> = {
     "daily-normal": gt("Daily · Normal"),
     "daily-heavy": gt("Daily · Heavy"),
-    "geeky-normal": gt("Obsessive · Normal"),
-    "geeky-heavy": gt("Obsessive · Heavy"),
+    "geeky-normal": gt("Nerd · Normal"),
+    "geeky-heavy": gt("Nerd · Heavy"),
   };
   const defaultDisplays: Readonly<Record<BuiltInLaneId, string>> = {
     "daily-normal": "Daily Normal",
     "daily-heavy": "Daily Heavy",
-    "geeky-normal": "Obsessive",
-    "geeky-heavy": "Obsessive Heavy",
+    "geeky-normal": "Nerd",
+    "geeky-heavy": "Nerd Heavy",
   };
   const laneNames: Readonly<
     Record<
@@ -211,7 +211,7 @@ function ModelPickerProfilesPad(props: {
         defaultLaneLabels: defaultDisplays,
         defaultAxisLabels,
       }),
-      description: gt("Obsessive focus on one hard task."),
+      description: gt("Deep focus on one hard task."),
     },
     "geeky-heavy": {
       title: resolveLaneDisplayName("geeky-heavy", props.routing, {
@@ -223,7 +223,7 @@ function ModelPickerProfilesPad(props: {
         defaultLaneLabels: defaultDisplays,
         defaultAxisLabels,
       }),
-      description: gt("Obsessive focus on one hard task, checked from every side."),
+      description: gt("Deep focus on one hard task, checked from every side."),
     },
   };
 

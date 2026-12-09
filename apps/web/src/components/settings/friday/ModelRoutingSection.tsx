@@ -67,7 +67,7 @@ export function ModelRoutingSection({
 
   const defaultAxisLabels: Readonly<Record<ModelPadAxisId, string>> = {
     daily: gt("Daily"),
-    geeky: gt("Obsessive"),
+    geeky: gt("Nerd"),
     normal: gt("Normal"),
     heavy: gt("Heavy"),
   };
@@ -75,8 +75,8 @@ export function ModelRoutingSection({
   const defaultLaneLabels: Readonly<Record<BuiltinLaneId, string>> = {
     "daily-normal": gt("Daily · Normal"),
     "daily-heavy": gt("Daily · Heavy"),
-    "geeky-normal": gt("Obsessive · Normal"),
-    "geeky-heavy": gt("Obsessive · Heavy"),
+    "geeky-normal": gt("Nerd · Normal"),
+    "geeky-heavy": gt("Nerd · Heavy"),
   };
 
   const padAxisLabels = resolvePadAxisLabels(routing, defaultAxisLabels);

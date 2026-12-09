@@ -1,4 +1,8 @@
+import * as NodeUtil from "node:util";
+
 import type { OmoModel } from "../../../../packages/provider-omo/src/modelCatalog.ts";
+import { atomicWrite, object, readJson, updateJson, type JsonObject } from "./fridayFiles.ts";
+import type { FridayPaths } from "./fridayPaths.ts";
 
 const laneIds = ["daily-normal", "daily-heavy", "geeky-normal", "geeky-heavy"] as const;
 export type LaneId = (typeof laneIds)[number];
@@ -16,39 +20,44 @@ const anthropic = [
   "github-copilot",
   "opencode",
 ];
-const openaiPrimary = ["chatgpt-subscription", "openai", "opencode"];
-const openaiExtended = ["chatgpt-subscription", "openai", "github-copilot", "opencode"];
-const openaiDirect = ["chatgpt-subscription", "openai"];
 
-// omo's built-in lane chains (plugin `model_profiles` defaults); the first available model wins.
-const builtInLanes: Readonly<Record<LaneId, readonly Candidate[]>> = {
-  "daily-normal": [
-    { providers: anthropic, model: "claude-opus-5-5", variant: "medium" },
-    { providers: anthropic, model: "claude-fable-5-2", variant: "medium" },
-    {
-      providers: ["kimi-coding", "kimi-for-coding", "moonshotai", "opencode-go"],
-      model: "kimi-k3.1-pro",
-      variant: "max",
-    },
-  ],
-  "daily-heavy": [
-    { providers: anthropic, model: "claude-fable-5-2", variant: "high" },
-    { providers: anthropic, model: "claude-fable-5-1", variant: "xhigh" },
-  ],
-  "geeky-normal": [
-    { providers: openaiPrimary, model: "gpt-6.2-astra", variant: "medium" },
-    { providers: openaiExtended, model: "gpt-6-astra", variant: "medium" },
-    { providers: openaiDirect, model: "gpt-6.2-sol-fast", variant: "medium" },
-    { providers: openaiDirect, model: "gpt-6.2-sol", variant: "medium" },
-    { providers: openaiDirect, model: "gpt-6.1-sol-fast", variant: "medium" },
-    { providers: openaiDirect, model: "gpt-6.1-sol", variant: "medium" },
-    { providers: openaiExtended, model: "gpt-5.6-sol", variant: "medium" },
-  ],
-  "geeky-heavy": [
-    { providers: openaiPrimary, model: "gpt-6.2-astra", variant: "high" },
-    { providers: openaiExtended, model: "gpt-6-astra", variant: "high" },
-  ],
+const chain = (providers: readonly string[], model: string, variant: string) =>
+  providers.map((provider) => ({ model: `${provider}/${model}`, variant }));
+
+// Friday's lane chains, in omo's `model_profiles` shape; the first available model wins.
+const laneDefaults: Readonly<Record<LaneId, readonly JsonObject[]>> = {
+  "daily-normal": chain(anthropic, "claude-sonnet-5-5", "medium"),
+  "daily-heavy": chain(anthropic, "claude-opus-5-5", "high"),
+  "geeky-normal": chain(["friday-cloud", "google"], "gemini-4-neon", "medium"),
+  "geeky-heavy": chain(["chatgpt-subscription", "openai"], "gpt-6.1-sol", "high"),
 };
+
+// omo runs its own built-in chains, so Friday's are written into omo.json. A lane that is empty
+// or still holds the chain Friday last wrote takes the current one; a lane the user changed stays.
+export async function applyLaneDefaults(
+  paths: Pick<FridayPaths, "omoConfigPath" | "laneDefaultsPath">,
+): Promise<void> {
+  const written = await readJson(paths.laneDefaultsPath);
+  const withDefaults = (config: JsonObject) => {
+    const profiles = object(config["model_profiles"]);
+    const stale = laneIds.filter((lane) => {
+      const models = object(profiles[lane])["models"];
+      return (
+        !NodeUtil.isDeepStrictEqual(models, laneDefaults[lane]) &&
+        (models === undefined || NodeUtil.isDeepStrictEqual(models, written[lane]))
+      );
+    });
+    if (stale.length === 0) return null;
+    const next = { ...profiles };
+    for (const lane of stale)
+      next[lane] = { ...object(profiles[lane]), models: laneDefaults[lane] };
+    return { ...config, model_profiles: next };
+  };
+  if (withDefaults(await readJson(paths.omoConfigPath)))
+    await updateJson(paths.omoConfigPath, (config) => withDefaults(config) ?? config);
+  if (!NodeUtil.isDeepStrictEqual(written, laneDefaults))
+    await atomicWrite(paths.laneDefaultsPath, `${JSON.stringify(laneDefaults, null, 2)}\n`);
+}
 
 export type ResolvedLane = {
   readonly provider: string;
@@ -90,11 +99,11 @@ export function resolveLanes(
   const byOverride = typeof overrides === "object" && overrides !== null ? overrides : {};
   return Object.fromEntries(
     laneIds.map((lane) => {
-      const builtIn = builtInLanes[lane];
+      const builtIn = overrideCandidates({ models: laneDefaults[lane] }, "medium")!;
       const override = (byOverride as Record<string, unknown>)[lane];
       const displayName = customDisplayName(override);
-      const chain = overrideCandidates(override, builtIn[0]!.variant) ?? builtIn;
-      for (const candidate of chain) {
+      const candidates = overrideCandidates(override, builtIn[0]!.variant) ?? builtIn;
+      for (const candidate of candidates) {
         for (const provider of candidate.providers) {
           const found = models.find((m) => m.provider === provider && m.id === candidate.model);
           if (found)
@@ -104,7 +113,7 @@ export function resolveLanes(
             ];
         }
       }
-      const first = chain[0] ?? builtIn[0]!;
+      const first = candidates[0] ?? builtIn[0]!;
       return [
         lane,
         toLane(first.providers[0]!, first.model, first.model, first.variant, displayName),

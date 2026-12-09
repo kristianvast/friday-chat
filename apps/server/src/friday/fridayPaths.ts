@@ -70,6 +70,7 @@ export function createFridayPaths({
       "mcp.json",
     ),
     omoConfigPath: NodePath.join(homeDir, ".omo", "omo.json"),
+    laneDefaultsPath: NodePath.join(homeDir, ".friday", "agents", "lane-defaults.json"),
     agentSettingsPath: NodePath.join(omoAgentDir, "settings.json"),
     startupSettingsPaths: [agentDirs.complex, agentDirs.casual].map((dir) =>
       NodePath.join(dir, "settings.json"),

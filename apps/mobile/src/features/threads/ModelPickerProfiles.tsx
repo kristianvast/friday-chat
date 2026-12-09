@@ -45,8 +45,8 @@ const LANE_META = {
     description: msg("Everyday speed with deeper reasoning for multi-step work."),
   },
   "geeky-heavy": {
-    title: msg("Obsessive Heavy"),
-    subtitle: msg("Obsessive · Heavy"),
+    title: msg("Nerd Heavy"),
+    subtitle: msg("Nerd · Heavy"),
     description: msg("Maximum rigor and highest reasoning effort for hard problems."),
   },
   "daily-normal": {
@@ -55,8 +55,8 @@ const LANE_META = {
     description: msg("Balanced default for quick questions and routine edits."),
   },
   "geeky-normal": {
-    title: msg("Obsessive Normal"),
-    subtitle: msg("Obsessive · Normal"),
+    title: msg("Nerd Normal"),
+    subtitle: msg("Nerd · Normal"),
     description: msg("Thorough flagship model at normal reasoning effort."),
   },
 } as const satisfies Record<
@@ -188,7 +188,7 @@ export function ModelPickerProfiles(props: {
 
   const defaultAxisLabels: Readonly<Record<ModelPadAxisId, string>> = {
     daily: gt("Daily"),
-    geeky: gt("Obsessive"),
+    geeky: gt("Nerd"),
     normal: gt("Normal"),
     heavy: gt("Heavy"),
   };

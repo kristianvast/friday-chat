@@ -5,7 +5,7 @@ import {
 import { z } from "zod";
 
 import { FridayError, readJson, updateJson, type JsonObject } from "./fridayFiles.ts";
-import { resolveLanes } from "./fridayModelLanes.ts";
+import { applyLaneDefaults, resolveLanes } from "./fridayModelLanes.ts";
 import type { FridayPaths } from "./fridayPaths.ts";
 
 const name = z.string().trim().min(1).max(500);
@@ -133,6 +133,7 @@ export function createFridayModelsService(paths: FridayPaths) {
 
   return {
     async getModelRouting(forceRefresh = false) {
+      await applyLaneDefaults(paths);
       const [config, settings, models] = await Promise.all([
         readJson(paths.omoConfigPath),
         readJson(paths.agentSettingsPath),

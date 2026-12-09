@@ -85,12 +85,12 @@ describe("fridayModelLanes", () => {
     const defaultLaneLabels = {
       "daily-normal": "Daily Normal",
       "daily-heavy": "Daily Heavy",
-      "geeky-normal": "Obsessive",
-      "geeky-heavy": "Obsessive Heavy",
+      "geeky-normal": "Nerd",
+      "geeky-heavy": "Nerd Heavy",
     } as const;
     const defaultAxisLabels = {
       daily: "Daily",
-      geeky: "Obsessive",
+      geeky: "Nerd",
       normal: "Normal",
       heavy: "Heavy",
     } as const;

@@ -204,34 +204,35 @@ printf '{"type":"response","id":"%s","success":true,"data":{"models":[{"id":"mod
         ...patch,
         thinkingLevel: null,
         activeProfile: "daily-heavy",
+        profiles: expect.any(Object),
         models: [{ id: "model", provider: "fixture", name: "Fixture", reasoning: true }],
         resolvedProfiles: {
           "daily-normal": {
             provider: "anthropic-subscription",
-            model: "claude-opus-5-5",
-            slug: "anthropic-subscription/claude-opus-5-5",
-            name: "claude-opus-5-5",
+            model: "claude-sonnet-5-5",
+            slug: "anthropic-subscription/claude-sonnet-5-5",
+            name: "claude-sonnet-5-5",
             variant: "medium",
           },
           "daily-heavy": {
             provider: "anthropic-subscription",
-            model: "claude-fable-5-2",
-            slug: "anthropic-subscription/claude-fable-5-2",
-            name: "claude-fable-5-2",
+            model: "claude-opus-5-5",
+            slug: "anthropic-subscription/claude-opus-5-5",
+            name: "claude-opus-5-5",
             variant: "high",
           },
           "geeky-normal": {
-            provider: "chatgpt-subscription",
-            model: "gpt-6.2-astra",
-            slug: "chatgpt-subscription/gpt-6.2-astra",
-            name: "gpt-6.2-astra",
+            provider: "friday-cloud",
+            model: "gemini-4-neon",
+            slug: "friday-cloud/gemini-4-neon",
+            name: "gemini-4-neon",
             variant: "medium",
           },
           "geeky-heavy": {
             provider: "chatgpt-subscription",
-            model: "gpt-6.2-astra",
-            slug: "chatgpt-subscription/gpt-6.2-astra",
-            name: "gpt-6.2-astra",
+            model: "gpt-6.1-sol",
+            slug: "chatgpt-subscription/gpt-6.1-sol",
+            name: "gpt-6.1-sol",
             variant: "high",
           },
         },
@@ -271,6 +272,39 @@ printf '{"type":"response","id":"%s","success":true,"data":{"models":[{"id":"mod
         await NodeFSP.readFile(paths.omoConfigPath, "utf8"),
       ) as Record<string, unknown>;
       expect("model_pad" in storedAfterReset).toBe(false);
+    });
+  });
+
+  it("moves lanes still on Friday's previous defaults to the current ones and keeps the user's own", async () => {
+    await fixture(async (paths, fetch) => {
+      const oldDefault = [{ model: "anthropic/claude-old", variant: "medium" }];
+      const custom = [{ model: "fixture/model", variant: "high" }];
+      await NodeFSP.mkdir(NodePath.dirname(paths.omoConfigPath), { recursive: true });
+      await NodeFSP.mkdir(NodePath.dirname(paths.laneDefaultsPath), { recursive: true });
+      await NodeFSP.writeFile(
+        paths.laneDefaultsPath,
+        JSON.stringify({ "daily-normal": oldDefault }),
+      );
+      await NodeFSP.writeFile(
+        paths.omoConfigPath,
+        JSON.stringify({
+          model_profiles: {
+            "daily-normal": { models: oldDefault },
+            "daily-heavy": { models: custom },
+            "geeky-normal": { display_name: "Mine" },
+          },
+        }),
+      );
+      expect((await fetch("/models/routing")).status).toBe(200);
+      const profiles = JSON.parse(await NodeFSP.readFile(paths.omoConfigPath, "utf8"))
+        .model_profiles as Record<string, { display_name?: string; models: { model: string }[] }>;
+      expect(profiles["daily-normal"]!.models[0]!.model).toBe(
+        "anthropic-subscription/claude-sonnet-5-5",
+      );
+      expect(profiles["daily-heavy"]!.models).toEqual(custom);
+      expect(profiles["geeky-normal"]!.display_name).toBe("Mine");
+      expect(profiles["geeky-normal"]!.models[0]!.model).toBe("friday-cloud/gemini-4-neon");
+      expect(profiles["geeky-heavy"]!.models[0]!.model).toBe("chatgpt-subscription/gpt-6.1-sol");
     });
   });
 

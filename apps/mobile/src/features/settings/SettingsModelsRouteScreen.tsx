@@ -44,9 +44,9 @@ import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 
 const LANE_TITLES = {
   "daily-heavy": msg("Daily Heavy"),
-  "geeky-heavy": msg("Obsessive Heavy"),
+  "geeky-heavy": msg("Nerd Heavy"),
   "daily-normal": msg("Daily Normal"),
-  "geeky-normal": msg("Obsessive Normal"),
+  "geeky-normal": msg("Nerd Normal"),
 } as const satisfies Record<BuiltInLaneId, string>;
 
 const PAD_ROWS: readonly (readonly [BuiltInLaneId, BuiltInLaneId])[] = [
@@ -105,7 +105,7 @@ export function SettingsModelsRouteScreen() {
 
   const defaultAxisLabels: Readonly<Record<ModelPadAxisId, string>> = {
     daily: gt("Daily"),
-    geeky: gt("Obsessive"),
+    geeky: gt("Nerd"),
     normal: gt("Normal"),
     heavy: gt("Heavy"),
   };
