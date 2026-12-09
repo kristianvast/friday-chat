@@ -10,6 +10,7 @@ import type {
   ModelPadAxisId,
 } from "../../../lib/fridayApi";
 import { cn } from "../../../lib/utils";
+import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { Spinner } from "../../ui/spinner";
@@ -27,9 +28,11 @@ export function ModelPadGrid({
   defaultAxisLabels,
   customPadLabels,
   activeLane,
+  editingLane,
   models,
   disabled,
   onSelect,
+  onEdit,
   onSavePadLabels,
 }: {
   readonly lanes: Readonly<Record<BuiltinLaneId, ResolvedLane>>;
@@ -38,9 +41,11 @@ export function ModelPadGrid({
   readonly defaultAxisLabels: Readonly<Record<ModelPadAxisId, string>>;
   readonly customPadLabels: FridayModelPadLabels | undefined;
   readonly activeLane: BuiltinLaneId;
+  readonly editingLane: BuiltinLaneId | null;
   readonly models: readonly FridayOmoModel[];
   readonly disabled: boolean;
   readonly onSelect: (laneId: BuiltinLaneId) => void;
+  readonly onEdit: (laneId: BuiltinLaneId) => void;
   readonly onSavePadLabels: (modelPad: FridayModelPad | null) => void;
 }) {
   const gt = useGT();
@@ -82,16 +87,8 @@ export function ModelPadGrid({
   ];
 
   return (
-    <div className="space-y-3 px-3 py-3 sm:px-4">
-      <div className="flex items-start justify-between gap-2">
-        <div className="space-y-1">
-          <h3 className="text-sm font-medium text-foreground">
-            <T>Model pad</T>
-          </h3>
-          <p className="text-xs text-muted-foreground">
-            <T>Choose which lane sits on each square of the 2x2 pad.</T>
-          </p>
-        </div>
+    <div className="space-y-3">
+      <div className="flex justify-end">
         <Button
           size="xs"
           variant={editingAxes ? "secondary" : "ghost-muted"}
@@ -104,7 +101,7 @@ export function ModelPadGrid({
           ) : (
             <PencilIcon className="size-3.5" aria-hidden />
           )}
-          <T>Axes</T>
+          <T>Rename rows & columns</T>
         </Button>
       </div>
 
@@ -188,35 +185,62 @@ export function ModelPadGrid({
           {PAD_GRID_ORDER.map((laneId) => {
             const lane = lanes[laneId];
             const selected = laneId === activeLane;
+            const isEditing = laneId === editingLane;
             const modelTitle = formatModelName(lane.model, models);
             return (
-              <button
+              <div
                 key={laneId}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                disabled={disabled}
-                onClick={() => onSelect(laneId)}
                 className={cn(
-                  "flex min-h-20 flex-col justify-between rounded-lg border px-3 py-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:opacity-64",
+                  "relative rounded-lg border transition-colors",
                   selected
-                    ? "border-foreground/30 bg-accent/80 text-foreground shadow-xs/5"
-                    : "border-border/50 bg-background/70 text-foreground hover:bg-accent/40",
+                    ? "border-foreground/30 bg-accent/80 shadow-xs/5"
+                    : "border-border/50 bg-background/70 hover:bg-accent/40",
+                  isEditing && "ring-2 ring-ring/60",
                 )}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-xs font-medium">{laneLabels[laneId]}</span>
-                  {selected ? (
-                    <span className="size-2 shrink-0 rounded-full bg-foreground" aria-hidden />
-                  ) : null}
-                </div>
-                <div className="space-y-0.5 pt-2">
-                  <div className="truncate text-xs text-foreground">{modelTitle}</div>
-                  <div className="truncate font-mono text-2xs text-muted-foreground">
-                    {lane.effort}
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  disabled={disabled}
+                  onClick={() => onSelect(laneId)}
+                  className="flex min-h-20 w-full flex-col justify-between rounded-lg px-3 py-2.5 pr-10 text-left text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:opacity-64"
+                >
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate text-xs font-medium">{laneLabels[laneId]}</span>
+                    {selected ? (
+                      <Badge variant="secondary" size="sm">
+                        <T>Active</T>
+                      </Badge>
+                    ) : null}
+                    {lane.customized ? (
+                      <Badge variant="outline" size="sm">
+                        <T>Custom</T>
+                      </Badge>
+                    ) : null}
                   </div>
-                </div>
-              </button>
+                  <div className="space-y-0.5 pt-2">
+                    <div className="truncate text-sm text-foreground">{modelTitle}</div>
+                    <div className="truncate text-2xs text-muted-foreground">
+                      <T>Effort</T>: <span className="font-mono">{lane.effort}</span>
+                    </div>
+                  </div>
+                </button>
+                <Button
+                  size="icon-xs"
+                  variant={isEditing ? "secondary" : "ghost-muted"}
+                  className="absolute top-2 right-2"
+                  disabled={disabled}
+                  onClick={() => onEdit(laneId)}
+                  aria-label={gt("Edit {lane}", { lane: laneLabels[laneId] })}
+                >
+                  {isEditing ? (
+                    <XIcon className="size-3.5" aria-hidden />
+                  ) : (
+                    <PencilIcon className="size-3.5" aria-hidden />
+                  )}
+                </Button>
+              </div>
             );
           })}
         </div>

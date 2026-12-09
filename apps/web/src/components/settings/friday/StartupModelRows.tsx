@@ -30,15 +30,23 @@ export function StartupModelRows({
     defaultModel && !modelOptions.includes(defaultModel)
       ? [defaultModel, ...modelOptions]
       : modelOptions;
-  const terminalSummary = defaultModel
-    ? `${defaultModel}${thinkingLevel ? ` (${thinkingLevel})` : ""}`
-    : null;
-
   return (
     <>
       <SettingsRow
-        title={gt("Startup model")}
-        description={gt("Default model and effort a new thread picks on every startup.")}
+        title={gt("Startup override")}
+        description={
+          <span className="space-y-0.5">
+            <span className="block">
+              <T>
+                New threads follow the active lane. Pick a model here to always start on it instead.
+                This also applies to omo in a terminal.
+              </T>
+            </span>
+            <span className="block font-mono text-2xs text-muted-foreground/80">
+              ~/.omo/agent/settings.json
+            </span>
+          </span>
+        }
         control={
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
             <Select
@@ -112,28 +120,6 @@ export function StartupModelRows({
               </Button>
             ) : null}
           </div>
-        }
-      />
-
-      <SettingsRow
-        title={gt("Terminal defaults")}
-        description={
-          <span className="space-y-0.5">
-            <span className="block font-medium text-foreground/80">
-              <T>Saved terminal defaults</T>
-            </span>
-            <span className="block">
-              <T>omo in a terminal starts on the same startup model.</T>
-            </span>
-            <span className="block font-mono text-2xs text-muted-foreground/80">
-              ~/.omo/agent/settings.json
-            </span>
-          </span>
-        }
-        control={
-          <span className="font-mono text-xs text-muted-foreground">
-            {terminalSummary ?? <T>Not set</T>}
-          </span>
         }
       />
     </>

@@ -1,13 +1,6 @@
 import { resolveLaneDisplayName, resolvePadAxisLabels } from "@t3tools/shared/fridayModelLanes";
 import { T, useGT, Var } from "gt-react";
-import {
-  CheckIcon,
-  PencilIcon,
-  RefreshCwIcon,
-  RotateCcwIcon,
-  SlidersHorizontalIcon,
-  XIcon,
-} from "lucide-react";
+import { CheckIcon, RefreshCwIcon, RotateCcwIcon, SlidersHorizontalIcon } from "lucide-react";
 import { useState } from "react";
 
 import type {
@@ -16,7 +9,6 @@ import type {
   FridayThinkingLevel,
   ModelPadAxisId,
 } from "../../../lib/fridayApi";
-import { cn } from "../../../lib/utils";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
@@ -117,10 +109,7 @@ export function ModelRoutingSection({
       ? (routing.activeProfile as BuiltinLaneId)
       : DEFAULT_LANE_ID;
   const activeResolved = resolvedLanes[activeLane];
-  const currentModelDisplay = formatModelName(
-    routing.activeProfile ? activeResolved.model : (routing.defaultModel ?? activeResolved.model),
-    routing.models,
-  );
+  const activeModelDisplay = formatModelName(activeResolved.model, routing.models);
 
   const modelOptions = Array.from(new Set(routing.models.map(modelSlug))).sort((a, b) =>
     a.localeCompare(b),
@@ -181,173 +170,114 @@ export function ModelRoutingSection({
         </div>
       ) : null}
 
-      <div className="space-y-1 px-3 py-3 sm:px-4">
-        <h3 className="text-sm font-medium text-foreground">
-          <T>How OmO picks a model</T>
-        </h3>
-        <p className="max-w-2xl text-xs leading-relaxed text-muted-foreground">
-          <T>
-            OmO currently runs <Var>{currentModelDisplay}</Var>. If it becomes unavailable, OmO
-            continues through its fallback chain instead of stopping at the first model.
-          </T>
-        </p>
-      </div>
-
       <div className="space-y-3 px-3 py-3 sm:px-4">
         <div className="space-y-1">
           <h3 className="text-sm font-medium text-foreground">
-            <T>Model</T>
+            <T>Lanes</T>
           </h3>
-          <p className="text-xs text-muted-foreground">
+          <p className="max-w-2xl text-xs leading-relaxed text-muted-foreground">
             <T>
-              <Var>{laneLabels[activeLane]}</Var> currently resolves to{" "}
-              <span className="font-mono text-foreground">
-                <Var>{activeResolved.model}</Var>
+              Friday is using <Var>{laneLabels[activeLane]}</Var>:{" "}
+              <span className="text-foreground">
+                <Var>{activeModelDisplay}</Var>
               </span>{" "}
-              (<Var>{activeResolved.effort}</Var>).
+              at <Var>{activeResolved.effort}</Var> effort. Click a square to switch lanes, or the
+              pencil to change its model. If a model is unavailable, Friday falls back to the next
+              one automatically.
             </T>
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {BUILTIN_LANES.map(({ id }) => {
-            const lane = resolvedLanes[id];
-            const selected = id === activeLane;
-            const isEditing = editingLane === id;
-            return (
-              <div
-                key={id}
-                className={cn(
-                  "flex items-start justify-between gap-2 rounded-lg border px-3 py-2.5 transition-colors",
-                  selected
-                    ? "border-foreground/25 bg-accent/60"
-                    : "border-border/50 bg-background/50 hover:bg-accent/30",
-                )}
-              >
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => onSelectLane(id)}
-                  className="min-w-0 flex-1 text-left outline-none focus-visible:underline"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium text-foreground">{laneLabels[id]}</span>
-                    {selected ? (
-                      <Badge variant="secondary" size="sm">
-                        <T>Active</T>
-                      </Badge>
-                    ) : null}
-                    {lane.customized ? (
-                      <Badge variant="outline" size="sm">
-                        <T>Custom</T>
-                      </Badge>
-                    ) : null}
-                  </div>
-                  <div className="mt-1 truncate text-xs text-muted-foreground">
-                    <span>{formatModelName(lane.model, routing.models)}</span>
-                    {" · "}
-                    <span className="font-mono">{lane.effort}</span>
-                  </div>
-                </button>
-                <Button
-                  size="icon-xs"
-                  variant={isEditing ? "secondary" : "ghost-muted"}
-                  disabled={saving}
-                  onClick={() => (isEditing ? setEditingLane(null) : startEdit(id))}
-                  aria-label={gt("Edit {lane}", { lane: laneLabels[id] })}
-                >
-                  {isEditing ? (
-                    <XIcon className="size-3.5" aria-hidden />
-                  ) : (
-                    <PencilIcon className="size-3.5" aria-hidden />
-                  )}
-                </Button>
-              </div>
-            );
-          })}
-        </div>
+        <ModelPadGrid
+          lanes={resolvedLanes}
+          laneLabels={laneLabels}
+          padAxisLabels={padAxisLabels}
+          defaultAxisLabels={defaultAxisLabels}
+          customPadLabels={routing.modelPad?.labels}
+          activeLane={activeLane}
+          editingLane={editingLane}
+          models={routing.models}
+          disabled={saving}
+          onSelect={onSelectLane}
+          onEdit={(laneId) => (editingLane === laneId ? setEditingLane(null) : startEdit(laneId))}
+          onSavePadLabels={onSavePadLabels}
+        />
 
         {editingLane ? (
-          <div className="flex flex-col gap-2 rounded-lg border border-border/60 bg-muted/25 p-3 sm:flex-row sm:items-center">
-            <Input
-              size="compact"
-              className="sm:w-44"
-              value={draftName}
-              placeholder={resolveLaneDisplayName(
-                editingLane,
-                { modelPad: routing.modelPad ?? null },
-                labelOptions,
-              )}
-              aria-label={gt("Profile name")}
-              disabled={saving}
-              onChange={(event) => setDraftName(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  commitEdit();
-                } else if (event.key === "Escape") {
-                  event.preventDefault();
-                  setEditingLane(null);
-                }
-              }}
-            />
-            <Select value={draftModel} onValueChange={(value) => value && setDraftModel(value)}>
-              <SelectTrigger size="compact" className="sm:flex-1" aria-label={gt("Lane model")}>
-                <SelectValue>{draftModel}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup>
-                {editChoices.map((option) => (
-                  <SelectItem key={option} value={option}>
-                    <span className="font-mono text-xs">{option}</span>
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-            <Select
-              value={draftEffort}
-              onValueChange={(value) => value && setDraftEffort(value as FridayThinkingLevel)}
-            >
-              <SelectTrigger size="compact" className="sm:w-32" aria-label={gt("Lane effort")}>
-                <SelectValue>{draftEffort}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup>
-                {THINKING_LEVELS.map((level) => (
-                  <SelectItem key={level} value={level}>
-                    {level}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <Button size="compact" variant="default" disabled={saving} onClick={commitEdit}>
-                {saving ? <Spinner size="xs" /> : <CheckIcon className="size-3.5" aria-hidden />}
-                <T>Save</T>
-              </Button>
-              <Button
+          <div className="space-y-2 rounded-lg border border-border/60 bg-muted/25 p-3">
+            <div className="text-xs font-medium text-foreground">
+              <T>
+                Edit <Var>{laneLabels[editingLane]}</Var>
+              </T>
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <Input
                 size="compact"
-                variant="ghost"
+                className="sm:w-44"
+                value={draftName}
+                placeholder={resolveLaneDisplayName(
+                  editingLane,
+                  { modelPad: routing.modelPad ?? null },
+                  labelOptions,
+                )}
+                aria-label={gt("Profile name")}
                 disabled={saving}
-                onClick={() => setEditingLane(null)}
+                onChange={(event) => setDraftName(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    commitEdit();
+                  } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    setEditingLane(null);
+                  }
+                }}
+              />
+              <Select value={draftModel} onValueChange={(value) => value && setDraftModel(value)}>
+                <SelectTrigger size="compact" className="sm:flex-1" aria-label={gt("Lane model")}>
+                  <SelectValue>{draftModel}</SelectValue>
+                </SelectTrigger>
+                <SelectPopup>
+                  {editChoices.map((option) => (
+                    <SelectItem key={option} value={option}>
+                      <span className="font-mono text-xs">{option}</span>
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+              <Select
+                value={draftEffort}
+                onValueChange={(value) => value && setDraftEffort(value as FridayThinkingLevel)}
               >
-                <T>Cancel</T>
-              </Button>
+                <SelectTrigger size="compact" className="sm:w-32" aria-label={gt("Lane effort")}>
+                  <SelectValue>{draftEffort}</SelectValue>
+                </SelectTrigger>
+                <SelectPopup>
+                  {THINKING_LEVELS.map((level) => (
+                    <SelectItem key={level} value={level}>
+                      {level}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button size="compact" variant="default" disabled={saving} onClick={commitEdit}>
+                  {saving ? <Spinner size="xs" /> : <CheckIcon className="size-3.5" aria-hidden />}
+                  <T>Save</T>
+                </Button>
+                <Button
+                  size="compact"
+                  variant="ghost"
+                  disabled={saving}
+                  onClick={() => setEditingLane(null)}
+                >
+                  <T>Cancel</T>
+                </Button>
+              </div>
             </div>
           </div>
         ) : null}
       </div>
-
-      <ModelPadGrid
-        lanes={resolvedLanes}
-        laneLabels={laneLabels}
-        padAxisLabels={padAxisLabels}
-        defaultAxisLabels={defaultAxisLabels}
-        customPadLabels={routing.modelPad?.labels}
-        activeLane={activeLane}
-        models={routing.models}
-        disabled={saving}
-        onSelect={onSelectLane}
-        onSavePadLabels={onSavePadLabels}
-      />
 
       <StartupModelRows
         defaultModel={routing.defaultModel ?? null}
