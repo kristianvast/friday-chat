@@ -1274,5 +1274,25 @@ describe("makeRelayDeviceRegistrationRequest", () => {
         expect(widgetMocks.start).not.toHaveBeenCalled();
       }),
     );
+
+    it.effect(
+      "publishes the home-screen widget snapshot on Android without touching Live Activities",
+      () => {
+        vi.spyOn(Platform, "OS", "get").mockReturnValue("android");
+        const relay = fakeRelay(() => Effect.succeed({ aggregate }));
+        setAgentAwarenessRelayTokenProvider(() => Promise.resolve("clerk-token"), "user-a");
+
+        return Effect.gen(function* () {
+          yield* refreshActiveLiveActivityRemoteRegistration();
+
+          expect(publishWidgetMock).toHaveBeenLastCalledWith({
+            kind: "snapshot",
+            aggregate,
+          });
+          expect(widgetMocks.getInstances).not.toHaveBeenCalled();
+          expect(widgetMocks.start).not.toHaveBeenCalled();
+        }).pipe(Effect.provide(relay));
+      },
+    );
   });
 });

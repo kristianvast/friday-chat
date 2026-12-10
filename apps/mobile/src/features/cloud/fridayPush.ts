@@ -7,6 +7,13 @@ import { fridayCloudAccount } from "./fridayCloudAccount";
 
 const PUSH_DEVICE_ID_KEY = "friday.pushDeviceID";
 
+type PushPlatform = "ios" | "android";
+
+function pushPlatform(): PushPlatform | null {
+  const platform = Platform.OS;
+  return platform === "ios" || platform === "android" ? platform : null;
+}
+
 let lastSyncedToken: string | null = null;
 let cachedDeviceId: string | null = null;
 let tokenSub: { remove(): void } | null = null;
@@ -31,6 +38,8 @@ async function getOrCreateDeviceId(): Promise<string> {
 }
 
 export async function registerFridayPushToken(deviceToken: string): Promise<boolean> {
+  const platform = pushPlatform();
+  if (!platform) return false;
   const trimmed = deviceToken.trim();
   if (!trimmed || trimmed === lastSyncedToken) return false;
   if (!fridayCloudAccount.getSnapshot().signedIn) return false;
@@ -48,6 +57,7 @@ export async function registerFridayPushToken(deviceToken: string): Promise<bool
         token: trimmed,
         environment,
         deviceId,
+        platform,
       }),
     });
     if (!response.ok) return false;
@@ -59,9 +69,18 @@ export async function registerFridayPushToken(deviceToken: string): Promise<bool
 }
 
 export async function syncFridayPushRegistration(requestPermission = false): Promise<boolean> {
-  if (Platform.OS !== "ios") return false;
+  const platform = pushPlatform();
+  if (!platform) return false;
   if (!fridayCloudAccount.getSnapshot().signedIn) return false;
   try {
+    if (platform === "android") {
+      // Match the FCM channel_id and create it before Android's permission prompt.
+      await Notifications.setNotificationChannelAsync("friday-heads-up", {
+        name: "Friday heads-ups",
+        importance: Notifications.AndroidImportance.HIGH,
+        sound: "default",
+      });
+    }
     let perms = await Notifications.getPermissionsAsync();
     if (!perms.granted && requestPermission && !requested) {
       requested = true;
@@ -69,7 +88,7 @@ export async function syncFridayPushRegistration(requestPermission = false): Pro
     }
     if (!perms.granted) return false;
     const token = await Notifications.getDevicePushTokenAsync();
-    if (token.type === "ios" && typeof token.data === "string") {
+    if (token.type === platform && typeof token.data === "string") {
       return await registerFridayPushToken(token.data);
     }
   } catch {}
@@ -77,10 +96,11 @@ export async function syncFridayPushRegistration(requestPermission = false): Pro
 }
 
 export function startFridayPushListeners(onEventOpen?: (eventId: string) => void): () => void {
-  if (Platform.OS !== "ios") return () => {};
+  const platform = pushPlatform();
+  if (!platform) return () => {};
   tokenSub?.remove();
   tokenSub = Notifications.addPushTokenListener((token) => {
-    if (token.type === "ios" && typeof token.data === "string") {
+    if (token.type === platform && typeof token.data === "string") {
       void registerFridayPushToken(token.data);
     }
   });

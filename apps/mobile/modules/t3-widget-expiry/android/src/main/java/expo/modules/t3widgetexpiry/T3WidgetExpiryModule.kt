@@ -10,5 +10,9 @@ class T3WidgetExpiryModule : Module() {
       val context = appContext.reactContext ?: return@Function
       WidgetExpiryReceiver.schedule(context, name, deadlines.map { it.toLong() }.toLongArray())
     }
+    Function("updateSnapshot") { name: String, propsJson: String ->
+      val context = appContext.reactContext ?: return@Function
+      DeepLinkWidgetUpdater.updateSnapshot(context, name, propsJson)
+    }
   }
 }

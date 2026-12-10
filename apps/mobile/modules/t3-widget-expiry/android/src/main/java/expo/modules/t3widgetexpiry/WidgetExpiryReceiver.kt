@@ -7,38 +7,50 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
- * The generated expo-widgets provider re-runs the stored JS layout on ACTION_APPWIDGET_UPDATE,
- * so an expiry broadcast works even while the app is closed.
+ * Re-runs stored JS widget layouts at expiry deadlines even while the app is closed.
  */
 class WidgetExpiryReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
       val stored = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+      val toRefresh = mutableListOf<String>()
       for ((name, value) in stored.all) {
         val deadlines = (value as? String)?.split(',')?.mapNotNull { it.toLongOrNull() }
           ?.toLongArray() ?: continue
-        refresh(context, name)
+        toRefresh.add(name)
         schedule(context, name, deadlines)
       }
+      refreshAll(context, toRefresh)
       return
     }
     val name = intent.getStringExtra(EXTRA_NAME) ?: return
     val remaining = intent.getLongArrayExtra(EXTRA_DEADLINES) ?: LongArray(0)
-    refresh(context, name)
     schedule(context, name, remaining)
+    refreshAll(context, listOf(name))
   }
 
-  private fun refresh(context: Context, name: String) {
-    val provider = providerComponent(context, name)
-    val ids = AppWidgetManager.getInstance(context).getAppWidgetIds(provider)
-    if (ids.isNotEmpty()) {
-      context.sendBroadcast(
-        Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
-          .setComponent(provider)
-          .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
-      )
+  private fun refreshAll(context: Context, names: List<String>) {
+    val active = names.filter { name ->
+      AppWidgetManager.getInstance(context)
+        .getAppWidgetIds(providerComponent(context, name))
+        .isNotEmpty()
+    }
+    if (active.isEmpty()) return
+    val pendingResult = goAsync()
+    val appContext = context.applicationContext
+    CoroutineScope(Dispatchers.Default).launch {
+      try {
+        for (name in active) {
+          DeepLinkWidgetUpdater.refreshNow(appContext, name)
+        }
+      } finally {
+        pendingResult?.finish()
+      }
     }
   }
 
@@ -66,14 +78,13 @@ class WidgetExpiryReceiver : BroadcastReceiver() {
         context,
         0,
         intent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
       )
       alarms.cancel(operation)
       val next = pending.firstOrNull() ?: return
       alarms.set(AlarmManager.RTC, next, operation)
     }
 
-    // Mirrors expo-widgets' widgetProviderComponentName for the generated provider class.
     private fun providerComponent(context: Context, name: String) =
       ComponentName(context.packageName, "${context.packageName}.${name}Provider")
   }

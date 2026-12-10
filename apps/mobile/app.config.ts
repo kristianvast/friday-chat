@@ -134,7 +134,16 @@ const widgetsPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
         name: "AgentActivity",
         displayName: "Agent Activity",
         description: "Shows the current state of active Friday agents.",
-        android: null,
+        android: {
+          minWidth: 180,
+          minHeight: 110,
+          minResizeWidth: 110,
+          minResizeHeight: 100,
+          targetCellWidth: 4,
+          targetCellHeight: 2,
+          resizeMode: "both",
+          initialLayout: "./src/widgets/AgentActivityWidget.android.tsx",
+        },
         ios: {
           supportedFamilies: ["systemSmall", "systemMedium", "accessoryRectangular"],
           // Embeds the layout so the gallery preview and a new widget render
@@ -146,7 +155,16 @@ const widgetsPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
         name: "TodayWidget",
         displayName: "Today",
         description: "Your Friday Today list, open items first.",
-        android: null,
+        android: {
+          minWidth: 180,
+          minHeight: 110,
+          minResizeWidth: 110,
+          minResizeHeight: 110,
+          targetCellWidth: 4,
+          targetCellHeight: 2,
+          resizeMode: "both",
+          initialLayout: "./src/widgets/TodayWidget.android.tsx",
+        },
         ios: {
           supportedFamilies: ["systemSmall", "systemMedium"],
           initialLayout: "./src/widgets/TodayWidget.tsx",
@@ -237,6 +255,7 @@ const config: ExpoConfig = {
   },
   android: {
     package: bundleIdentifier,
+    googleServicesFile: "./google-services.json",
     adaptiveIcon: {
       backgroundColor: "#000000",
       foregroundImage: androidAdaptiveForeground,
@@ -382,10 +401,17 @@ const config: ExpoConfig = {
     ],
     "./plugins/withIosCocoaPodsUuidCache.cjs",
     "./plugins/withFridayAppIntents.cjs",
+    "./plugins/withFridayAndroidShortcuts.cjs",
     // Compile out the unused pedometer to avoid an iOS motion purpose string.
     ["expo-sensors", { motionPermission: false }],
-    // Mods run in reverse order; expo-widgets must create and wipe the target before assets are added.
-    ...(!isIosPersonalTeamBuild ? ["./plugins/withWidgetLogoAsset.cjs", widgetsPlugin] : []),
+    // Mods run in reverse order; expo-widgets must create and wipe the target before assets and provider rewrites run.
+    ...(!isIosPersonalTeamBuild
+      ? [
+          "./plugins/withWidgetLogoAsset.cjs",
+          "./plugins/withAndroidWidgetDeepLinks.cjs",
+          widgetsPlugin,
+        ]
+      : []),
     "./plugins/withAndroidNetworkSecurityConfig.cjs",
     "./plugins/withAndroidGradleHeap.cjs",
     "./plugins/withAndroidInputBackground.cjs",
@@ -401,6 +427,7 @@ const config: ExpoConfig = {
     appVariant: APP_VARIANT,
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
     eas: {
+      projectId: "6e38e021-f5b9-4153-b38d-980e35b1089c",
       observe: { endpointUrl: "https://observe.invalid" },
     },
   },

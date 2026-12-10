@@ -98,7 +98,7 @@ export async function startNativeLiveVoice(params: {
   readonly toolsJson: string;
 }): Promise<void> {
   const mod = getNative();
-  if (!mod) throw new Error("Voice mode requires an iOS build with FridayNative.");
+  if (!mod) throw new Error("Voice mode requires a native build with FridayNative.");
   await mod.startLiveVoice(
     params.wsUrl,
     params.idToken,

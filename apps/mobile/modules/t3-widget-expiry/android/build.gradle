@@ -18,6 +18,8 @@ android {
 
 dependencies {
   implementation project(':expo-modules-core')
+  implementation project(':expo-widgets')
+  implementation 'androidx.glance:glance:1.2.0'
   testImplementation 'junit:junit:4.13.2'
   testImplementation 'org.robolectric:robolectric:4.16.1'
 }

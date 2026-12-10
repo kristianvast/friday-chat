@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import {
   Box,
   Button,
@@ -331,43 +332,46 @@ export function SubscriptionUsage(props: SubscriptionUsageProps, environment: Wi
     );
   };
 
+  const linkKey = `link:${props.url || "settings/usage?tab=limits"}`;
+
   return (
-    // Android lacks widgetURL; one card Button routes taps to the app listener opening props.url.
-    <Button
-      colors={{ containerColor: colors.surface }}
-      modifiers={[fillMaxSize()]}
-      onClick={() => {}}
-    >
-      <Column modifiers={[fillMaxSize(), paddingAll(pad)]}>
-        <Column modifiers={[fillMaxWidth(), height(contentHeight)]}>
-          {shown.map(row)}
-          {hidden > 0 ? (
-            <Text color={colors.muted} maxLines={1} style={{ fontSize: 10 }}>
-              {/* oxlint-disable-next-line t3code/no-untranslated-copy -- widget fallback until the app publishes translated text */}
-              {text.moreInApp[String(hidden)] ?? `${hidden} more in Friday`}
-            </Text>
-          ) : null}
+    <Fragment key={linkKey}>
+      <Button
+        colors={{ containerColor: colors.surface }}
+        modifiers={[fillMaxSize()]}
+        onClick={() => {}}
+      >
+        <Column modifiers={[fillMaxSize(), paddingAll(pad)]}>
+          <Column modifiers={[fillMaxWidth(), height(contentHeight)]}>
+            {shown.map(row)}
+            {hidden > 0 ? (
+              <Text color={colors.muted} maxLines={1} style={{ fontSize: 10 }}>
+                {/* oxlint-disable-next-line t3code/no-untranslated-copy -- widget fallback until the app publishes translated text */}
+                {text.moreInApp[String(hidden)] ?? `${hidden} more in Friday`}
+              </Text>
+            ) : null}
+          </Column>
+          <Text
+            color={colors.muted}
+            maxLines={1}
+            style={{ fontSize: 10 }}
+            modifiers={[height(footer)]}
+          >
+            {props.checkedAt
+              ? text.asOf.replace(
+                  "{time}",
+                  new Date(props.checkedAt).toLocaleString(undefined, {
+                    hour: "numeric",
+                    minute: "2-digit",
+                    month: "short",
+                    day: "numeric",
+                  }),
+                )
+              : text.tapToConnect}
+          </Text>
         </Column>
-        <Text
-          color={colors.muted}
-          maxLines={1}
-          style={{ fontSize: 10 }}
-          modifiers={[height(footer)]}
-        >
-          {props.checkedAt
-            ? text.asOf.replace(
-                "{time}",
-                new Date(props.checkedAt).toLocaleString(undefined, {
-                  hour: "numeric",
-                  minute: "2-digit",
-                  month: "short",
-                  day: "numeric",
-                }),
-              )
-            : text.tapToConnect}
-        </Text>
-      </Column>
-    </Button>
+      </Button>
+    </Fragment>
   );
 }
 

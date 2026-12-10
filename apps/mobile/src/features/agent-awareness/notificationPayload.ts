@@ -83,12 +83,11 @@ export function threadDeepLinkOnScreen(pathname: string): string | null {
 
 export function extractAgentNotificationDeepLink(response: unknown): string | null {
   const data = dataFromNotificationResponse(response);
-  if (
-    data?.kind === "friday_headsup" &&
-    typeof data.eventId === "string" &&
-    data.eventId.length > 0
-  ) {
-    return `/friday-chat?chatId=${encodeURIComponent(data.eventId)}`;
+  if (data?.kind === "friday_headsup") {
+    const eventId =
+      (typeof data.eventId === "string" && data.eventId) ||
+      (typeof data.event_id === "string" && data.event_id);
+    if (eventId) return `/friday-chat?chatId=${encodeURIComponent(eventId)}`;
   }
   const deepLink = data?.deepLink;
   if (typeof deepLink === "string") {
