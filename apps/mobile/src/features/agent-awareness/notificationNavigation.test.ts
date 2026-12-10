@@ -64,6 +64,14 @@ describe("extractAgentNotificationDeepLink", () => {
     ).toBe("/threads/env/thread");
   });
 
+  it("opens a Friday heads-up in its Friday chat", () => {
+    expect(
+      extractAgentNotificationDeepLink(
+        responseWithData({ kind: "friday_headsup", eventId: "chat 1", threadId: "ignored" }),
+      ),
+    ).toBe("/friday-chat?chatId=chat%201");
+  });
+
   it("falls back to the thread route from environment and thread ids", () => {
     expect(
       extractAgentNotificationDeepLink(
