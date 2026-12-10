@@ -130,10 +130,6 @@ function AgentActivity(
     : props.activities;
   const ordered = [...activities].sort((a, b) => phasePriority(a.phase) - phasePriority(b.phase));
   const row0 = ordered[0];
-  const row1 = ordered[1];
-  const row2 = ordered[2];
-  const row3 = ordered[3];
-  const row4 = ordered[4];
 
   const attentionRows = activities.filter(
     (row) => row.phase === "waiting_for_approval" || row.phase === "waiting_for_input",
@@ -230,10 +226,6 @@ function AgentActivity(
       >
         {row.threadTitle}
       </Text>
-      {/* Bare texts share shrinkage proportionally; project frames or layoutPriority would prevent balanced truncation. */}
-      <Text modifiers={[font({ size: 11 }), foregroundStyle(secondaryForeground), lineLimit(1)]}>
-        {row.projectTitle}
-      </Text>
       <Spacer minLength={8} />
       <Text
         modifiers={[
@@ -252,9 +244,7 @@ function AgentActivity(
   // tint it through the container's foreground style, which the template image
   // inherits.
   const renderLogo = (height: number, color: Foreground, modifiers: typeof linkModifiers = []) => (
-    <HStack
-      modifiers={[frame({ width: height, height }), foregroundStyle(color), ...modifiers]}
-    >
+    <HStack modifiers={[frame({ width: height, height }), foregroundStyle(color), ...modifiers]}>
       <Image assetName="FridayMark" modifiers={[resizable()]} />
     </HStack>
   );
@@ -305,10 +295,6 @@ function AgentActivity(
           </HStack>
         </ZStack>
         {row0 ? renderCompactRow(row0) : null}
-        {row1 ? renderCompactRow(row1) : null}
-        {row2 ? renderCompactRow(row2) : null}
-        {row3 ? renderCompactRow(row3) : null}
-        {row4 ? renderCompactRow(row4) : null}
       </VStack>
     ),
     bannerSmall: (
@@ -405,8 +391,6 @@ function AgentActivity(
         }
       >
         {row0 ? renderCompactRow(row0) : null}
-        {row1 ? renderCompactRow(row1) : null}
-        {row2 ? renderCompactRow(row2) : null}
       </VStack>
     ),
   };
